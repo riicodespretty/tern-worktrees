@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import {
@@ -9,6 +10,7 @@ import {
   gitMust,
   gitRun,
   gitSucceeds,
+  ignoredFiles,
   isAncestor,
   repoRoot,
   requireCheckoutAt,
@@ -16,7 +18,7 @@ import {
   updateSubmodules,
   worktrees,
 } from '../src/git.ts';
-import { git, gitShim, tempDir, tmpRepo, useSandbox } from './helpers.ts';
+import { git, gitShim, ignoreGlobally, tempDir, tmpRepo, useSandbox } from './helpers.ts';
 
 const trackingRefs = async (dir: string): Promise<string> => await git(dir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/gone');
 
@@ -40,6 +42,46 @@ const brokenSubmodules = async (dir: string): Promise<string[]> => {
   await git(dir, 'init', '--quiet', '--separate-git-dir', path.join(tempDir('gitdirs'), 'valid'), path.join(dir, 'valid'));
   return [outer, inner];
 };
+
+/**
+ * A repository with ignored files: an ignored folder `a` with a nested repository, a symbolic link and a FIFO in it, ignored folders that hold
+ * only `node_modules` files, a folder that is not ignored with one ignored file (`notes`) or only ignored files (`only`), an ignored nested
+ * repository, a nested repository that is not ignored, an empty ignored folder, and an ignored folder with a tracked file (`kept`).
+ */
+const ignoredFixture = async (): Promise<string> => {
+  await ignoreGlobally('.env', 'a/', 'node_modules', 'vendor-repo/', 'empty/', 'kept/', '*.fifo');
+  const { dir } = await tmpRepo();
+  const files = [
+    '.env',
+    'a/.env',
+    'a/deep/key.pem',
+    'a/r/file',
+    'a/node_modules/x/.env',
+    'node_modules/x/.env',
+    'notes/todo.txt',
+    'notes/.env',
+    'only/.env',
+    'only/node_modules/y.js',
+    'vendor-repo/file',
+    'plain-repo/.env',
+    'kept/tracked.txt',
+    'kept/local.txt',
+  ];
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), 'x\n');
+  }
+  symlinkSync('missing', path.join(dir, 'a', 'link'));
+  execFileSync('/usr/bin/mkfifo', [path.join(dir, 'a', 'p.fifo')]);
+  mkdirSync(path.join(dir, 'empty'));
+  await Promise.all(['a/r', 'vendor-repo', 'plain-repo'].map(async repo => await git(path.join(dir, repo), 'init', '--quiet')));
+  await git(dir, 'add', '-f', 'kept/tracked.txt');
+  await git(dir, 'commit', '--quiet', '-m', 'kept');
+  return dir;
+};
+
+/** The ignored files of {@link ignoredFixture} that are not in `node_modules`, with a nested repository as one entry. */
+const PRUNED = ['.env', 'a/.env', 'a/deep/key.pem', 'a/link', 'a/r/', 'kept/local.txt', 'notes/.env', 'only/.env', 'vendor-repo/'];
 
 describe('git helpers', () => {
   beforeEach(() => {
@@ -294,6 +336,40 @@ describe('git helpers', () => {
         `submodule repair failed: ENOENT: no such file or directory, lstat '${path.join(root.dir, '.git', 'modules')}'`,
         'submodule update failed: x',
       ]);
+    });
+  });
+
+  describe(ignoredFiles, () => {
+    it('gives the ignored files that git lists one by one', async () => {
+      const dir = await ignoredFixture();
+      const output = await git(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard');
+      const files = await ignoredFiles(dir, []);
+      expect(files.toSorted()).toStrictEqual(
+        output
+          .split('\0')
+          .filter(file => file !== '')
+          .toSorted(),
+      );
+    });
+
+    it('does not look into a folder with a rebuildable segment, and gives each file once', async () => {
+      const dir = await ignoredFixture();
+      const files = await ignoredFiles(dir, ['node_modules']);
+      expect(files.toSorted()).toStrictEqual(PRUNED);
+    });
+
+    it('gives a folder that it cannot read as one entry', async () => {
+      const dir = await ignoredFixture();
+      const locked = path.join(dir, 'a', 'locked');
+      mkdirSync(locked);
+      writeFileSync(path.join(locked, '.env'), 'x\n');
+      chmodSync(locked, 0o000);
+      try {
+        const files = await ignoredFiles(dir, ['node_modules']);
+        expect(files.toSorted()).toStrictEqual([...PRUNED, 'a/locked/'].toSorted());
+      } finally {
+        chmodSync(locked, 0o755);
+      }
     });
   });
 });

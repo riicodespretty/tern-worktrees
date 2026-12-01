@@ -1,4 +1,5 @@
-import { constants, cpSync, lstatSync, realpathSync, rmSync } from 'node:fs';
+import { constants, cpSync, lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import type { Dirent } from 'node:fs';
 import path from 'node:path';
 import { CliError, must, run } from './proc.ts';
 import type { RunResult } from './proc.ts';
@@ -221,8 +222,48 @@ export const submodules = async (dir: string): Promise<string[]> => lines(await 
 /** The short hashes of the commits of `HEAD` and of the local branches of the repository at `dir` that no remote branch holds. */
 export const unpushedCommits = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'rev-list', '--abbrev-commit', 'HEAD', '--branches', '--not', '--remotes'));
 
-/** The ignored files of the worktree at `dir`, one entry for each file, as paths relative to `dir`. It does not look into submodules. */
-export const ignoredFiles = async (dir: string): Promise<string[]> => {
-  const output = await gitMust(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard');
-  return output.split('\0').filter(file => file !== '');
+/** The entries of the folder at `folder`, or null when it cannot be read. */
+const readFolder = (folder: string): Dirent[] | null => {
+  try {
+    return readdirSync(folder, { withFileTypes: true });
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The files and symbolic links in `folder` (relative to `dir`, ends with `/`) at each depth, as paths relative to `dir`. A folder with a
+ * segment in `rebuildable` gives nothing. A nested repository, and a folder that it cannot read, is one entry: the folder.
+ */
+const filesIn = (dir: string, folder: string, rebuildable: readonly string[]): string[] => {
+  if (folder.split('/').some(segment => rebuildable.includes(segment))) {
+    return [];
+  }
+  const entries = readFolder(path.join(dir, folder));
+  if (entries === null || entries.some(entry => entry.name === '.git')) {
+    return [folder];
+  }
+  return entries.flatMap(entry => {
+    const relative = `${folder}${entry.name}`;
+    if (entry.isDirectory()) {
+      return filesIn(dir, `${relative}/`, rebuildable);
+    }
+    return entry.isFile() || entry.isSymbolicLink() ? [relative] : [];
+  });
+};
+
+/**
+ * The ignored files of the worktree at `dir`, as paths relative to `dir`. It does not look into submodules. git gives an ignored folder as one
+ * entry without opening it, and this reads the folder unless a segment of its path is in `rebuildable`. A nested repository, and a folder
+ * that it cannot read, is one entry `<path>/`.
+ */
+export const ignoredFiles = async (dir: string, rebuildable: readonly string[]): Promise<string[]> => {
+  const output = await gitMust(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory');
+  const entries = output.split('\0').filter(entry => entry !== '');
+  return entries.flatMap(entry => {
+    if (!entry.endsWith('/')) {
+      return [entry];
+    }
+    return entries.some(other => other !== entry && other.startsWith(entry)) ? [] : filesIn(dir, entry, rebuildable);
+  });
 };
