@@ -1,29 +1,8 @@
-import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
-import { CliError } from '../src/proc.ts';
 import { guardWorkToLose } from '../src/work-to-lose.ts';
-import { git, ignoreGlobally, logGitCalls, readLog, tempDir, tmpRepo, useSandbox } from './helpers.ts';
-
-const nestedSubmodules = async (): Promise<string> => {
-  const inner = await tmpRepo('inner');
-  const outer = await tmpRepo('outer');
-  await git(outer.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner.dir, 'inner');
-  await git(outer.dir, 'commit', '--quiet', '-m', 'add inner');
-  await git(outer.dir, 'push', '--quiet', 'origin', 'main');
-  const repo = await tmpRepo();
-  await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', outer.origin, 'outer');
-  await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init', '--recursive');
-  await git(repo.dir, 'commit', '--quiet', '-m', 'add outer');
-  return repo.dir;
-};
-
-const writeFiles = (dir: string, files: Record<string, Buffer | string>): void => {
-  for (const [file, content] of Object.entries(files)) {
-    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
-    writeFileSync(path.join(dir, file), content);
-  }
-};
+import { git, ignoreGlobally, logGitCalls, nestedSubmodules, readLog, rejection, tempDir, tmpRepo, useSandbox, writeFiles } from './helpers.ts';
 
 /**
  * A worktree and a main checkout with ignored files: a copy with the same bytes (`key.pem`, and `full.bin` of two full chunks), a changed `.env`,
@@ -45,18 +24,6 @@ const copiesOfMain = async (): Promise<{ dir: string; main: string }> => {
   return { dir, main };
 };
 
-const rejection = async (promise: Promise<unknown>): Promise<CliError> => {
-  try {
-    await promise;
-  } catch (error) {
-    if (error instanceof CliError) {
-      return error;
-    }
-    throw error;
-  }
-  throw new Error('the promise resolved');
-};
-
 describe('work to lose', () => {
   beforeEach(() => {
     useSandbox();
@@ -65,8 +32,8 @@ describe('work to lose', () => {
   describe(guardWorkToLose, () => {
     it('resolves no files for either operation in a clean worktree with pushed submodules', async () => {
       const dir = await nestedSubmodules();
-      await expect(guardWorkToLose(dir, 'recreating')).resolves.toStrictEqual([]);
-      await expect(guardWorkToLose(dir, { removing: tempDir('main') })).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, 'recreating', dir)).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, { removing: tempDir('main') }, dir)).resolves.toStrictEqual([]);
     });
 
     it('stops both operations on unpushed commits and changes at each submodule depth, and stops teardown also on an ignored file', async () => {
@@ -81,10 +48,10 @@ describe('work to lose', () => {
       await ignoreGlobally('secret.env');
       writeFileSync(path.join(outer, 'secret.env'), 'x\n');
       const changes = [' M outer', 'outer: ?? new.txt', `outer/inner: unpushed ${local.trim()}`];
-      const recreating = await rejection(guardWorkToLose(dir, 'recreating'));
+      const recreating = await rejection(guardWorkToLose(dir, 'recreating', dir));
       expect([recreating.code, recreating.message]).toStrictEqual(['dirty_worktree', `${dir} has work that recreating it would lose`]);
       expect(recreating.extra).toStrictEqual({ changes, existing: dir, files: changes, hardToRebuild: [] });
-      const removing = await rejection(guardWorkToLose(dir, { removing: tempDir('main') }));
+      const removing = await rejection(guardWorkToLose(dir, { removing: tempDir('main') }, dir));
       expect([removing.code, removing.message]).toStrictEqual(['dirty_worktree', `${dir} has work that removing it would lose`]);
       expect(removing.extra).toStrictEqual({ changes, existing: dir, files: [...changes, '!! outer/secret.env'], hardToRebuild: ['outer/secret.env'] });
     });
@@ -94,7 +61,7 @@ describe('work to lose', () => {
       const outer = path.join(dir, 'outer');
       await git(outer, 'commit', '--quiet', '--allow-empty', '-m', 'detached work');
       const head = await git(outer, 'rev-parse', '--short', 'HEAD');
-      const error = await rejection(guardWorkToLose(dir, 'recreating'));
+      const error = await rejection(guardWorkToLose(dir, 'recreating', dir));
       expect(error.extra).toStrictEqual({
         changes: [' M outer', `outer: unpushed ${head.trim()}`],
         existing: dir,
@@ -106,14 +73,14 @@ describe('work to lose', () => {
     it('lists the submodules once', async () => {
       const dir = await nestedSubmodules();
       const log = await logGitCalls();
-      await guardWorkToLose(dir, { removing: dir });
+      await guardWorkToLose(dir, { removing: dir }, dir);
       expect(readLog(log).filter(call => call.includes(' submodule foreach '))).toHaveLength(1);
     });
 
     it('raises git_failed when it cannot list the submodules', async () => {
       const dir = await nestedSubmodules();
       writeFileSync(path.join(dir, '.gitmodules'), '[submodule "outer"\n');
-      const failure = guardWorkToLose(dir, 'recreating');
+      const failure = guardWorkToLose(dir, 'recreating', dir);
       await expect(failure).rejects.toMatchObject({ code: 'git_failed' });
       await expect(failure).rejects.toThrow(/bad config line/u);
     });
@@ -121,14 +88,15 @@ describe('work to lose', () => {
     it('raises git_failed when it cannot read the commits of a submodule', async () => {
       const dir = await nestedSubmodules();
       await git(path.join(dir, 'outer'), 'symbolic-ref', 'HEAD', 'refs/heads/unborn');
-      const failure = guardWorkToLose(dir, 'recreating');
+      const failure = guardWorkToLose(dir, 'recreating', dir);
       await expect(failure).rejects.toMatchObject({ code: 'git_failed' });
       await expect(failure).rejects.toThrow(/unknown revision/u);
     });
 
     it('raises git_failed outside a repo', async () => {
-      await expect(guardWorkToLose(tempDir('plain'), 'recreating')).rejects.toMatchObject({ code: 'git_failed' });
-      await expect(guardWorkToLose(tempDir('plain'), { removing: tempDir('main') })).rejects.toMatchObject({ code: 'git_failed' });
+      const dir = tempDir('plain');
+      await expect(guardWorkToLose(dir, 'recreating', dir)).rejects.toMatchObject({ code: 'git_failed' });
+      await expect(guardWorkToLose(dir, { removing: tempDir('main') }, dir)).rejects.toMatchObject({ code: 'git_failed' });
     });
 
     it('gives relocate each ignored file outside the rebuildable dirs to carry, in submodules at each depth too', async () => {
@@ -178,7 +146,7 @@ describe('work to lose', () => {
       const files = ['.env', 'secrets/a.pem', 'secrets/deep/b.txt', 'outer/.env.local', 'outer/inner/local.settings.json', 'outer/inner/secrets/k.txt', ...rebuildable];
       writeFiles(dir, Object.fromEntries(files.map(file => [file, 'x\n'])));
       symlinkSync('missing', path.join(dir, '.env.link'));
-      const carried = await guardWorkToLose(dir, 'recreating');
+      const carried = await guardWorkToLose(dir, 'recreating', dir);
       expect(carried.toSorted()).toStrictEqual([
         '.env',
         '.env.link',
@@ -194,13 +162,13 @@ describe('work to lose', () => {
       await ignoreGlobally('*.tsbuildinfo', '*.tsbuildinfo.bak', '.venv-backup');
       const { dir } = await tmpRepo();
       writeFiles(dir, { '.venv-backup/.env': 'SECRET=2\n', 'private.tsbuildinfo/.env': 'SECRET=1\n', 'tsconfig.tsbuildinfo.bak': 'local\n' });
-      const carried = await guardWorkToLose(dir, 'recreating');
+      const carried = await guardWorkToLose(dir, 'recreating', dir);
       expect(carried.toSorted()).toStrictEqual(['.venv-backup/.env', 'private.tsbuildinfo/.env', 'tsconfig.tsbuildinfo.bak']);
     });
 
     it('does not stop teardown on a copy with the same bytes as the file at the same path in the main checkout', async () => {
       const { dir, main } = await copiesOfMain();
-      const error = await rejection(guardWorkToLose(dir, { removing: main }));
+      const error = await rejection(guardWorkToLose(dir, { removing: main }, dir));
       // SAFETY: guardWorkToLose sets `hardToRebuild` to the string[] of blocking files.
       const hardToRebuild = error.extra.hardToRebuild as string[];
       expect(hardToRebuild.toSorted()).toStrictEqual(['.env', 'link.pem', 'only.pem', 'ragged.bin', 'secrets']);
@@ -213,25 +181,25 @@ describe('work to lose', () => {
       const main = tempDir('main');
       writeFiles(main, { 'outer/.env.local': 'SECRET=1\n', 'outer/inner/.env.local': 'SECRET=1\n' });
       writeFiles(dir, { 'outer/.env.local': 'SECRET=1\n', 'outer/inner/.env.local': 'SECRET=2\n' });
-      const error = await rejection(guardWorkToLose(dir, { removing: main }));
+      const error = await rejection(guardWorkToLose(dir, { removing: main }, dir));
       expect(error.extra).toStrictEqual({ changes: [], existing: dir, files: ['!! outer/inner/.env.local'], hardToRebuild: ['outer/inner/.env.local'] });
     });
 
     it('gives relocate each copy to carry', async () => {
       const { dir } = await copiesOfMain();
-      const carried = await guardWorkToLose(dir, 'recreating');
+      const carried = await guardWorkToLose(dir, 'recreating', dir);
       expect(carried.toSorted()).toStrictEqual(['.env', 'full.bin', 'key.pem', 'link.pem', 'only.pem', 'ragged.bin', 'secrets']);
     });
 
     it('stops relocate on changes alone, and teardown on a hard-to-rebuild file alone', async () => {
       const repo = await tmpRepo();
       writeFileSync(path.join(repo.dir, 'a'), 'x\n');
-      const changesOnly = await rejection(guardWorkToLose(repo.dir, 'recreating'));
+      const changesOnly = await rejection(guardWorkToLose(repo.dir, 'recreating', repo.dir));
       expect(changesOnly.extra).toStrictEqual({ changes: ['?? a'], existing: repo.dir, files: ['?? a'], hardToRebuild: [] });
       const other = await tmpRepo('other');
       await ignoreGlobally('.env');
       writeFileSync(path.join(other.dir, '.env'), 'SECRET=1\n');
-      const hardToRebuildOnly = await rejection(guardWorkToLose(other.dir, { removing: tempDir('main') }));
+      const hardToRebuildOnly = await rejection(guardWorkToLose(other.dir, { removing: tempDir('main') }, other.dir));
       expect(hardToRebuildOnly.extra).toStrictEqual({ changes: [], existing: other.dir, files: ['!! .env'], hardToRebuild: ['.env'] });
     });
 
@@ -245,7 +213,7 @@ describe('work to lose', () => {
         writeFileSync(path.join(mainCheckout, name), `${name}\n`);
       }
       const openBefore = readdirSync('/dev/fd').length;
-      await expect(guardWorkToLose(repo.dir, { removing: mainCheckout })).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(repo.dir, { removing: mainCheckout }, repo.dir)).resolves.toStrictEqual([]);
       expect(readdirSync('/dev/fd').length - openBefore).toBeLessThan(names.length / 2);
     });
   });

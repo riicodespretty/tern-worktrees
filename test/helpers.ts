@@ -7,7 +7,7 @@ import { buildRepo } from '../scripts/repo-fixture.ts';
 import type { RepoFixture } from '../scripts/repo-fixture.ts';
 import { main } from '../src/cli.ts';
 import { gitMust } from '../src/git.ts';
-import { must } from '../src/proc.ts';
+import { CliError, must } from '../src/proc.ts';
 import type { TernListing } from '../src/tern.ts';
 
 /** The checkout that the tests run in. */
@@ -270,6 +270,44 @@ export const ignoreGlobally = async (...patterns: string[]): Promise<void> => {
   const excludes = path.join(tempDir('excludes'), 'ignore');
   writeFileSync(excludes, `${patterns.join('\n')}\n`);
   await git(path.dirname(excludes), 'config', '--global', 'core.excludesFile', excludes);
+};
+
+/** The git setting that lets a test add a submodule from a local folder. */
+const ALLOW_FILE_PROTOCOL = 'protocol.file.allow=always';
+
+/** Builds a main checkout with the submodule `outer`, which holds the submodule `inner`, the two initialized and pushed. Returns its folder. */
+export const nestedSubmodules = async (): Promise<string> => {
+  const inner = await tmpRepo('inner');
+  const outer = await tmpRepo('outer');
+  await git(outer.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'add', inner.dir, 'inner');
+  await git(outer.dir, 'commit', '--quiet', '-m', 'add inner');
+  await git(outer.dir, 'push', '--quiet', 'origin', 'main');
+  const repo = await tmpRepo();
+  await git(repo.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'add', outer.origin, 'outer');
+  await git(repo.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'update', '--init', '--recursive');
+  await git(repo.dir, 'commit', '--quiet', '-m', 'add outer');
+  return repo.dir;
+};
+
+/** Writes each file of `files`, a path relative to `dir`, with its content, and makes its parent folders. */
+export const writeFiles = (dir: string, files: Record<string, Buffer | string>): void => {
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), content);
+  }
+};
+
+/** The {@link CliError} that `promise` rejects with. Throws when it resolves, or when it rejects with a different error. */
+export const rejection = async (promise: Promise<unknown>): Promise<CliError> => {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof CliError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('the promise resolved');
 };
 
 /** Runs `bin/tern-wt` with `args` and returns its exit status and output. */
