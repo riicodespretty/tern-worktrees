@@ -11,6 +11,8 @@
 - Find Bun installed through Vite+ or mise when Tern starts from the Dock. Before, `tern-wt` gave `bun not found` and the window showed `Setup failed: bun not found`. The mise shim comes last, so a shim with no Bun version cannot hide a working Bun
 - Run at most 8 git reads at a time in `list`, `repos` and `resolve`. Before, `list --all` started the git reads of each worktree in the worktree root at once
 - Treat ignored Python tool caches, virtual environments and TypeScript build info as output that tools make again. Before, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `__pycache__`, `.venv` and `*.tsbuildinfo` stopped worktree removal without `--force`, and Relocate copied them into the worktree it made again (#104)
+- Accept a directory that starts with `~` in `tern-wt resolve`, and give it back in `dir` as passed. Before, `root` was null for it, so a pane whose folder Tern gave as `~/…` belonged to no repository
+- Show the worktree segment and open the teardown picker for a pane whose folder Tern gives as `~/…`. Before, only the spawn filter expanded `~`, so such a pane got the worktree variables but no segment, and its close opened no picker
 
 ### Config
 
