@@ -39,7 +39,7 @@ export const expandHome = (target: string): string => {
 };
 
 /** The real path of `target`, also when `target` is not on disk: it resolves the nearest parent on disk, then adds back the missing segments. */
-const realpathOfExistingPart = (target: string): string => {
+export const realpathOfExistingPart = (target: string): string => {
   try {
     return realpathSync.native(target);
   } catch {
@@ -63,6 +63,9 @@ export interface WorktreeRoot {
 
 /** Who owns a worktree: `tern` for a tern-managed worktree, `omp` for an omp-owned one, null for a worktree that is not in the worktree root. */
 export type WorktreeOwner = 'tern' | 'omp' | null;
+
+/** The type of a managed worktree: `linked`, a linked worktree in the worktree root, or `checkout`, an ovnfs checkout of the main checkout. */
+export type WorktreeKind = 'linked' | 'checkout';
 
 /** What the omp worktree root depends on: the env vars, the platform, the home directory that omp reads from the OS, and a test for a path on disk. */
 export interface OmpDirsEnv {
