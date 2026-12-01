@@ -1,10 +1,11 @@
 import { existsSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig } from '../config.ts';
-import type { Teardown } from '../config.ts';
+import { loadConfig, rebuildableSegments } from '../config.ts';
+import type { Config, Teardown } from '../config.ts';
 import { currentBranch, fetchOrigin, gitMust, gitRun, isAncestor, requireCheckoutAt } from '../git.ts';
 import { defaultBranch, listPullRequests, readOrigin } from '../github.ts';
+import type { Origin } from '../github.ts';
 import { isUnder, worktreeOwner, worktreeRoot } from '../paths.ts';
 import { CliError } from '../proc.ts';
 import type { GithubRepoRef } from '../repo-ref.ts';
@@ -32,6 +33,7 @@ interface Options {
 }
 
 interface Context {
+  origin: Origin;
   root: string;
   target: string;
   warnings: string[];
@@ -63,7 +65,7 @@ const warnOnCliError = async <T>(ctx: Context, label: string, fallback: T, actio
   }
 };
 
-const removeWorktree = async (ctx: Context, force: boolean): Promise<void> => {
+const removeWorktree = async (ctx: Context, force: boolean, config: Config): Promise<void> => {
   if (force) {
     const forcedRemoval = await gitRun(ctx.root, 'worktree', 'remove', '--force', '--force', ctx.target);
     if (forcedRemoval.status !== 0 || existsSync(ctx.target)) {
@@ -72,7 +74,7 @@ const removeWorktree = async (ctx: Context, force: boolean): Promise<void> => {
     }
     return;
   }
-  await guardWorkToLose(ctx.target, { removing: ctx.root }, ctx.root);
+  await guardWorkToLose(ctx.target, { removing: ctx.root }, ctx.root, rebuildableSegments(config, ctx.origin.github));
   const removal = await gitRun(ctx.root, '-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', ctx.target);
   if (removal.status === 0) {
     return;
@@ -114,9 +116,8 @@ const isMerged = async (ctx: Context, branch: string): Promise<boolean> => {
   if (fetchWarning !== null) {
     ctx.warnings.push(fetchWarning);
   }
-  const origin = await readOrigin(ctx.root);
-  const base = await defaultBranch(ctx.root, origin.github);
-  return (await isAncestor(ctx.root, `refs/heads/${branch}`, `origin/${base}`)) || (await hasMergedPullRequest(ctx, origin.github, branch));
+  const base = await defaultBranch(ctx.root, ctx.origin.github);
+  return (await isAncestor(ctx.root, `refs/heads/${branch}`, `origin/${base}`)) || (await hasMergedPullRequest(ctx, ctx.origin.github, branch));
 };
 
 const applyPolicy = async (ctx: Context, teardown: Teardown, branch: string): Promise<BranchKept | null> => {
@@ -143,7 +144,7 @@ const applyPolicy = async (ctx: Context, teardown: Teardown, branch: string): Pr
 export const run = async (args: string[]): Promise<RemoveResult> => {
   const options = parse(args);
   const { target } = options;
-  const { teardown } = loadConfig();
+  const config = loadConfig();
   const wtRoot = await worktreeRoot();
   if (!isUnder(target, wtRoot.dir)) {
     throw new CliError('not_managed', `${target} is not under ${wtRoot.dir}`);
@@ -159,10 +160,10 @@ export const run = async (args: string[]): Promise<RemoveResult> => {
     throw new CliError('not_managed', owner === 'omp' ? `${target} is an omp-owned worktree, not ${layout}` : `${target} is not ${layout}`);
   }
   const branch = await currentBranch(target);
-  const ctx: Context = { root: main, target, warnings: [] };
+  const ctx: Context = { origin: await readOrigin(main), root: main, target, warnings: [] };
   const blocks = options['keep-tab'] ? [] : await warnOnCliError(ctx, 'tabs not closed', [], async () => blocksUnder(await ls(), target).map(entry => entry.block.id));
-  await removeWorktree(ctx, options.force);
+  await removeWorktree(ctx, options.force, config);
   const closedBlocks = await closeBlocks(ctx, blocks);
-  const branchKept = branch === null ? null : await applyPolicy(ctx, teardown, branch);
+  const branchKept = branch === null ? null : await applyPolicy(ctx, config.teardown, branch);
   return { branch, branchDeleted: branch !== null && branchKept === null, branchKept, closedBlocks, removed: target, repo: main, warnings: ctx.warnings };
 };

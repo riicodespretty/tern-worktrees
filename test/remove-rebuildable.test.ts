@@ -1,10 +1,16 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
-import { cliJson, git, ignoreGlobally, managedPath, tmpRepo, useSandbox, writeTernLs } from './helpers.ts';
-import type { RepoFixture } from './helpers.ts';
+import { cliJson, git, ignoreGlobally, managedPath, tmpRepo, useGithubOrigin, useSandbox, writeTernLs } from './helpers.ts';
+import type { RepoFixture, Sandbox } from './helpers.ts';
 
 let repo: RepoFixture;
+let sandbox: Sandbox;
+
+/** Writes the options file with the teardown policy `worktree`, so no `gh` runs, and the `rebuildable` segments of `rebuildable`. */
+const writeRebuildable = (rebuildable: Record<string, string[]>): void => {
+  writeFileSync(path.join(sandbox.pluginData, 'config.json'), JSON.stringify({ rebuildable, teardown: 'worktree' }));
+};
 
 const addFeature = async (): Promise<string> => {
   const dir = managedPath('feature-x');
@@ -13,9 +19,18 @@ const addFeature = async (): Promise<string> => {
   return dir;
 };
 
+/** A managed worktree of `feature/x` with the ignored file `test-results/r.xml`. */
+const addTestResults = async (): Promise<string> => {
+  await ignoreGlobally('test-results');
+  const dir = await addFeature();
+  mkdirSync(path.join(dir, 'test-results'));
+  writeFileSync(path.join(dir, 'test-results', 'r.xml'), '<testsuite/>\n');
+  return dir;
+};
+
 describe('remove command with rebuildable output', () => {
   beforeEach(async () => {
-    useSandbox();
+    sandbox = useSandbox();
     repo = await tmpRepo('aoyama');
     await repo.pushBranch('feature/x');
     writeTernLs({ work: [] });
@@ -35,5 +50,28 @@ describe('remove command with rebuildable output', () => {
     rmSync(path.join(dir, '.env'));
     await expect(cliJson(['remove', dir])).resolves.toMatchObject({ removed: dir });
     expect(existsSync(dir)).toBeFalsy();
+  });
+
+  it('removes the files under a segment that the options file lists for the GitHub repository of origin', async () => {
+    writeRebuildable({ 'Virtusize/Aoyama': ['test-results'] });
+    const dir = await addTestResults();
+    await useGithubOrigin();
+    await expect(cliJson(['remove', dir])).resolves.toMatchObject({ removed: dir });
+    expect(existsSync(dir)).toBeFalsy();
+  });
+
+  it('keeps the files under a segment that the options file lists for a different repository', async () => {
+    writeRebuildable({ 'other/repo': ['test-results'] });
+    const dir = await addTestResults();
+    await useGithubOrigin();
+    await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { code: 'dirty_worktree', hardToRebuild: ['test-results/r.xml'] } });
+    expect(existsSync(path.join(dir, 'test-results', 'r.xml'))).toBeTruthy();
+  });
+
+  it('keeps the files under a listed segment when origin is not on GitHub', async () => {
+    writeRebuildable({ 'virtusize/aoyama': ['test-results'] });
+    const dir = await addTestResults();
+    await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { code: 'dirty_worktree', hardToRebuild: ['test-results/r.xml'] } });
+    expect(existsSync(path.join(dir, 'test-results', 'r.xml'))).toBeTruthy();
   });
 });

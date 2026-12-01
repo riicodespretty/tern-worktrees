@@ -1,9 +1,11 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { loadConfig, setupCommands } from '../src/config.ts';
+import { loadConfig, rebuildableSegments, setupCommands } from '../src/config.ts';
 import { CliError } from '../src/proc.ts';
 import { useSandbox } from './helpers.ts';
+
+const SEGMENTS = 'expected an array of path segments, each not empty, without "/", and not "." or ".."';
 
 let file = '';
 
@@ -28,7 +30,14 @@ describe('config', () => {
 
   describe(loadConfig, () => {
     it('gives the defaults without a file', () => {
-      expect(loadConfig()).toStrictEqual({ checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' });
+      expect(loadConfig()).toStrictEqual({
+        checkout: 'auto',
+        cloneRoot: '/home/me/Developer',
+        hotkeys: { new: ['cmd+shift+w'] },
+        rebuildable: {},
+        setup: {},
+        teardown: 'worktree+merged-branch',
+      });
     });
 
     it('gives fresh default arrays', () => {
@@ -41,27 +50,45 @@ describe('config', () => {
     });
 
     it.each([
-      ['{"teardown":"worktree"}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree' }],
+      ['{"teardown":"worktree"}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree' }],
       [
         '{"teardown":"worktree+merged-branch"}',
-        { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' },
+        { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' },
       ],
       [
         '{"cloneRoot":"/src","hotkeys":{"new":["ctrl+g","alt+w"]},"teardown":"worktree+branch"}',
-        { checkout: 'auto', cloneRoot: '/src', hotkeys: { new: ['ctrl+g', 'alt+w'] }, setup: {}, teardown: 'worktree+branch' },
+        { checkout: 'auto', cloneRoot: '/src', hotkeys: { new: ['ctrl+g', 'alt+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+branch' },
       ],
-      ['{"cloneRoot":"~/src"}', { checkout: 'auto', cloneRoot: '/home/me/src', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"hotkeys":{}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"hotkeys":{"new":[]}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: [] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"checkout":"linked"}', { checkout: 'linked', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"checkout":"auto"}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"cloneRoot":"~/src"}', { checkout: 'auto', cloneRoot: '/home/me/src', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"hotkeys":{}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"hotkeys":{"new":[]}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: [] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' }],
+      [
+        '{"checkout":"linked"}',
+        { checkout: 'linked', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' },
+      ],
+      [
+        '{"checkout":"auto"}',
+        { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' },
+      ],
       [
         '{"setup":{"Virtusize/Aoyama":["npm ci","npm test"],"me/empty":[]}}',
         {
           checkout: 'auto',
           cloneRoot: '/home/me/Developer',
           hotkeys: { new: ['cmd+shift+w'] },
+          rebuildable: {},
           setup: { 'me/empty': [], 'virtusize/aoyama': ['npm ci', 'npm test'] },
+          teardown: 'worktree+merged-branch',
+        },
+      ],
+      [
+        '{"rebuildable":{"Virtusize/Aoyama":["test-results","server.log"],"me/empty":[]}}',
+        {
+          checkout: 'auto',
+          cloneRoot: '/home/me/Developer',
+          hotkeys: { new: ['cmd+shift+w'] },
+          rebuildable: { 'me/empty': [], 'virtusize/aoyama': ['test-results', 'server.log'] },
+          setup: {},
           teardown: 'worktree+merged-branch',
         },
       ],
@@ -119,6 +146,16 @@ describe('config', () => {
       ['{"setup":{"me/aoyama":["npm ci\\nnpm test"]}}', 'setup.me/aoyama: expected commands without line breaks'],
       ['{"setup":{"me/aoyama":["npm ci","npm test\\r"]}}', 'setup.me/aoyama: expected commands without line breaks'],
       ['{"setup":{"Me/Aoyama":["npm ci"],"me/aoyama":["npm test"]}}', 'setup.me/aoyama: duplicates setup.Me/Aoyama'],
+      ['{"rebuildable":[]}', 'rebuildable: expected an object'],
+      ['{"rebuildable":null}', 'rebuildable: expected an object'],
+      ['{"rebuildable":{"aoyama":["x"]}}', 'rebuildable.aoyama: expected <owner>/<name>'],
+      ['{"rebuildable":{"me/aoyama":"x"}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x",3]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x",""]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x","."]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x",".."]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x","a/b"]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"Me/Aoyama":["x"],"me/aoyama":["y"]}}', 'rebuildable.me/aoyama: duplicates rebuildable.Me/Aoyama'],
       ['{"teardown":"worktree","extra":true}', 'extra: unknown key'],
     ])('rejects %s', (text, reason) => {
       write(text);
@@ -140,6 +177,23 @@ describe('config', () => {
     it('gives an empty list for an empty command list', () => {
       write('{"setup":{"me/empty":[]}}');
       expect(setupCommands(loadConfig(), { name: 'empty', owner: 'me' })).toStrictEqual([]);
+    });
+  });
+
+  describe(rebuildableSegments, () => {
+    it('matches the name with owner and ignores the difference between uppercase and lowercase letters', () => {
+      write('{"rebuildable":{"Virtusize/Aoyama":["test-results"]}}');
+      expect(rebuildableSegments(loadConfig(), { name: 'aoyama', owner: 'VIRTUSIZE' })).toStrictEqual(['test-results']);
+    });
+
+    it('gives an empty list for a repository without a GitHub origin', () => {
+      write('{"rebuildable":{"Virtusize/Aoyama":["test-results"]}}');
+      expect(rebuildableSegments(loadConfig(), null)).toStrictEqual([]);
+    });
+
+    it('gives an empty list for a repository that the options file does not list', () => {
+      write('{"rebuildable":{"Virtusize/Aoyama":["test-results"]}}');
+      expect(rebuildableSegments(loadConfig(), { name: 'repo', owner: 'other' })).toStrictEqual([]);
     });
   });
 });

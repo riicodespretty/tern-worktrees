@@ -197,6 +197,8 @@ When the tab was open before, when no tab opens, when the tab holds no new shell
 
 The `Created worktree` or `Reused worktree` toast shows when the tab opens, before the plugin types the setup line. When the setup line cannot run, a `Setup not run: …` toast then replaces it and stays.
 
+The options file, not a file in the repository, lists the `rebuildable` segments, so a branch cannot make teardown delete its own files. `remove` reads `origin` once, for these segments and for the merge check.
+
 ## Development
 
 The gates are `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage`, with coverage at 100%. `vp run test.mutation` runs the mutation tests. It isolates `HOME`, the Tern config folder and the Tern daemon socket, so no mutant touches the real machine. `vp run smoke` tests the CLI against a Tern session daemon of its own, with its own config folder and socket, so it does not touch the Tern that you use.

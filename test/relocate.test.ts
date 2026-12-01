@@ -228,6 +228,20 @@ describe('create command', () => {
         });
       });
 
+      it('does not carry the files under a segment that the options file lists for the repository', async () => {
+        allowFileProtocol();
+        await useGithubOrigin();
+        writeFileSync(path.join(sandbox.pluginData, 'config.json'), JSON.stringify({ rebuildable: { 'virtusize/aoyama': ['test-results'] } }));
+        await ignoreGlobally('.env', 'test-results');
+        const old = await submoduleWorktree();
+        writeFileSync(path.join(old, '.env'), 'SECRET=1\n');
+        mkdirSync(path.join(old, 'test-results'));
+        writeFileSync(path.join(old, 'test-results', 'r.xml'), '<testsuite/>\n');
+        const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab']);
+        expect(result).toMatchObject({ carried: ['.env'], status: 'relocated' });
+        expect(existsSync(path.join(managedPath('feature-s'), 'test-results'))).toBeFalsy();
+      });
+
       it('keeps the staged copy of a carried file that the new worktree already has', async () => {
         allowFileProtocol();
         await ignoreGlobally('.env', 'secrets');

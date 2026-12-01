@@ -5,6 +5,7 @@
 ### Feature
 
 - Run the `tern` that started the pane, from `TERN_EXE`, when `tern-wt` runs in a Tern pane. Before, `tern-wt` found a Tern that is not in `/Applications` only through `PATH`
+- Add the `rebuildable` key of the options file. For each repository, by name with owner, it lists more path segments of ignored output, for example `test-results`. `remove` deletes that output, and Relocate does not carry it
 
 ### Fix
 
