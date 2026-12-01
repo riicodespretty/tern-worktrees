@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { run } from '../src/commands/list.ts';
-import { cliJson, contract, git, logGitCalls, readLog, tempDir, tmpRepo, useOmp, useSandbox } from './helpers.ts';
+import { cliJson, contract, git, gitShim, logGitCalls, readLog, tempDir, tmpRepo, useOmp, useSandbox } from './helpers.ts';
 import type { RepoFixture, Sandbox } from './helpers.ts';
 
 let sandbox: Sandbox;
@@ -258,5 +258,35 @@ describe('list command with a worktree that git cannot read', () => {
     };
     await expect(run([])).resolves.toStrictEqual(expected);
     await expect(run(['--repo', repo.dir])).resolves.toStrictEqual(expected);
+  });
+});
+
+/** Adds a worktree for each name, one after the other, and gives their folders in the order of `names`. */
+const addWorktrees = async (names: string[]): Promise<string[]> =>
+  names.length === 0 ? [] : [await addWorktree(repo, `worktree-${names[0]}`, '-b', `branch-${names[0]}`), ...(await addWorktrees(names.slice(1)))];
+
+describe('list command with many worktrees', () => {
+  beforeEach(async () => {
+    sandbox = useSandbox();
+    repo = await tmpRepo('aoyama');
+  });
+
+  it('reads at most 8 worktrees at a time and keeps the order of the walk', async () => {
+    const dirs = await addWorktrees(Array.from({ length: 12 }, (_, index) => String(index).padStart(2, '0')));
+    const log = path.join(tempDir('concurrent-reads'), 'reads.log');
+    await gitShim(`printf 'start\\n' >> '${log}'
+sleep 0.15
+printf 'end\\n' >> '${log}'`);
+    const result = await run(['--all']);
+    let open = 0;
+    let peak = 0;
+    for (const event of readLog(log)) {
+      open += event === 'start' ? 1 : -1;
+      peak = Math.max(peak, open);
+    }
+    expect(result.worktrees.map(worktree => worktree.path)).toStrictEqual(dirs);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(open).toBe(0);
   });
 });
