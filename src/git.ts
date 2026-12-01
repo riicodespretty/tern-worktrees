@@ -219,6 +219,22 @@ export const updateSubmodules = async (root: string, dir: string): Promise<strin
 /** The paths of the initialized submodules of the worktree at `dir`, at each depth, relative to `dir`. A submodule comes before the submodules in it. */
 export const submodules = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'submodule', 'foreach', '--quiet', '--recursive', 'printf "%s\\n" "$displaypath"'));
 
+/**
+ * The paths of the submodule entries (mode `160000`) in the index of the worktree at `dir`, once each, relative to `dir`. Throws `git_failed`
+ * for a path that is not valid UTF-8, because the decoded name points to no folder.
+ */
+export const gitlinks = async (dir: string): Promise<string[]> => {
+  const output = await gitMust(dir, 'ls-files', '-z', '--stage');
+  const links = output
+    .split('\0')
+    .filter(entry => entry.startsWith('160000 '))
+    .map(entry => entry.slice(entry.indexOf('\t') + 1));
+  if (links.some(link => link.includes('\uFFFD'))) {
+    throw new CliError('git_failed', 'A path name cannot be decoded as UTF-8 without loss');
+  }
+  return [...new Set(links)];
+};
+
 /** Tells if the object store of the repository at `dir` holds `commit`. */
 const hasCommit = async (dir: string, commit: string): Promise<boolean> => await gitSucceeds(dir, 'cat-file', '-e', `${commit}^{commit}`);
 

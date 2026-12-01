@@ -70,4 +70,19 @@ describe('remove command with submodules', () => {
     expect(readLog(log).join('\n')).not.toMatch(/remove --force/u);
     expect(existsSync(dir)).toBeTruthy();
   });
+
+  it('keeps a worktree whose submodule folder that is not initialized holds a file', async () => {
+    const vendor = await tmpRepo('vendor');
+    await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', vendor.origin, 'vendor');
+    await git(repo.dir, 'commit', '--quiet', '-m', 'add vendor');
+    await git(repo.dir, 'push', '--quiet', 'origin', 'main');
+    const dir = managedPath('feature-v');
+    await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'feature/v', dir, 'main');
+    const notes = path.join(dir, 'vendor', 'notes.md');
+    writeFileSync(notes, 'notes\n');
+    const log = await logGitCalls();
+    await expect(run([dir])).rejects.toMatchObject({ code: 'dirty_worktree', extra: { existing: dir, files: ['!! vendor/notes.md'] } });
+    expect(existsSync(notes)).toBeTruthy();
+    expect(readLog(log).join('\n')).not.toMatch(/worktree remove/u);
+  });
 });
