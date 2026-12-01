@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fix
+
+- Find Bun installed through Vite+ or mise when Tern starts from the Dock. Before, `tern-wt` gave `bun not found` and the window showed `Setup failed: bun not found`. The mise shim comes last, so a shim with no Bun version cannot hide a working Bun
+
 ## [0.3.2](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.3.2 "2026-10-14")
 
 ### Fix
