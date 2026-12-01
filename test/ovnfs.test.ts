@@ -1,0 +1,224 @@
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
+import { loadConfig } from '../src/config.ts';
+import type { CheckoutMode } from '../src/config.ts';
+import { checkoutBackend, checkoutContaining, checkoutName, findOvnfs, knownCheckouts, listCheckouts, managedCheckouts, openCheckout, removeCheckout } from '../src/ovnfs.ts';
+import type { OvnfsCheckout } from '../src/ovnfs.ts';
+import { FIXTURE_BIN, git, ignoreGlobally, ovnfsLog, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
+
+const FAKE_OVNFS = path.join(FIXTURE_BIN, 'ovnfs');
+
+/** Makes `TERN_WT_OVNFS` a script that runs the shell `body`. */
+const scriptOvnfs = (body: string): string => {
+  const file = path.join(tempDir('ovnfs-script'), 'ovnfs');
+  writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  vi.stubEnv('TERN_WT_OVNFS', file);
+  return file;
+};
+
+/** A checkout record as `ovnfs ls --json` gives it. `isGit` is its `git` field. */
+const entry = (name: string, source: string, isGit = true): OvnfsCheckout => ({ git: isGit, name, path: `/m/${name}`, source });
+
+describe('ovnfs', () => {
+  beforeEach(() => {
+    useSandbox();
+  });
+
+  describe(findOvnfs, () => {
+    it('finds no ovnfs in the sandbox, also with the fake ovnfs on PATH', () => {
+      expect(findOvnfs()).toBeNull();
+    });
+
+    it('prefers TERN_WT_OVNFS, then ovnfs on PATH', () => {
+      vi.stubEnv('TERN_WT_OVNFS', FAKE_OVNFS);
+      expect(findOvnfs()).toBe(FAKE_OVNFS);
+      vi.stubEnv('TERN_WT_OVNFS', '');
+      const dir = tempDir('path');
+      writeFileSync(path.join(dir, 'ovnfs'), '#!/bin/sh\n', { mode: 0o755 });
+      vi.stubEnv('PATH', `${dir}${path.delimiter}${FIXTURE_BIN}`);
+      expect(findOvnfs()).toBe(path.join(dir, 'ovnfs'));
+      vi.stubEnv('TERN_WT_OVNFS', undefined);
+      expect(findOvnfs()).toBe(path.join(dir, 'ovnfs'));
+    });
+  });
+
+  describe(checkoutBackend, () => {
+    it.each<[CheckoutMode, boolean, string | null]>([
+      ['auto', true, FAKE_OVNFS],
+      ['linked', true, null],
+      ['auto', false, null],
+    ])('gives the ovnfs binary for checkout %s with the fake installed: %s', (checkout, installed, expected) => {
+      if (installed) {
+        useOvnfs();
+      }
+      expect(checkoutBackend({ ...loadConfig(), checkout })).toBe(expected);
+    });
+  });
+
+  describe(checkoutName, () => {
+    it('joins the folder name of the main checkout and the slug of the branch', () => {
+      expect(checkoutName('/src/aoyama', 'feature/x/y')).toBe('aoyama-feature-x-y');
+    });
+  });
+
+  describe(openCheckout, () => {
+    it('opens a checkout at the commit with the ignored files of the main checkout and without its uncommitted changes', async () => {
+      const mount = useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await ignoreGlobally('.env');
+      writeFileSync(path.join(repo.dir, '.env'), 'KEY=1\n');
+      writeFileSync(path.join(repo.dir, 'README.md'), 'changed\n');
+      const head = await git(repo.dir, 'rev-parse', 'HEAD');
+      const sha = head.trim();
+      const checkout = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', sha);
+      expect(checkout).toBe(path.join(mount, 'aoyama-feature-x'));
+      expect(ovnfsLog()).toStrictEqual([`new ${repo.dir} --name aoyama-feature-x --rev ${sha}`]);
+      const checkoutHead = await git(checkout, 'rev-parse', 'HEAD');
+      expect(checkoutHead.trim()).toBe(sha);
+      expect(readFileSync(path.join(checkout, '.env'), 'utf-8')).toBe('KEY=1\n');
+      expect(readFileSync(path.join(checkout, 'README.md'), 'utf-8')).toBe('test\n');
+    });
+
+    it('gives the last line that ovnfs prints', async () => {
+      const bin = scriptOvnfs(String.raw`printf 'progress\n/x/co\n'`);
+      await expect(openCheckout(bin, '/src/aoyama', 'aoyama-x', 'abc')).resolves.toBe('/x/co');
+    });
+
+    it('fails ovnfs_failed when ovnfs prints no path', async () => {
+      const bin = scriptOvnfs('exit 0');
+      await expect(openCheckout(bin, '/src/aoyama', 'aoyama-x', 'abc')).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'ovnfs new printed no path' });
+    });
+
+    it('fails ovnfs_failed with the message of ovnfs when ovnfs fails', async () => {
+      useOvnfs();
+      vi.stubEnv('FAKE_OVNFS_FAIL', 'new');
+      const repo = await tmpRepo('aoyama');
+      await expect(openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-x', 'HEAD')).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'fake ovnfs: new failed' });
+    });
+  });
+
+  describe(listCheckouts, () => {
+    it('lists the checkouts that ovnfs opened', async () => {
+      const mount = useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await expect(listCheckouts(FAKE_OVNFS)).resolves.toStrictEqual([{ git: true, name: 'aoyama-feature-x', path: path.join(mount, 'aoyama-feature-x'), source: repo.dir }]);
+    });
+
+    it('keeps a checkout that is not a git checkout and drops each entry without the fields it reads', async () => {
+      const entries = [
+        { git: true, name: 'a', path: '/m/a', source: '/s' },
+        { git: false, name: 'b', path: '/m/b', source: '/s' },
+        { name: 'c', path: '/m/c', source: '/s' },
+        { git: 'true', name: 'd', path: '/m/d', source: '/s' },
+        { git: true, name: 1, path: '/m/e', source: '/s' },
+        { git: true, name: 'f', path: 1, source: '/s' },
+        { git: true, name: 'g', path: '/m/g' },
+        'text',
+        null,
+      ];
+      const bin = scriptOvnfs(`echo '${JSON.stringify({ checkouts: entries, snapshots: [] })}'`);
+      await expect(listCheckouts(bin)).resolves.toStrictEqual([
+        { git: true, name: 'a', path: '/m/a', source: '/s' },
+        { git: false, name: 'b', path: '/m/b', source: '/s' },
+      ]);
+    });
+
+    it('fails ovnfs_failed with the message of ovnfs when ovnfs fails', async () => {
+      useOvnfs();
+      vi.stubEnv('FAKE_OVNFS_FAIL', 'ls');
+      await expect(listCheckouts(FAKE_OVNFS)).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'fake ovnfs: ls failed' });
+    });
+
+    it.each(['not json', 'null', '[]', '{}', '{"checkouts":{}}'])('fails ovnfs_failed when ovnfs prints %s', async printed => {
+      const bin = scriptOvnfs(`echo '${printed}'`);
+      await expect(listCheckouts(bin)).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'ovnfs ls --json printed no list of checkouts' });
+    });
+  });
+
+  describe(knownCheckouts, () => {
+    it.each<[CheckoutMode, boolean]>([
+      ['linked', true],
+      ['auto', false],
+    ])('gives no checkout and starts no ovnfs for checkout %s with the fake installed: %s', async (checkout, installed) => {
+      if (installed) {
+        useOvnfs();
+      }
+      await expect(knownCheckouts({ ...loadConfig(), checkout })).resolves.toStrictEqual([]);
+      expect(ovnfsLog()).toStrictEqual([]);
+    });
+
+    it('gives the checkouts of ovnfs for checkout auto', async () => {
+      const mount = useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await expect(knownCheckouts(loadConfig())).resolves.toStrictEqual([{ git: true, name: 'aoyama-feature-x', path: path.join(mount, 'aoyama-feature-x'), source: repo.dir }]);
+      expect(ovnfsLog().at(-1)).toBe('ls --json');
+    });
+  });
+
+  describe(managedCheckouts, () => {
+    it('keeps each git checkout named <repo>-… whose source is the main checkout, also through a symbolic link', () => {
+      const tmp = tempDir('managed');
+      const main = path.join(tmp, 'aoyama');
+      const link = path.join(tmp, 'links', 'aoyama');
+      const other = path.join(tmp, 'other', 'aoyama');
+      mkdirSync(main);
+      mkdirSync(other, { recursive: true });
+      mkdirSync(path.dirname(link));
+      symlinkSync(main, link);
+      const kept = [entry('aoyama-x', main), entry('aoyama-y', link)];
+      const all = [
+        ...kept,
+        entry('aoyama-w', main, false),
+        entry('fix', main),
+        entry('aoyamax-1', main),
+        entry('aoyama-z', other),
+        entry('aoyama-gone', path.join(tmp, 'gone', 'aoyama')),
+      ];
+      expect(managedCheckouts(all, main)).toStrictEqual(kept);
+      expect(managedCheckouts(all, link)).toStrictEqual(kept);
+    });
+
+    it('compares a main checkout and a source that are not on disk', () => {
+      const gone = path.join(tempDir('managed'), 'gone', 'aoyama');
+      const kept = entry('aoyama-x', gone);
+      expect(managedCheckouts([kept, entry('aoyama-y', path.join(gone, 'sub'))], gone)).toStrictEqual([kept]);
+    });
+  });
+
+  describe(checkoutContaining, () => {
+    const first = entry('aoyama-x', '/s');
+    const second = entry('aoyama-x2', '/s');
+
+    it.each([
+      ['/m/aoyama-x', first],
+      ['/m/aoyama-x/src/a', first],
+      ['/m/aoyama-x2/b', second],
+      ['/m/other', null],
+    ])('finds the checkout that holds %s', (dir, expected) => {
+      expect(checkoutContaining([first, second], dir)).toStrictEqual(expected);
+    });
+  });
+
+  describe(removeCheckout, () => {
+    it('removes the checkout with --force and the ovnfs remote of the main checkout', async () => {
+      const mount = useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await expect(git(repo.dir, 'remote')).resolves.toContain('ovnfs/aoyama-feature-x');
+      await removeCheckout(FAKE_OVNFS, 'aoyama-feature-x');
+      expect(ovnfsLog().at(-1)).toBe('rm --force aoyama-feature-x');
+      expect(existsSync(path.join(mount, 'aoyama-feature-x'))).toBeFalsy();
+      await expect(listCheckouts(FAKE_OVNFS)).resolves.toStrictEqual([]);
+      await expect(git(repo.dir, 'remote')).resolves.not.toContain('ovnfs/aoyama-feature-x');
+    });
+
+    it('fails ovnfs_failed with the message of ovnfs when ovnfs fails', async () => {
+      useOvnfs();
+      vi.stubEnv('FAKE_OVNFS_FAIL', 'rm');
+      await expect(removeCheckout(FAKE_OVNFS, 'aoyama-x')).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'fake ovnfs: rm failed' });
+    });
+  });
+});

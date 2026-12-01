@@ -13,7 +13,7 @@ import type { TernListing } from '../src/tern.ts';
 /** The checkout that the tests run in. */
 export const REPO_DIR = path.resolve(import.meta.dirname, '..');
 
-/** The directory that holds the fake `gh`, `omp` and `tern`. */
+/** The directory that holds the fake `gh`, `omp`, `ovnfs` and `tern`. */
 export const FIXTURE_BIN = path.join(REPO_DIR, 'test', 'fixtures', 'bin');
 
 const created: string[] = [];
@@ -49,6 +49,8 @@ export interface Sandbox {
   ghLog: string;
   ompDir: string;
   ompLog: string;
+  ovnfsDir: string;
+  ovnfsLog: string;
   tmp: string;
 }
 
@@ -68,6 +70,8 @@ export const useSandbox = (): Sandbox => {
     ghLog: path.join(root, 'gh.log'),
     ompDir: path.join(root, 'omp'),
     ompLog: path.join(root, 'omp.log'),
+    ovnfsDir: path.join(root, 'ovnfs'),
+    ovnfsLog: path.join(root, 'ovnfs.log'),
     pluginData: path.join(root, 'plugin-data'),
     ternDir: path.join(root, 'tern'),
     ternLog: path.join(root, 'tern.log'),
@@ -95,6 +99,10 @@ export const useSandbox = (): Sandbox => {
   vi.stubEnv('FAKE_OMP_LOG', sandbox.ompLog);
   vi.stubEnv('FAKE_OMP_FAIL', '');
   vi.stubEnv('FAKE_OMP_WARN', '');
+  vi.stubEnv('TERN_WT_OVNFS', path.join(root, 'no-ovnfs'));
+  vi.stubEnv('FAKE_OVNFS_DIR', sandbox.ovnfsDir);
+  vi.stubEnv('FAKE_OVNFS_LOG', sandbox.ovnfsLog);
+  vi.stubEnv('FAKE_OVNFS_FAIL', '');
   for (const name of ['OMP_WORKTREE_DIR', 'OMP_PROFILE', 'PI_PROFILE', 'PI_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'XDG_DATA_HOME']) {
     vi.stubEnv(name, '');
   }
@@ -169,6 +177,9 @@ export const ternLog = (): string[] => readLog(activeSandbox().ternLog);
 /** The lines that the fake `omp` logged, one for each call. */
 export const ompLog = (): string[] => readLog(activeSandbox().ompLog);
 
+/** The lines that the fake `ovnfs` logged, one for each call. */
+export const ovnfsLog = (): string[] => readLog(activeSandbox().ovnfsLog);
+
 /** The omp settings that {@link useOmp} gives the fake `omp`. */
 export interface FakeOmpSettings {
   clone: boolean;
@@ -193,6 +204,12 @@ export const useOmp = (settings: FakeOmpSettings): string => {
   vi.stubEnv('TERN_WT_HOME', '');
   vi.stubEnv('HOME', userHome);
   return userHome;
+};
+
+/** Installs the fake `ovnfs` as the ovnfs binary. Returns the folder that holds its checkouts. Call it after {@link useSandbox}. */
+export const useOvnfs = (): string => {
+  vi.stubEnv('TERN_WT_OVNFS', path.join(FIXTURE_BIN, 'ovnfs'));
+  return path.join(activeSandbox().ovnfsDir, 'mount');
 };
 
 /** Makes the fake `gh` print `body` when it gets `args`. */

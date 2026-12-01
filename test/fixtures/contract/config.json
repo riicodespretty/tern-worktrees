@@ -1,4 +1,5 @@
 {
+  "checkout": "auto",
   "cloneRoot": "{{home}}/Developer",
   "hotkeys": { "new": ["cmd+shift+w"] },
   "setup": {},

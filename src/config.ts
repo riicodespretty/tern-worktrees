@@ -9,11 +9,15 @@ import type { GithubRepoRef } from './repo-ref.ts';
 /** What closing a worktree tab removes: the worktree only, the worktree and its branch when merged, or the worktree and its branch. */
 export type Teardown = 'worktree' | 'worktree+merged-branch' | 'worktree+branch';
 
+/** The type of each new worktree that `create` makes: `auto`, a checkout when the ovnfs binary is found, else a linked worktree, or `linked`, always a linked worktree. */
+export type CheckoutMode = 'auto' | 'linked';
+
 /** The setup commands of each repository, keyed by its name with owner in lowercase. */
 export type SetupCommands = Record<string, string[]>;
 
 /** The plugin settings from `config.json` in the plugin data directory. */
 export interface Config {
+  checkout: CheckoutMode;
   teardown: Teardown;
   cloneRoot: string;
   hotkeys: { new: string[] };
@@ -23,6 +27,8 @@ export interface Config {
 /** Each value that `teardown` of the options file accepts. */
 export const TEARDOWNS: readonly Teardown[] = ['worktree', 'worktree+merged-branch', 'worktree+branch'];
 
+const CHECKOUT_MODES: readonly CheckoutMode[] = ['auto', 'linked'];
+
 const DEFAULT_NEW_TAB_HOTKEYS: readonly string[] = ['cmd+shift+w'];
 
 const EXPECTED_OBJECT = 'expected an object';
@@ -30,6 +36,7 @@ const EXPECTED_OBJECT = 'expected an object';
 type Fail = (key: string, reason: string) => never;
 
 interface RawOptions {
+  checkout?: unknown;
   teardown?: unknown;
   cloneRoot?: unknown;
   hotkeys?: unknown;
@@ -56,6 +63,13 @@ const readTeardown = (raw: RawOptions, fail: Fail): Teardown => {
     return 'worktree+merged-branch';
   }
   return TEARDOWNS.find(teardown => teardown === raw.teardown) ?? fail('teardown', `expected one of ${TEARDOWNS.join(', ')}`);
+};
+
+const readCheckout = (raw: RawOptions, fail: Fail): CheckoutMode => {
+  if (!('checkout' in raw)) {
+    return 'auto';
+  }
+  return CHECKOUT_MODES.find(mode => mode === raw.checkout) ?? fail('checkout', `expected one of ${CHECKOUT_MODES.join(', ')}`);
 };
 
 const readCloneRoot = (raw: RawOptions, fail: Fail): string => {
@@ -132,8 +146,9 @@ export const loadConfig = (): Config => {
     throw new CliError('config_invalid', `${file}: ${key}: ${reason}`);
   };
   const raw = existsSync(file) ? decode(file, fail) : {};
-  rejectUnknownKeys(Object.keys(raw), ['teardown', 'cloneRoot', 'hotkeys', 'setup'], '', fail);
+  rejectUnknownKeys(Object.keys(raw), ['checkout', 'teardown', 'cloneRoot', 'hotkeys', 'setup'], '', fail);
   return {
+    checkout: readCheckout(raw, fail),
     cloneRoot: readCloneRoot(raw, fail),
     hotkeys: { new: readNewTabHotkeys(raw, fail) },
     setup: readSetup(raw, fail),

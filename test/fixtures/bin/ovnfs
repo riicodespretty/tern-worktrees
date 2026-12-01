@@ -1,0 +1,111 @@
+#!/bin/sh
+# A fake ovnfs for the tests. A checkout is a plain folder at `$FAKE_OVNFS_DIR/mount/<name>`, not a mount.
+# `new <dir> --name N --rev SHA` copies the git folder of <dir> to `$FAKE_OVNFS_DIR/git/N`, without its linked worktrees, and makes the checkout
+# with a `.git` file that points there. So `git rev-parse --git-common-dir` in the checkout does not end in `/.git`, `git worktree list` there
+# shows one entry, the refs and the `origin` remote of <dir> are in the copy, and HEAD is detached at SHA, as with ovnfs. It copies the ignored
+# files of <dir>, adds the remote `ovnfs/N` to <dir>, records the checkout in `$FAKE_OVNFS_DIR/checkouts/N`, and prints the path last.
+# It refuses a name that a checkout holds, and a call without `--name` or `--rev`.
+# `ls --json` prints each recorded checkout as ovnfs does. `rm --force N` removes the checkout, its git folder, its record and the remote
+# `ovnfs/N` of the source, as ovnfs does. `rm` without `--force` exits 2: tern-wt always passes it. The fake has no `apply` verb.
+# `$FAKE_OVNFS_FAIL` names a verb that fails. `$FAKE_OVNFS_LOG` gets the arguments of each call, one line for each call.
+if [ -n "${FAKE_OVNFS_LOG:-}" ]; then
+	printf '%s\n' "$*" >>"$FAKE_OVNFS_LOG"
+fi
+verb=${1:-}
+if [ -n "${FAKE_OVNFS_FAIL:-}" ] && [ "$verb" = "$FAKE_OVNFS_FAIL" ]; then
+	echo "fake ovnfs: $verb failed" >&2
+	exit 1
+fi
+state=$FAKE_OVNFS_DIR/checkouts
+mount=$FAKE_OVNFS_DIR/mount
+gits=$FAKE_OVNFS_DIR/git
+mkdir -p "$state" "$mount" "$gits"
+json() {
+	printf '%s' "$1" | sed 's/[\\"]/\\&/g'
+}
+case "$verb" in
+new)
+	if [ $# -lt 2 ]; then
+		echo "fake ovnfs: expected new <dir> --name <name> --rev <commit>" >&2
+		exit 2
+	fi
+	src=$2
+	shift 2
+	name=
+	rev=
+	while [ $# -ge 2 ]; do
+		case "$1" in
+		--name) name=$2 ;;
+		--rev) rev=$2 ;;
+		*)
+			echo "fake ovnfs: unexpected argument $1" >&2
+			exit 2
+			;;
+		esac
+		shift 2
+	done
+	if [ $# -ne 0 ] || [ -z "$name" ] || [ -z "$rev" ]; then
+		echo "fake ovnfs: expected new <dir> --name <name> --rev <commit>" >&2
+		exit 2
+	fi
+	if [ -f "$state/$name" ]; then
+		echo "exists: checkout $name already exists" >&2
+		exit 1
+	fi
+	src=$(cd "$src" && pwd -P) || exit 1
+	common=$(git -C "$src" rev-parse --path-format=absolute --git-common-dir) || exit 1
+	gitdir=$gits/$name
+	dest=$mount/$name
+	rm -rf "$gitdir" "$dest"
+	cp -R "$common" "$gitdir" || exit 1
+	rm -rf "$gitdir/worktrees"
+	mkdir "$dest" || exit 1
+	printf 'gitdir: %s\n' "$gitdir" >"$dest/.git"
+	if ! git -C "$dest" checkout --quiet --force --detach "$rev"; then
+		rm -rf "$gitdir" "$dest"
+		exit 1
+	fi
+	git -C "$src" ls-files --others --ignored --exclude-standard --directory | while IFS= read -r file; do
+		file=${file%/}
+		mkdir -p "$(dirname "$dest/$file")"
+		cp -R "$src/$file" "$(dirname "$dest/$file")/"
+	done
+	git -C "$src" remote add "ovnfs/$name" "$dest" || exit 1
+	printf '%s\n' "$src" >"$state/$name"
+	printf '%s\n' "$dest"
+	;;
+ls)
+	if [ $# -ne 2 ] || [ "$2" != --json ]; then
+		echo "fake ovnfs: expected ls --json" >&2
+		exit 2
+	fi
+	sep=
+	printf '{"checkouts":['
+	for record in "$state"/*; do
+		[ -f "$record" ] || continue
+		name=${record##*/}
+		printf '%s{"name":"%s","path":"%s","source":"%s","base":"b_fake","git":true,"dirty":false,"created":"2026-01-01T00:00:00Z","touched":"2026-01-01T00:00:00Z"}' \
+			"$sep" "$(json "$name")" "$(json "$mount/$name")" "$(json "$(sed -n 1p "$record")")"
+		sep=,
+	done
+	printf '],"snapshots":[]}\n'
+	;;
+rm)
+	if [ $# -ne 3 ] || [ "$2" != --force ]; then
+		echo "fake ovnfs: expected rm --force <name>" >&2
+		exit 2
+	fi
+	name=$3
+	if [ ! -f "$state/$name" ]; then
+		echo "fake ovnfs: no checkout $name" >&2
+		exit 1
+	fi
+	git -C "$(sed -n 1p "$state/$name")" remote remove "ovnfs/$name" 2>/dev/null
+	rm -rf "${mount:?}/$name" "${gits:?}/$name" "$state/$name"
+	;;
+*)
+	echo "fake ovnfs: unknown command $verb" >&2
+	exit 2
+	;;
+esac
+exit 0

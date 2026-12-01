@@ -112,7 +112,7 @@ Makes a GitHub repository with a README, then clones it. It checks the clone pat
 
 `tern-wt config`
 
-Output: the options file with each default filled in, `{"teardown", "cloneRoot", "hotkeys": {"new"}, "setup"}`. See [Options file](#options-file). An invalid file gives `config_invalid`, as for each command.
+Output: the options file with each default filled in, `{"checkout", "cloneRoot", "hotkeys": {"new"}, "setup", "teardown"}`. See [Options file](#options-file). An invalid file gives `config_invalid`, as for each command.
 
 ### `tern-wt setup`
 

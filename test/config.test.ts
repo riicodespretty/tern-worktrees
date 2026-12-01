@@ -28,7 +28,7 @@ describe('config', () => {
 
   describe(loadConfig, () => {
     it('gives the defaults without a file', () => {
-      expect(loadConfig()).toStrictEqual({ cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' });
+      expect(loadConfig()).toStrictEqual({ checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' });
     });
 
     it('gives fresh default arrays', () => {
@@ -41,18 +41,24 @@ describe('config', () => {
     });
 
     it.each([
-      ['{"teardown":"worktree"}', { cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree' }],
-      ['{"teardown":"worktree+merged-branch"}', { cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"teardown":"worktree"}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree' }],
+      [
+        '{"teardown":"worktree+merged-branch"}',
+        { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' },
+      ],
       [
         '{"cloneRoot":"/src","hotkeys":{"new":["ctrl+g","alt+w"]},"teardown":"worktree+branch"}',
-        { cloneRoot: '/src', hotkeys: { new: ['ctrl+g', 'alt+w'] }, setup: {}, teardown: 'worktree+branch' },
+        { checkout: 'auto', cloneRoot: '/src', hotkeys: { new: ['ctrl+g', 'alt+w'] }, setup: {}, teardown: 'worktree+branch' },
       ],
-      ['{"cloneRoot":"~/src"}', { cloneRoot: '/home/me/src', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"hotkeys":{}}', { cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"hotkeys":{"new":[]}}', { cloneRoot: '/home/me/Developer', hotkeys: { new: [] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"cloneRoot":"~/src"}', { checkout: 'auto', cloneRoot: '/home/me/src', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"hotkeys":{}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"hotkeys":{"new":[]}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: [] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"checkout":"linked"}', { checkout: 'linked', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"checkout":"auto"}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
       [
         '{"setup":{"Virtusize/Aoyama":["npm ci","npm test"],"me/empty":[]}}',
         {
+          checkout: 'auto',
           cloneRoot: '/home/me/Developer',
           hotkeys: { new: ['cmd+shift+w'] },
           setup: { 'me/empty': [], 'virtusize/aoyama': ['npm ci', 'npm test'] },
@@ -90,6 +96,8 @@ describe('config', () => {
       ['"text"', '(root): expected an object'],
       ['{"teardown":"all"}', 'teardown: expected one of worktree, worktree+merged-branch, worktree+branch'],
       ['{"teardown":1}', 'teardown: expected one of worktree, worktree+merged-branch, worktree+branch'],
+      ['{"checkout":"ovnfs"}', 'checkout: expected one of auto, linked'],
+      ['{"checkout":true}', 'checkout: expected one of auto, linked'],
       ['{"cloneRoot":""}', 'cloneRoot: expected a non-empty string'],
       ['{"cloneRoot":3}', 'cloneRoot: expected a non-empty string'],
       ['{"cloneRoot":"relative/dir"}', 'cloneRoot: expected an absolute path or a path that starts with ~'],
