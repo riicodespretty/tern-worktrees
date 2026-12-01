@@ -55,7 +55,7 @@ An ignored file that no build, install or tool run makes again, for example a `.
 _Avoid_: Secret file, precious file
 
 **Work to lose**:
-The changes, the new files that git does not track, the submodule commits that no remote holds, and the hard-to-rebuild files that a delete of a worktree destroys.
+The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. A submodule commit is not work to lose when `HEAD` of the main checkout records it or a commit after it, and the submodule folders of the main checkout and of the worktree hold the recorded commit.
 _Avoid_: Dirty files, losses
 
 ### Teardown

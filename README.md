@@ -12,7 +12,7 @@ Each tern-managed worktree lives in the worktree root, at `<root>/<repo>/<slug>`
 
 - Tern 0.9.40 or a newer version.
 - [bun](https://bun.sh). When Tern starts from the Dock, with no shell `PATH`, `tern-wt` looks for Bun at `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
-- git 2.32 or a newer version.
+- git 2.36 or a newer version.
 - [gh](https://cli.github.com), logged in (`gh auth login`).
 
 ## Install
@@ -81,7 +81,9 @@ The branch picker of that repository opens next.
 
 A branch can have a worktree that is not in the worktree root, for example from Orca, or from `tern-wt` before you installed omp, in `~/.tern-wt/worktrees`. When you pick that branch, a picker reads `Worktree of this branch is at <path>` and offers `Relocate to <path>`. Enter relocates, and Escape keeps the worktree where it is. Relocate moves the worktree into the root.
 
-When git refuses the move, `tern-wt` makes the worktree again in the root with plain `git worktree add`, also in omp clone mode. Of the work to lose in the first worktree, only a change, a new file that git does not track or a submodule commit that no remote holds stops the rebuild. Then the worktree stays where it is, and a message lists that work.
+When git refuses the move, `tern-wt` makes the worktree again in the root with plain `git worktree add`, also in omp clone mode. Of the work to lose in the first worktree, only a change, a new file that git does not track or a submodule commit that no remote branch holds and that is not in the history of the commit that the main checkout records stops the rebuild. Then the worktree stays where it is, and a message lists that work.
+
+The submodule check is local. `remove` and Relocate do not count a submodule commit as work to lose when `HEAD` of the main checkout records that commit, or a commit after it, for that submodule, at each depth. The submodule folders of the main checkout and of the worktree must also hold the recorded commit. A release tag need not be fetched. A commit that only a tag holds is still work to lose.
 
 An omp-owned worktree of the branch needs no relocation: `tern-wt` opens its tab where it is.
 

@@ -219,8 +219,24 @@ export const updateSubmodules = async (root: string, dir: string): Promise<strin
 /** The paths of the initialized submodules of the worktree at `dir`, at each depth, relative to `dir`. A submodule comes before the submodules in it. */
 export const submodules = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'submodule', 'foreach', '--quiet', '--recursive', 'printf "%s\\n" "$displaypath"'));
 
-/** The short hashes of the commits of `HEAD` and of the local branches of the repository at `dir` that no remote branch holds. */
-export const unpushedCommits = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'rev-list', '--abbrev-commit', 'HEAD', '--branches', '--not', '--remotes'));
+/** Tells if the object store of the repository at `dir` holds `commit`. */
+const hasCommit = async (dir: string, commit: string): Promise<boolean> => await gitSucceeds(dir, 'cat-file', '-e', `${commit}^{commit}`);
+
+/** The commit that `revision` of the repository at `dir` records for the submodule `sub`, when the submodule folder `<dir>/<sub>` holds it. Else null. */
+export const recordedSubmoduleCommit = async (dir: string, revision: string, sub: string): Promise<string | null> => {
+  const result = await gitRun(dir, 'ls-tree', '--format=%(objectname)', revision, '--', sub);
+  const commit = result.stdout.trim();
+  return (await hasCommit(path.join(dir, sub), commit)) ? commit : null;
+};
+
+/**
+ * The short hashes of the commits of `HEAD` and of the local branches of the repository at `dir` that no remote branch holds and no commit of
+ * `retained` holds. It skips each commit of `retained` that the repository does not hold.
+ */
+export const unpushedCommits = async (dir: string, retained: readonly string[]): Promise<string[]> => {
+  const held = await Promise.all(retained.map(async commit => ((await hasCommit(dir, commit)) ? [commit] : [])));
+  return lines(await gitMust(dir, 'rev-list', '--abbrev-commit', 'HEAD', '--branches', '--not', '--remotes', ...held.flat()));
+};
 
 /** The entries of the folder at `folder`, or null when it cannot be read. */
 const readFolder = (folder: string): Dirent[] | null => {

@@ -14,6 +14,7 @@
 - Accept a directory that starts with `~` in `tern-wt resolve`, and give it back in `dir` as passed. Before, `root` was null for it, so a pane whose folder Tern gave as `~/…` belonged to no repository
 - Show the worktree segment and open the teardown picker for a pane whose folder Tern gives as `~/…`. Before, only the spawn filter expanded `~`, so such a pane got the worktree variables but no segment, and its close opened no picker
 - Do not read each file in an ignored folder of build, install or tool output. Before, `remove` and Relocate read each file in `node_modules` to find work to lose. An ignored folder that `tern-wt` cannot read stops the teardown as one entry. `tern-wt` needs git 2.32 or a newer version
+- Let a worktree go when `HEAD` of the main checkout records the commit of its submodule, or a commit after it. An example is a release tag that no remote branch holds. Before, `remove` and Relocate stopped with `dirty_worktree`. The check fetches nothing, and a tag alone does not keep a commit. `tern-wt` needs git 2.36 or a newer version (#103)
 
 ### Config
 

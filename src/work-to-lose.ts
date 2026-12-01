@@ -1,11 +1,11 @@
 import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
 import path from 'node:path';
-import { dirtyFiles, ignoredFiles, submodules, unpushedCommits } from './git.ts';
+import { dirtyFiles, ignoredFiles, recordedSubmoduleCommit, submodules, unpushedCommits } from './git.ts';
 import { CliError } from './proc.ts';
 
 /**
- * The operation to stop when the worktree has work to lose. It is `'recreating'` for relocate, or `{ removing }` for teardown, where `removing`
- * is the path of the main checkout of the worktree.
+ * The operation to stop when the worktree has work to lose. It is `'recreating'` for relocate, or `{ removing }` for teardown. At teardown, a
+ * file at the same path in the folder `removing` keeps a copy. Production passes the main checkout. The folder need not hold git objects.
  */
 export type Guarded = 'recreating' | { removing: string };
 
@@ -77,14 +77,41 @@ const sameFile = (left: string, right: string): boolean => {
   }
 };
 
-/** The changes of the worktree at `dir`, and for each submodule in `subs`, its changes and the commits that no remote branch holds. */
-const changesIn = async (dir: string, subs: string[]): Promise<string[]> => {
+/** The commit that `revision` of the submodule folder `<main>/<parent>` records for `sub`, a path relative to `main`, or null when `revision` is null. */
+const recordedUnder = async (main: string, parent: string, revision: Promise<string | null> | string, sub: string): Promise<string | null> => {
+  const commit = await revision;
+  return commit === null ? null : await recordedSubmoduleCommit(path.join(main, parent), commit, path.relative(parent, sub));
+};
+
+/**
+ * For each submodule in `subs`, the commit that the main checkout `main` records for it. `HEAD` of `main` records it for a top submodule. For a
+ * nested submodule, the commit of its parent records it, and that parent is the first initialized submodule above it. A submodule gets null
+ * when the submodule folder of `main` does not hold that commit, or when its parent has no commit.
+ */
+const retainedCommits = (subs: string[], main: string): Map<string, Promise<string | null>> => {
+  const retained = new Map<string, Promise<string | null>>();
+  for (const sub of subs) {
+    let parent = path.dirname(sub);
+    while (parent !== '.' && !retained.has(parent)) {
+      parent = path.dirname(parent);
+    }
+    retained.set(sub, recordedUnder(main, parent, retained.get(parent) ?? 'HEAD', sub));
+  }
+  return retained;
+};
+
+/**
+ * The changes of the worktree at `dir`, and for each submodule in `subs`, its changes and the commits that no remote branch holds. A commit in the history
+ * of the commit that `main` records does not count when the submodule folders of `main` and of `dir` hold that recorded commit.
+ */
+const changesIn = async (dir: string, subs: string[], main: string): Promise<string[]> => {
   const [own, nested] = await Promise.all([
     dirtyFiles(dir),
     Promise.all(
-      subs.map(async sub => {
+      [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
         const subDir = path.join(dir, sub);
-        const [files, commits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir)]);
+        const kept = await retained;
+        const [files, commits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir, kept === null ? [] : [kept])]);
         return [...files.map(file => `${sub}: ${file}`), ...commits.map(commit => `${sub}: unpushed ${commit}`)];
       }),
     ),
@@ -110,13 +137,16 @@ const hardToRebuildIn = async (dir: string, subs: string[]): Promise<string[]> =
  * stops only on changes, and gives each hard-to-rebuild file to carry. Teardown gives an empty list. It also stops on each hard-to-rebuild
  * file that is not the same, byte for byte, as the file at the same path in the main checkout.
  *
+ * `main` is the main checkout: the commit that its `HEAD` records for a submodule, and each ancestor of it, is not work to lose when the two
+ * submodule folders hold that commit. The guard only reads `main`, with `git ls-tree` and `git cat-file -e`.
+ *
  * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then for each submodule its
  * `<sub>: <line>` and `<sub>: unpushed <commit>` entries. `hardToRebuild` holds the blocking hard-to-rebuild files, relative to `dir`.
  * `files` holds the changes, then a `!! <path>` entry for each blocking hard-to-rebuild file.
  */
-export const guardWorkToLose = async (dir: string, operation: Guarded): Promise<string[]> => {
+export const guardWorkToLose = async (dir: string, operation: Guarded, main: string): Promise<string[]> => {
   const subs = await submodules(dir);
-  const [changes, hardToRebuild] = await Promise.all([changesIn(dir, subs), hardToRebuildIn(dir, subs)]);
+  const [changes, hardToRebuild] = await Promise.all([changesIn(dir, subs, main), hardToRebuildIn(dir, subs)]);
   const { blocking, carried, doing }: { blocking: string[]; carried: string[]; doing: string } =
     operation === 'recreating'
       ? { blocking: [], carried: hardToRebuild, doing: operation }
