@@ -371,5 +371,28 @@ describe('create command', () => {
         await expect(run(['--repo', repo.dir, '--branch', 'feature/s', '--no-tab'])).resolves.toMatchObject({ status: 'reused', warnings: [] });
       });
     });
+
+    describe('with a submodule folder that is not initialized', () => {
+      beforeEach(async () => {
+        await pushSubmoduleBranch('feature/s');
+      });
+
+      it('stops on a file there, and carries nothing', async () => {
+        allowFileProtocol();
+        const vendor = await tmpRepo('vendor');
+        const old = await submoduleWorktree();
+        await git(old, 'submodule', '--quiet', 'add', vendor.origin, 'vendor');
+        await git(old, 'commit', '--quiet', '-m', 'add vendor');
+        await git(old, 'submodule', '--quiet', 'deinit', '--force', 'vendor');
+        writeFileSync(path.join(old, 'vendor', 'notes.md'), 'notes\n');
+        await expect(run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab'])).rejects.toMatchObject({
+          code: 'dirty_worktree',
+          extra: { changes: [], existing: old, files: ['!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] },
+        });
+        expect(existsSync(path.join(old, 'vendor', 'notes.md'))).toBeTruthy();
+        expect(existsSync(managedPath('feature-s'))).toBeFalsy();
+        expect(stagingDirs()).toStrictEqual([]);
+      });
+    });
   });
 });

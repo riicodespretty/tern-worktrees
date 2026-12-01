@@ -1,8 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
+import { gitRun } from '../src/git.ts';
+import { must } from '../src/proc.ts';
 import { guardWorkToLose } from '../src/work-to-lose.ts';
-import { git, logGitCalls, nestedSubmodules, readLog, rejection, tempDir, useSandbox } from './helpers.ts';
+import { git, gitShim, ignoreGlobally, logGitCalls, nestedSubmodules, readLog, rejection, tempDir, tmpRepo, useSandbox, writeFiles } from './helpers.ts';
 
 /** Adds a linked worktree of the main checkout `dir` at a new folder, with its submodules initialized at each depth. Returns its folder. */
 const linkedWorktree = async (dir: string, ...flags: string[]): Promise<string> => {
@@ -10,6 +12,34 @@ const linkedWorktree = async (dir: string, ...flags: string[]): Promise<string> 
   await git(dir, 'worktree', 'add', '--quiet', ...flags, checkout);
   await git(checkout, '-c', 'protocol.file.allow=always', 'submodule', 'update', '--init', '--recursive');
   return checkout;
+};
+
+/** A main checkout with the submodule at `sub`, and a linked worktree where it is not initialized. */
+const uninitializedSubmodule = async (sub = 'vendor'): Promise<{ checkout: string; main: string }> => {
+  const vendor = await tmpRepo('vendor');
+  const repo = await tmpRepo();
+  await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', vendor.origin, sub);
+  await git(repo.dir, 'commit', '--quiet', '-m', 'add vendor');
+  const checkout = tempDir('feature');
+  await git(repo.dir, 'worktree', 'add', '--quiet', '--detach', checkout);
+  return { checkout, main: repo.dir };
+};
+
+/** A main checkout with the submodule `outer`, which holds the submodule `inner`, and a linked worktree where only `outer` is initialized. */
+const uninitializedNestedSubmodule = async (): Promise<{ checkout: string; main: string }> => {
+  const inner = await tmpRepo('inner');
+  const outer = await tmpRepo('outer');
+  await git(outer.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner.dir, 'inner');
+  await git(outer.dir, 'commit', '--quiet', '-m', 'add inner');
+  await git(outer.dir, 'push', '--quiet', 'origin', 'main');
+  const repo = await tmpRepo();
+  await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', outer.origin, 'outer');
+  await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init', '--recursive');
+  await git(repo.dir, 'commit', '--quiet', '-m', 'add outer');
+  const checkout = tempDir('feature');
+  await git(repo.dir, 'worktree', 'add', '--quiet', '--detach', checkout);
+  await git(checkout, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init', 'outer');
+  return { checkout, main: repo.dir };
 };
 
 describe('work to lose with submodules', () => {
@@ -157,6 +187,126 @@ describe('work to lose with submodules', () => {
       await git(dir, 'switch', '--quiet', '--detach', 'HEAD~1');
       const error = await rejection(guardWorkToLose(checkout, 'recreating', dir, []));
       expect(error.extra.files).toContain(`outer/inner: unpushed ${commit.trim()}`);
+    });
+  });
+
+  describe('in submodule folders that are not initialized', () => {
+    it('keeps the worktree when a gitlink path cannot be decoded without loss', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      await gitShim(`if [ "$3 $5" = 'ls-files --stage' ]; then printf '160000 0000000000000000000000000000000000000000 0\\tvendor-\\377\\0'; exit 0; fi`);
+      const errors = await Promise.all((['recreating', { removing: main }] as const).map(async operation => await rejection(guardWorkToLose(checkout, operation, main, []))));
+      for (const error of errors) {
+        expect([error.code, error.message]).toStrictEqual(['git_failed', expect.stringMatching(/path name.*UTF-8/u)]);
+      }
+    });
+
+    it('reads gitlinks when a tracked file that is not a submodule has a name that is not UTF-8', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      await must(['sh', '-c', `blob=$(echo hi | git hash-object -w --stdin) && git update-index --add --cacheinfo "100644,$blob,docs/caf$(printf '\\351').txt"`], 'git_failed', {
+        cwd: main,
+      });
+      await git(main, 'commit', '--quiet', '-m', 'latin-1 name');
+      await git(checkout, 'sparse-checkout', 'set', '--no-cone', '/*', '!/docs/');
+      await git(checkout, 'checkout', '--quiet', '--detach', 'main');
+      await expect(guardWorkToLose(checkout, 'recreating', main, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { removing: main }, main, [])).resolves.toStrictEqual([]);
+      writeFiles(checkout, { 'vendor/notes.md': 'notes\n' });
+      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      expect(error.extra).toStrictEqual({ changes: [], existing: checkout, files: ['!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] });
+    });
+
+    it('stops teardown on each file at each depth', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      writeFiles(checkout, { 'vendor/draft/x.txt': 'draft\n', 'vendor/notes.md': 'notes\n' });
+      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      expect([error.code, error.message]).toStrictEqual(['dirty_worktree', `${checkout} has work that removing it would lose`]);
+      expect(error.extra.changes).toStrictEqual([]);
+      expect([error.extra.hardToRebuild].flat().toSorted()).toStrictEqual(['vendor/draft/x.txt', 'vendor/notes.md']);
+    });
+
+    it('stops relocate on each file, carries none of them, and still carries the ignored files', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      await ignoreGlobally('.env');
+      writeFiles(checkout, { '.env': 'SECRET=1\n', 'vendor/notes.md': 'notes\n' });
+      const error = await rejection(guardWorkToLose(checkout, 'recreating', main, []));
+      expect([error.code, error.message]).toStrictEqual(['dirty_worktree', `${checkout} has work that recreating it would lose`]);
+      expect(error.extra).toStrictEqual({ changes: [], existing: checkout, files: ['!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] });
+      rmSync(path.join(checkout, 'vendor', 'notes.md'));
+      await expect(guardWorkToLose(checkout, 'recreating', main, [])).resolves.toStrictEqual(['.env']);
+    });
+
+    it('stops teardown on a file in a folder that is not initialized inside an initialized submodule', async () => {
+      const { checkout, main } = await uninitializedNestedSubmodule();
+      writeFiles(checkout, { 'outer/inner/notes.md': 'notes\n' });
+      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      expect(error.extra).toStrictEqual({ changes: [], existing: checkout, files: ['!! outer/inner/notes.md'], hardToRebuild: ['outer/inner/notes.md'] });
+    });
+
+    it('stops teardown on build output and on the segments of the options file in such a folder', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      writeFiles(checkout, { 'vendor/node_modules/x.js': 'x\n', 'vendor/test-results/r.xml': 'r\n' });
+      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, ['test-results']));
+      expect([error.extra.hardToRebuild].flat().toSorted()).toStrictEqual(['vendor/node_modules/x.js', 'vendor/test-results/r.xml']);
+    });
+
+    it('stops neither operation on an empty folder, and only on the deletion when it is missing', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      await expect(guardWorkToLose(checkout, 'recreating', main, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { removing: main }, main, [])).resolves.toStrictEqual([]);
+      rmSync(path.join(checkout, 'vendor'), { recursive: true });
+      const deleted = { changes: [' D vendor'], existing: checkout, files: [' D vendor'], hardToRebuild: [] };
+      await expect(rejection(guardWorkToLose(checkout, 'recreating', main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: deleted });
+      await expect(rejection(guardWorkToLose(checkout, { removing: main }, main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: deleted });
+    });
+
+    it('gives the status of a folder whose parent became a file, as for a missing folder', async () => {
+      const { checkout, main } = await uninitializedSubmodule('lib/vendor');
+      rmSync(path.join(checkout, 'lib'), { recursive: true });
+      writeFiles(checkout, { lib: 'f\n' });
+      const lost = { changes: [' D lib/vendor', '?? lib'], existing: checkout, files: [' D lib/vendor', '?? lib'], hardToRebuild: [] };
+      await expect(rejection(guardWorkToLose(checkout, 'recreating', main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: lost });
+      await expect(rejection(guardWorkToLose(checkout, { removing: main }, main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: lost });
+    });
+
+    it('does not stop teardown on a file with the same bytes at the same path in the main checkout', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      writeFiles(main, { 'vendor/notes.md': 'notes\n' });
+      writeFiles(checkout, { 'vendor/notes.md': 'notes\n' });
+      await expect(guardWorkToLose(checkout, { removing: main }, main, [])).resolves.toStrictEqual([]);
+      writeFiles(checkout, { 'vendor/notes.md': 'edited\n' });
+      await expect(rejection(guardWorkToLose(checkout, { removing: main }, main, []))).resolves.toMatchObject({ extra: { hardToRebuild: ['vendor/notes.md'] } });
+    });
+
+    it('stops both operations on a folder that cannot be read, as one entry', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      writeFiles(checkout, { 'vendor/draft/x.txt': 'draft\n' });
+      chmodSync(path.join(checkout, 'vendor', 'draft'), 0o000);
+      try {
+        const errors = await Promise.all((['recreating', { removing: main }] as const).map(async operation => await rejection(guardWorkToLose(checkout, operation, main, []))));
+        const extra = { changes: [], existing: checkout, files: ['!! vendor/draft/'], hardToRebuild: ['vendor/draft/'] };
+        expect(errors.map(error => [error.code, error.extra])).toStrictEqual([
+          ['dirty_worktree', extra],
+          ['dirty_worktree', extra],
+        ]);
+      } finally {
+        chmodSync(path.join(checkout, 'vendor', 'draft'), 0o755);
+      }
+    });
+
+    it('lists each file once when the folder has a merge conflict', async () => {
+      const { checkout, main } = await uninitializedSubmodule();
+      const vendor = path.join(main, 'vendor');
+      await git(vendor, 'commit', '--quiet', '--allow-empty', '-m', 'theirs');
+      const theirs = await git(vendor, 'rev-parse', 'HEAD');
+      await git(vendor, 'switch', '--quiet', '--detach', 'HEAD~1');
+      await git(vendor, 'commit', '--quiet', '--allow-empty', '-m', 'ours');
+      await git(main, 'commit', '--quiet', '-am', 'pin ours');
+      await git(checkout, 'update-index', '--cacheinfo', `160000,${theirs.trim()},vendor`);
+      await git(checkout, 'commit', '--quiet', '-m', 'pin theirs');
+      await gitRun(checkout, 'merge', '--quiet', 'main');
+      writeFiles(checkout, { 'vendor/notes.md': 'notes\n' });
+      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      expect(error.extra).toStrictEqual({ changes: ['UU vendor'], existing: checkout, files: ['UU vendor', '!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] });
     });
   });
 });
