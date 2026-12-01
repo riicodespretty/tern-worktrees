@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Feature
+
+- Run the `tern` that started the pane, from `TERN_EXE`, when `tern-wt` runs in a Tern pane. Before, `tern-wt` found a Tern that is not in `/Applications` only through `PATH`
+
 ### Fix
 
 - Find Bun installed through Vite+ or mise when Tern starts from the Dock. Before, `tern-wt` gave `bun not found` and the window showed `Setup failed: bun not found`. The mise shim comes last, so a shim with no Bun version cannot hide a working Bun

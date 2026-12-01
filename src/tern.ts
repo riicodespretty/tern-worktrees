@@ -43,8 +43,8 @@ interface CreatedBlock {
 /** Where the macOS app bundle keeps the Tern binary. */
 export const TERN_APP_BIN = '/Applications/Tern.app/Contents/MacOS/tern';
 
-/** The Tern binary: `$TERN_BIN`, else the binary of the app bundle when the bundle is on disk, else `tern` from `PATH`. */
-export const ternBin = (appBin: string = TERN_APP_BIN): string => envVar('TERN_BIN') ?? (existsSync(appBin) ? appBin : 'tern');
+/** The Tern binary: `$TERN_BIN`, else `$TERN_EXE` (the `tern` that started the pane), else the binary of the app bundle when the bundle is on disk, else `tern` from `PATH`. */
+export const ternBin = (appBin: string = TERN_APP_BIN): string => envVar('TERN_BIN') ?? envVar('TERN_EXE') ?? (existsSync(appBin) ? appBin : 'tern');
 
 const tern = async (args: string[]): Promise<string> => await must([ternBin(), ...args, '--json'], 'tern_failed');
 
