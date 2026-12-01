@@ -87,6 +87,7 @@ export const useSandbox = (): Sandbox => {
   vi.stubEnv('TERN_PLUGIN_DATA', sandbox.pluginData);
   vi.stubEnv('TERN_CONFIG_DIR', sandbox.configDir);
   vi.stubEnv('TERN_BIN', path.join(FIXTURE_BIN, 'tern'));
+  vi.stubEnv('TERN_EXE', '');
   vi.stubEnv('FAKE_TERN_DIR', sandbox.ternDir);
   vi.stubEnv('FAKE_TERN_LOG', sandbox.ternLog);
   vi.stubEnv('FAKE_TERN_FAIL', '');

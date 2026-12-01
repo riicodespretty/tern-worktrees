@@ -14,9 +14,13 @@ describe('tern', () => {
   });
 
   describe(ternBin, () => {
-    it('prefers TERN_BIN, then the app bundle, then PATH', () => {
+    it('prefers TERN_BIN, then TERN_EXE, then the app bundle, then PATH', () => {
+      expect(ternBin()).toBe(path.join(FIXTURE_BIN, 'tern'));
+      vi.stubEnv('TERN_EXE', '/opt/tern/bin/tern');
       expect(ternBin()).toBe(path.join(FIXTURE_BIN, 'tern'));
       vi.stubEnv('TERN_BIN', '');
+      expect(ternBin(path.join(FIXTURE_BIN, 'gh'))).toBe('/opt/tern/bin/tern');
+      vi.stubEnv('TERN_EXE', '');
       expect([ternBin(path.join(FIXTURE_BIN, 'gh')), ternBin('/nonexistent/tern')]).toStrictEqual([path.join(FIXTURE_BIN, 'gh'), 'tern']);
     });
 
