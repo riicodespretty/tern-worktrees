@@ -92,13 +92,16 @@ const changesIn = async (dir: string, subs: string[]): Promise<string[]> => {
   return [...own, ...nested.flat()];
 };
 
-/** The ignored files of the worktree at `dir` and of each submodule in `subs` that are hard to rebuild, as paths relative to `dir`. */
+/**
+ * The ignored files of the worktree at `dir` and of each submodule in `subs` that are hard to rebuild, as paths relative to `dir`. An entry
+ * that ends with `/` is a folder: a nested repository, or a folder that cannot be read.
+ */
 const hardToRebuildIn = async (dir: string, subs: string[]): Promise<string[]> => {
   const ignoredIn = async (sub: string): Promise<string[]> => {
-    const files = await ignoredFiles(path.join(dir, sub));
+    const files = await ignoredFiles(path.join(dir, sub), REBUILDABLE);
     return files.map(file => `${sub}/${file}`);
   };
-  const [own, nested] = await Promise.all([ignoredFiles(dir), Promise.all(subs.map(ignoredIn))]);
+  const [own, nested] = await Promise.all([ignoredFiles(dir, REBUILDABLE), Promise.all(subs.map(ignoredIn))]);
   return [...own, ...nested.flat()].filter(file => !isRebuildable(file));
 };
 

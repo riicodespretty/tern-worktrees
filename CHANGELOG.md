@@ -13,6 +13,7 @@
 - Treat ignored Python tool caches, virtual environments and TypeScript build info as output that tools make again. Before, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `__pycache__`, `.venv` and `*.tsbuildinfo` stopped worktree removal without `--force`, and Relocate copied them into the worktree it made again (#104)
 - Accept a directory that starts with `~` in `tern-wt resolve`, and give it back in `dir` as passed. Before, `root` was null for it, so a pane whose folder Tern gave as `~/…` belonged to no repository
 - Show the worktree segment and open the teardown picker for a pane whose folder Tern gives as `~/…`. Before, only the spawn filter expanded `~`, so such a pane got the worktree variables but no segment, and its close opened no picker
+- Do not read each file in an ignored folder of build, install or tool output. Before, `remove` and Relocate read each file in `node_modules` to find work to lose. An ignored folder that `tern-wt` cannot read stops the teardown as one entry. `tern-wt` needs git 2.32 or a newer version
 
 ### Config
 

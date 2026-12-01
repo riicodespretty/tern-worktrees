@@ -175,11 +175,19 @@ describe('work to lose', () => {
         'outer/.venv/lib/package.py',
         'outer/inner/tsconfig.tsbuildinfo',
       ];
-      const files = ['.env', 'secrets/a.pem', 'secrets/deep/b.txt', 'outer/.env.local', 'outer/inner/local.settings.json', ...rebuildable];
+      const files = ['.env', 'secrets/a.pem', 'secrets/deep/b.txt', 'outer/.env.local', 'outer/inner/local.settings.json', 'outer/inner/secrets/k.txt', ...rebuildable];
       writeFiles(dir, Object.fromEntries(files.map(file => [file, 'x\n'])));
       symlinkSync('missing', path.join(dir, '.env.link'));
       const carried = await guardWorkToLose(dir, 'recreating');
-      expect(carried.toSorted()).toStrictEqual(['.env', '.env.link', 'outer/.env.local', 'outer/inner/local.settings.json', 'secrets/a.pem', 'secrets/deep/b.txt']);
+      expect(carried.toSorted()).toStrictEqual([
+        '.env',
+        '.env.link',
+        'outer/.env.local',
+        'outer/inner/local.settings.json',
+        'outer/inner/secrets/k.txt',
+        'secrets/a.pem',
+        'secrets/deep/b.txt',
+      ]);
     });
 
     it('carries ignored files whose parent or filename only resembles tool output', async () => {

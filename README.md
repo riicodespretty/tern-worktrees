@@ -12,7 +12,7 @@ Each tern-managed worktree lives in the worktree root, at `<root>/<repo>/<slug>`
 
 - Tern 0.9.40 or a newer version.
 - [bun](https://bun.sh). When Tern starts from the Dock, with no shell `PATH`, `tern-wt` looks for Bun at `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
-- git.
+- git 2.32 or a newer version.
 - [gh](https://cli.github.com), logged in (`gh auth login`).
 
 ## Install
