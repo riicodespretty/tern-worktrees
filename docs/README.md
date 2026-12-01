@@ -1,6 +1,6 @@
 # tern-worktrees
 
-`tern-worktrees` shows git worktrees as Tern tabs. This page tells how the plugin works and why. Install and usage are in the [README](https://github.com/riicodespretty/tern-worktrees/blob/main/README.md), and the terms are in the [glossary](GLOSSARY.md). Agents read four more docs: the [issue tracker](agents/issue-tracker.md), the [domain docs](agents/domain.md), the [triage labels](agents/triage-labels.md) and the [architecture decision records](https://github.com/riicodespretty/tern-worktrees/tree/main/docs/adr).
+`tern-worktrees` shows git worktrees as Tern tabs. This page tells how the plugin works and why. Install and usage are in the [README](https://github.com/riicodespretty/tern-worktrees/blob/main/README.md), and the terms are in the [glossary](GLOSSARY.md). The [`ovnfs` and Tern facts](ovnfs-facts.md) record what `ovnfs`, Tern, omp, git and gh printed for the behaviors that the checkout, busy-tab and setup code uses. Agents read four more docs: the [issue tracker](agents/issue-tracker.md), the [domain docs](agents/domain.md), the [triage labels](agents/triage-labels.md) and the [architecture decision records](https://github.com/riicodespretty/tern-worktrees/tree/main/docs/adr).
 
 ## Why worktrees move from Orca to Tern
 
