@@ -2,6 +2,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { repoRoot } from '../git.ts';
 import { readOrigin } from '../github.ts';
+import { inspectItems } from '../inspection-pool.ts';
 
 /** The repository that holds a directory, with null values when the directory is not in a repository. */
 export interface ResolvedDir {
@@ -20,14 +21,10 @@ const resolveDir = async (dir: string): Promise<ResolvedDir> => {
   return { dir, name: path.basename(root), owner: github?.owner ?? null, root };
 };
 
-/** `resolve <dir>...`: the repository root, name and GitHub owner of each directory. Each distinct directory resolves once. */
+/** `resolve <dir>...`: the repository root, name and GitHub owner of each directory. Each distinct directory resolves once, at most 8 at the same time. */
 export const run = async (args: string[]): Promise<{ repos: ResolvedDir[] }> => {
   const { positionals } = parseArgs({ allowPositionals: true, args, options: {} });
-  const byDir = new Map<string, Promise<ResolvedDir>>();
-  const repos = positionals.map(async dir => {
-    const resolving = byDir.get(dir) ?? resolveDir(dir);
-    byDir.set(dir, resolving);
-    return await resolving;
-  });
-  return { repos: await Promise.all(repos) };
+  const unique = [...new Set(positionals)];
+  const resolved = await inspectItems(unique, resolveDir);
+  return { repos: positionals.map(dir => resolved[unique.indexOf(dir)]) };
 };

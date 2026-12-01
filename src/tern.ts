@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { repoRoot } from './git.ts';
+import { inspectItems } from './inspection-pool.ts';
 import { envVar, isUnder } from './paths.ts';
 import { CliError, must, run } from './proc.ts';
 
@@ -109,10 +110,10 @@ export const blocksUnder = (listing: TernListing, dir: string): PlacedBlock[] =>
     return cwd !== null && isUnder(cwd, dir);
   });
 
-/** The first session of `listing` with a block whose `cwd` is in the repository at `root`, or null. It calls `repoRoot` one time for each different `cwd`, not one time for each block. */
+/** The first session of `listing` with a block whose `cwd` is in the repository at `root`, or null. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time. */
 export const sessionForRepo = async (listing: TernListing, root: string): Promise<TernSession | null> => {
   const placed = placedBlocks(listing);
   const cwds = [...new Set(placed.map(({ block }) => cwdOf(block)))];
-  const roots = new Map(await Promise.all(cwds.map(async cwd => [cwd, cwd === null ? null : await repoRoot(cwd)] as const)));
+  const roots = new Map(await inspectItems(cwds, async cwd => [cwd, cwd === null ? null : await repoRoot(cwd)] as const));
   return placed.find(({ block }) => roots.get(cwdOf(block)) === root)?.session ?? null;
 };

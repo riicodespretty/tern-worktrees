@@ -2,6 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { changedFileCount, checkoutAt, currentBranch, requireRepoRoot } from '../git.ts';
+import { inspectItems } from '../inspection-pool.ts';
 import { worktreeOwner, worktreeRoot } from '../paths.ts';
 import type { WorktreeRoot } from '../paths.ts';
 
@@ -43,7 +44,7 @@ const subdirs = (dir: string): string[] => {
 const walk = (dir: string): string[] => (existsSync(path.join(dir, '.git')) ? [dir] : subdirs(dir).flatMap(walk));
 
 /**
- * Reads the worktree at `dir`. When git cannot count its changed files, for example because a submodule has a broken `.git` file,
+ * Reads the worktree at `dir`, one git read at a time. When git cannot count its changed files, for example because a submodule has a broken `.git` file,
  * the worktree stays in the list with the count that does not include the submodules, and gets a warning.
  */
 const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean): Promise<Found | null> => {
@@ -55,7 +56,8 @@ const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean): Prom
   if (owner === null || (owner === 'omp' && !all)) {
     return null;
   }
-  const [branch, changed] = await Promise.all([currentBranch(dir), changedFileCount(dir)]);
+  const branch = await currentBranch(dir);
+  const changed = await changedFileCount(dir);
   return {
     warning: changed.error === null ? null : `changed files not counted in ${dir}: ${changed.error}`,
     worktree: { branch, changed: changed.count, dirty: changed.count > 0, owner, path: dir, repo: checkout.main },
@@ -64,14 +66,14 @@ const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean): Prom
 
 /**
  * `list [--repo <dir>] [--all]`: the tern-managed worktrees of all repositories, or only of the repository that contains `dir`.
- * With `--all`, it also lists the omp-owned worktrees. It does not look in a worktree or a main checkout.
+ * With `--all`, it also lists the omp-owned worktrees. It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
  */
 export const run = async (args: string[]): Promise<ListResult> => {
   const { all, repo } = parseArgs({ args, options: { all: { default: false, type: 'boolean' }, repo: { type: 'string' } } }).values;
   const root = await worktreeRoot();
   const mainCheckout = repo === undefined ? null : await requireRepoRoot(repo);
   const startDir = mainCheckout === null || all ? root.dir : path.join(root.dir, path.basename(mainCheckout));
-  const found = await Promise.all(walk(startDir).map(async dir => await readWorktree(root, dir, all)));
+  const found = await inspectItems(walk(startDir), async dir => await readWorktree(root, dir, all));
   const listed = found.filter((entry): entry is Found => entry !== null && (mainCheckout === null || entry.worktree.repo === mainCheckout));
   return {
     root: root.dir,
