@@ -2,6 +2,7 @@
   "checkout": "auto",
   "cloneRoot": "{{home}}/Developer",
   "hotkeys": { "new": ["cmd+shift+w"] },
+  "rebuildable": {},
   "setup": {},
   "teardown": "worktree+merged-branch"
 }

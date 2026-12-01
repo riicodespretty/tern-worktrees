@@ -29,8 +29,8 @@ describe('work to lose with submodules', () => {
       await git(outer, 'commit', '--quiet', '-am', 'pin inner release');
       await git(dir, 'commit', '--quiet', '-am', 'pin outer release');
       await git(inner, 'tag', '-d', 'v1', 'v2');
-      await expect(guardWorkToLose(dir, 'recreating', dir)).resolves.toStrictEqual([]);
-      await expect(guardWorkToLose(dir, { removing: dir }, dir)).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, 'recreating', dir, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, { removing: dir }, dir, [])).resolves.toStrictEqual([]);
     });
 
     it('uses the recorded outer commit even when the main submodule checkout has advanced', async () => {
@@ -46,7 +46,7 @@ describe('work to lose with submodules', () => {
       await git(path.join(checkout, 'outer', 'inner'), 'checkout', '--quiet', 'FETCH_HEAD');
       await git(path.join(checkout, 'outer'), 'commit', '--quiet', '-am', 'pin private inner');
       await git(checkout, 'commit', '--quiet', '-am', 'pin private outer');
-      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir));
+      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir, []));
       expect(error.extra.files).toContain(`outer/inner: unpushed ${commit.trim()}`);
     });
 
@@ -58,14 +58,14 @@ describe('work to lose with submodules', () => {
       await git(dir, 'mv', 'nested-outer', 'vendor/outer');
       await git(path.join(dir, 'vendor', 'outer'), 'commit', '--quiet', '--allow-empty', '-m', 'private release');
       await git(dir, 'commit', '--quiet', '-am', 'nest submodule');
-      await expect(guardWorkToLose(dir, 'recreating', dir)).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, 'recreating', dir, [])).resolves.toStrictEqual([]);
     });
 
     it('allows a clean linked worktree with pushed submodules when main has an unborn HEAD', async () => {
       const dir = await nestedSubmodules();
       const checkout = await linkedWorktree(dir, '--detach');
       await git(dir, 'symbolic-ref', 'HEAD', 'refs/heads/unborn');
-      await expect(guardWorkToLose(checkout, 'recreating', dir)).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, 'recreating', dir, [])).resolves.toStrictEqual([]);
     });
 
     it('allows an older clean worktree when main records submodule objects it has not fetched', async () => {
@@ -74,14 +74,14 @@ describe('work to lose with submodules', () => {
       await git(path.join(dir, 'outer', 'inner'), 'commit', '--quiet', '--allow-empty', '-m', 'new inner');
       await git(path.join(dir, 'outer'), 'commit', '--quiet', '-am', 'pin new inner');
       await git(dir, 'commit', '--quiet', '-am', 'pin new outer');
-      await expect(guardWorkToLose(checkout, 'recreating', dir)).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, 'recreating', dir, [])).resolves.toStrictEqual([]);
     });
 
     it('reads the main checkout only with ls-tree and cat-file -e, and fetches nothing in a submodule', async () => {
       const dir = await nestedSubmodules();
       const checkout = await linkedWorktree(dir, '--detach');
       const log = await logGitCalls();
-      await expect(guardWorkToLose(checkout, { removing: dir }, dir)).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { removing: dir }, dir, [])).resolves.toStrictEqual([]);
       const calls = readLog(log);
       const inMain = calls.filter(call => call.startsWith(`-C ${dir} `) || call.startsWith(`-C ${dir}/`));
       expect(inMain.map(call => call.split(' ').slice(2, 4).join(' ')).toSorted()).toStrictEqual([
@@ -104,7 +104,7 @@ describe('work to lose with submodules', () => {
       const commit = await git(inner, 'rev-parse', '--short', 'HEAD');
       await git(path.join(checkout, 'outer'), 'commit', '--quiet', '-am', 'pin nested release');
       await git(checkout, 'commit', '--quiet', '-am', 'pin outer release');
-      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir));
+      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir, []));
       expect(error.code).toBe('dirty_worktree');
       expect(error.extra.files).toContain(`outer/inner: unpushed ${commit.trim()}`);
     });
@@ -117,7 +117,7 @@ describe('work to lose with submodules', () => {
       const commit = await git(outer, 'rev-parse', '--short', 'HEAD');
       await git(checkout, 'commit', '--quiet', '-am', 'pin private release');
       await git(dir, 'merge', '--quiet', 'feature');
-      await expect(guardWorkToLose(checkout, 'recreating', dir)).rejects.toMatchObject({ code: 'dirty_worktree', extra: { files: [`outer: unpushed ${commit.trim()}`] } });
+      await expect(guardWorkToLose(checkout, 'recreating', dir, [])).rejects.toMatchObject({ code: 'dirty_worktree', extra: { files: [`outer: unpushed ${commit.trim()}`] } });
     });
 
     it('keeps a nested commit whose object is missing from main even after main checks out the outer gitlink', async () => {
@@ -136,7 +136,7 @@ describe('work to lose with submodules', () => {
       await git(path.join(dir, 'outer'), '-c', 'protocol.file.allow=always', 'fetch', '--quiet', '--no-recurse-submodules', outer, 'HEAD');
       await git(dir, '-c', 'protocol.file.allow=always', '-c', 'fetch.recurseSubmodules=false', 'submodule', 'update', '--init');
       await expect(git(path.join(dir, 'outer', 'inner'), 'cat-file', '-e', `${object.trim()}^{commit}`)).rejects.toThrow(/Not a valid object name/u);
-      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir));
+      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir, []));
       expect(error.code).toBe('dirty_worktree');
       expect(error.extra.files).toContain(`outer/inner: unpushed ${commit.trim()}`);
     });
@@ -155,7 +155,7 @@ describe('work to lose with submodules', () => {
       await git(path.join(dir, 'outer'), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', outer, 'refs/tags/null:refs/tags/null');
       await git(path.join(dir, 'outer', 'inner'), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', inner, 'refs/tags/null:refs/tags/null');
       await git(dir, 'switch', '--quiet', '--detach', 'HEAD~1');
-      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir));
+      const error = await rejection(guardWorkToLose(checkout, 'recreating', dir, []));
       expect(error.extra.files).toContain(`outer/inner: unpushed ${commit.trim()}`);
     });
   });

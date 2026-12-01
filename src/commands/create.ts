@@ -2,7 +2,7 @@ import { copyFileSync, lstatSync, mkdirSync, mkdtempSync, readlinkSync, rmSync, 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { loadConfig, setupCommands } from '../config.ts';
+import { loadConfig, rebuildableSegments, setupCommands } from '../config.ts';
 import { fetchOrigin, gitMust, gitRun, gitSucceeds, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
@@ -309,7 +309,7 @@ const moveOrClear = async (ctx: Context, target: Target, existing: Worktree): Pr
   if (moved.status === 0) {
     return null;
   }
-  const files = await guardWorkToLose(existing.path, 'recreating', ctx.root);
+  const files = await guardWorkToLose(existing.path, 'recreating', ctx.root, rebuildableSegments(loadConfig(), ctx.origin.github));
   const carry: Carry = { files, staging: mkdtempSync(path.join(tmpdir(), 'tern-wt-carry-')) };
   await afterStaging(carry, async () => {
     copyAll(existing.path, carry.staging, carry.files);

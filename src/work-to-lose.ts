@@ -31,8 +31,8 @@ export const REBUILDABLE: readonly string[] = [
   '.venv',
 ];
 
-/** Tells if the ignored `file` is build, install or tool output: a whole segment of its path is in {@link REBUILDABLE}, or its name ends in `.tsbuildinfo`. */
-const isRebuildable = (file: string): boolean => file.endsWith('.tsbuildinfo') || file.split('/').some(segment => REBUILDABLE.includes(segment));
+/** Tells if the ignored `file` is build, install or tool output: a whole segment of its path is in `segments`, or its name ends in `.tsbuildinfo`. */
+const isRebuildable = (file: string, segments: readonly string[]): boolean => file.endsWith('.tsbuildinfo') || file.split('/').some(segment => segments.includes(segment));
 
 /** The size of each chunk that {@link sameFile} compares. */
 const COMPARE_CHUNK = 64 * 1024;
@@ -121,15 +121,16 @@ const changesIn = async (dir: string, subs: string[], main: string): Promise<str
 
 /**
  * The ignored files of the worktree at `dir` and of each submodule in `subs` that are hard to rebuild, as paths relative to `dir`. An entry
- * that ends with `/` is a folder: a nested repository, or a folder that cannot be read.
+ * that ends with `/` is a folder: a nested repository, or a folder that cannot be read. An ignored file with one of `segments` in its path is
+ * not hard to rebuild.
  */
-const hardToRebuildIn = async (dir: string, subs: string[]): Promise<string[]> => {
+const hardToRebuildIn = async (dir: string, subs: string[], segments: readonly string[]): Promise<string[]> => {
   const ignoredIn = async (sub: string): Promise<string[]> => {
-    const files = await ignoredFiles(path.join(dir, sub), REBUILDABLE);
+    const files = await ignoredFiles(path.join(dir, sub), segments);
     return files.map(file => `${sub}/${file}`);
   };
-  const [own, nested] = await Promise.all([ignoredFiles(dir, REBUILDABLE), Promise.all(subs.map(ignoredIn))]);
-  return [...own, ...nested.flat()].filter(file => !isRebuildable(file));
+  const [own, nested] = await Promise.all([ignoredFiles(dir, segments), Promise.all(subs.map(ignoredIn))]);
+  return [...own, ...nested.flat()].filter(file => !isRebuildable(file, segments));
 };
 
 /**
@@ -140,13 +141,15 @@ const hardToRebuildIn = async (dir: string, subs: string[]): Promise<string[]> =
  * `main` is the main checkout: the commit that its `HEAD` records for a submodule, and each ancestor of it, is not work to lose when the two
  * submodule folders hold that commit. The guard only reads `main`, with `git ls-tree` and `git cat-file -e`.
  *
+ * `rebuildable` holds the path segments that the options file adds to {@link REBUILDABLE} for the repository.
+ *
  * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then for each submodule its
  * `<sub>: <line>` and `<sub>: unpushed <commit>` entries. `hardToRebuild` holds the blocking hard-to-rebuild files, relative to `dir`.
  * `files` holds the changes, then a `!! <path>` entry for each blocking hard-to-rebuild file.
  */
-export const guardWorkToLose = async (dir: string, operation: Guarded, main: string): Promise<string[]> => {
+export const guardWorkToLose = async (dir: string, operation: Guarded, main: string, rebuildable: readonly string[]): Promise<string[]> => {
   const subs = await submodules(dir);
-  const [changes, hardToRebuild] = await Promise.all([changesIn(dir, subs, main), hardToRebuildIn(dir, subs)]);
+  const [changes, hardToRebuild] = await Promise.all([changesIn(dir, subs, main), hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable])]);
   const { blocking, carried, doing }: { blocking: string[]; carried: string[]; doing: string } =
     operation === 'recreating'
       ? { blocking: [], carried: hardToRebuild, doing: operation }
