@@ -188,6 +188,19 @@ test("closing a worktree tab lists Keep worktree first, then Tear down", functio
 	eq(opts.items[2].detail, "removes worktree, deletes branch if merged", "items[2].detail")
 end)
 
+test("closing a tab in the ~/ form of a managed worktree opens the teardown picker", function()
+	local home = "/home/u/wt/app/feat"
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "~/wt/app/feat/src" } }, 1)
+	local kv = {
+		worktreeIndex = { [home] = { main = "/r/app", branch = "feat", changed = 0, owner = "tern" } },
+	}
+	local plugin = Stub.load({ env = Stub.ENV, files = { [home .. "/.git"] = "" }, kv = kv, cx = cx })
+	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
+	plugin:answer("config", CONFIG, 0, cx)
+	eq(#cx.asked, 1, "pickers and prompts opened")
+	eq(cx.asked[1].opts.placeholder, "Closing worktree tab · ~/wt/app/feat", "placeholder")
+end)
+
 test("the Tear down item shows the teardown policy that tern-wt config gives", function()
 	local _, cx = close_worktree_tab(Stub.answer("config", CONFIG_VARS, { teardown = "worktree+branch" }))
 	eq(cx.asked[1].opts.items[2].detail, "removes worktree, deletes branch", "items[2].detail")

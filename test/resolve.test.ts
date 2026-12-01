@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vite-plus/test';
+import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { run } from '../src/commands/resolve.ts';
 import { cliJson, contract, git, logGitCalls, readLog, tempDir, tmpRepo, useSandbox } from './helpers.ts';
 
@@ -30,6 +30,22 @@ describe('resolve command', () => {
     it('answers resolve through the CLI main function with the contract fixture', async () => {
       const repo = await tmpRepo('app');
       await expect(cliJson(['resolve', repo.dir])).resolves.toStrictEqual(contract('resolve', { repo: repo.dir }));
+    });
+
+    it('resolves a dir that starts with ~/ and gives it back as passed', async () => {
+      const repo = await tmpRepo('app');
+      vi.stubEnv('HOME', path.dirname(repo.dir));
+      await expect(run(['~/app'])).resolves.toStrictEqual({
+        repos: [{ dir: '~/app', name: 'app', owner: null, root: repo.dir }],
+      });
+    });
+
+    it('resolves ~ alone as the home directory', async () => {
+      const repo = await tmpRepo('app');
+      vi.stubEnv('HOME', repo.dir);
+      await expect(run(['~'])).resolves.toStrictEqual({
+        repos: [{ dir: '~', name: 'app', owner: null, root: repo.dir }],
+      });
     });
 
     it('runs git once per distinct dir', async () => {

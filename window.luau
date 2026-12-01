@@ -8,6 +8,17 @@ local function env(name: string): string?
 	return if value == "" then nil else value
 end
 
+local HOME = env("HOME")
+
+-- `dir` with a leading `~` or `~/` as the home folder, as the spawn filter in host.luau expands it. Tern can give a
+-- pane or agent folder in that form.
+local function expand_home(dir: string): string
+	if HOME ~= nil and (dir == "~" or string.sub(dir, 1, 2) == "~/") then
+		return HOME .. string.sub(dir, 2)
+	end
+	return dir
+end
+
 local ROOT_KEY = "worktreeRoot"
 
 local function without_trailing_slash(dir: string): string
@@ -148,8 +159,13 @@ local function in_flight(startedAt: number?): boolean
 	return startedAt ~= nil and tern.now() - startedAt <= CLI_OPTIONS.timeout_ms
 end
 
+-- Whether `cwd`, with a leading `~` expanded, is `path` or a folder in it. `path` is absolute: it comes from the CLI.
 local function is_under(cwd: string?, path: string): boolean
-	return cwd ~= nil and (cwd == path or string.sub(cwd, 1, #path + 1) == path .. "/")
+	if cwd == nil then
+		return false
+	end
+	local dir = expand_home(cwd)
+	return dir == path or string.sub(dir, 1, #path + 1) == path .. "/"
 end
 
 local INDEX_KEY = "worktreeIndex"
@@ -209,7 +225,8 @@ local function set_entry(path: string, entry: IndexEntry?)
 	write_index(merged)
 end
 
--- The worktree index entry of `cwd` and its path: the longest index path that is `cwd` or a parent folder of it.
+-- The worktree index entry of `cwd` and its path: the longest index path that is `cwd`, with a leading `~` expanded,
+-- or a parent folder of it.
 local function index_lookup(cwd: string?): (string?, IndexEntry?)
 	local found: string? = nil
 	for path in pairs(worktreeIndex) do
@@ -483,11 +500,10 @@ end
 local MAX_PATH = 72
 
 local function short_path(path: string): string
-	local home = env("HOME")
 	local short = path
 	local root = ROOT
-	if home ~= nil and string.sub(path, 1, #home + 1) == home .. "/" then
-		short = "~" .. string.sub(path, #home + 1)
+	if HOME ~= nil and string.sub(path, 1, #HOME + 1) == HOME .. "/" then
+		short = "~" .. string.sub(path, #HOME + 1)
 	elseif root ~= nil and string.sub(path, 1, #root + 1) == root .. "/" then
 		short = "…/worktrees" .. string.sub(path, #root + 1)
 	end

@@ -88,7 +88,7 @@ Output: `{"repo", "name", "default", "branches", "prs": [{"number", "title", "br
 
 `tern-wt resolve <dir>...`
 
-Output: `{"repos": [{"dir", "root", "name", "owner"}]}`. `root`, `name` and `owner` are null for a dir that is not in a repository.
+Output: `{"repos": [{"dir", "root", "name", "owner"}]}`. `root`, `name` and `owner` are null for a dir that is not in a repository. A `<dir>` that starts with `~/`, or is `~`, is in the home folder. `dir` gives it as passed.
 
 ### `repos`
 
