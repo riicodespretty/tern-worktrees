@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import type { CommandModule } from '../src/cli.ts';
@@ -24,6 +25,17 @@ const fixtures = commandLoader(
 );
 
 const COMMANDS = readdirSync(path.join(REPO_DIR, 'src', 'commands')).map(file => path.basename(file, '.ts'));
+
+const fakeBun = (home: string, folder: string, marker: string): string => {
+  const dir = path.join(home, folder);
+  mkdirSync(dir, { recursive: true });
+  const bun = path.join(dir, 'bun');
+  writeFileSync(bun, `#!/bin/sh\nprintf '%s\\n%s\\n' "$0" "$PATH" > '${marker}'\n`, { mode: 0o755 });
+  return bun;
+};
+
+const runShim = (home: string): number | null =>
+  spawnSync(path.join(REPO_DIR, 'bin', 'tern-wt'), ['resolve', '/tmp'], { encoding: 'utf-8', env: { ...process.env, HOME: home, PATH: '/usr/bin:/bin' } }).status;
 
 let sandbox: Sandbox;
 
@@ -138,6 +150,27 @@ describe('cli', () => {
       await gitShim(`: > '${marker}'`);
       expect(spawnCli(['resolve', '/tmp']).status).toBe(0);
       expect(existsSync(marker)).toBeTruthy();
+    });
+
+    describe('without Bun on the PATH of the caller', () => {
+      it.skipIf(existsSync('/opt/homebrew/bin/bun'))('prefers ~/.bun/bin/bun to a mise shim', () => {
+        const home = tempDir('home');
+        const marker = path.join(tempDir('marker'), 'ran');
+        const bun = fakeBun(home, '.bun/bin', marker);
+        fakeBun(home, '.local/share/mise/shims', marker);
+        expect(runShim(home)).toBe(0);
+        expect(readFileSync(marker, 'utf-8').split('\n')[0]).toBe(bun);
+      });
+
+      it.skipIf(existsSync('/opt/homebrew/bin/bun'))('uses the mise shim when it is the only Bun, and puts the shims last on PATH', () => {
+        const home = tempDir('home');
+        const marker = path.join(tempDir('marker'), 'ran');
+        const shim = fakeBun(home, '.local/share/mise/shims', marker);
+        expect(runShim(home)).toBe(0);
+        const [ran, pathLine] = readFileSync(marker, 'utf-8').split('\n');
+        expect(ran).toBe(shim);
+        expect(pathLine?.endsWith(`:${home}/.local/share/mise/shims`)).toBeTruthy();
+      });
     });
   });
 });
