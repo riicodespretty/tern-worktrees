@@ -117,6 +117,30 @@ test("a missing pane record uses tab_of to find the first cwd in its tab", funct
 	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "tab repository branches")
 end)
 
+test("a hotkey press opens the repository of the pane that had the focus at the press", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = REPO } }, 2)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.commands.new.run(cx)
+	cx.focused = 1
+	plugin:answer(
+		"resolve",
+		'{"repos":[{"dir":"/r/first","root":"/r/first","name":"first"},{"dir":"/r/app","root":"/r/app","name":"app"}]}',
+		0,
+		cx
+	)
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "repository of the press")
+end)
+
+test("a window start resolves only the folders of the panes, not the folder of an agent", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = REPO }, { pane = 2, tab = 2 } }, 2)
+	cx.agentBlocks = { { pane = 2, cwd = "/r/lib", state = "idle" } }
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.handlers.window_start(cx)
+	eq(plugin:pending_line("resolve"), "resolve " .. REPO, "resolve of the window start")
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	eq(plugin:pending_line("branches"), Stub.argv("branches", { repo = REPO }), "branches of the window start")
+end)
+
 test("a focused pane outside a repository falls back to the session's first repository", function()
 	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = REPO }, { pane = 2, tab = 2, cwd = "/outside" } }, 2)
 	local plugin = Stub.load({ env = Stub.ENV })
