@@ -745,6 +745,53 @@ local function repos_of_sessions(
 	return repos
 end
 
+-- The working directory of the pane with the focus: its own, else the one of its agent, else the first known one of
+-- another pane in its tab. Nil when none is known.
+local function focused_cwd(cx: WindowCx): string?
+	local focused = cx.session:focused()
+	if focused == nil then
+		return nil
+	end
+	local pane = cx.session:pane(focused)
+	local cwd = if pane ~= nil then known_cwd(pane.cwd) else nil
+	if cwd ~= nil then
+		return cwd
+	end
+	for _, agent in ipairs(cx.agents:list()) do
+		if agent.pane == focused then
+			cwd = known_cwd(agent.cwd)
+			if cwd ~= nil then
+				return cwd
+			end
+		end
+	end
+	local tab = if pane ~= nil and pane.tab ~= nil then pane.tab else cx.session:tab_of(focused)
+	if tab ~= nil then
+		for _, other in ipairs(cx.session:panes()) do
+			if other.tab == tab then
+				cwd = known_cwd(other.cwd)
+				if cwd ~= nil then
+					return cwd
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- The repository root that the branch picker opens for: the root of `focused_cwd`, else the first repository of the
+-- current session. Nil when neither is known.
+local function selected_root(cx: WindowCx): string?
+	local cwd = focused_cwd(cx)
+	local root = if cwd ~= nil then rootOfDir[cwd] else nil
+	if type(root) == "string" then
+		return root
+	end
+	local cur = session_index(cx).current
+	local facts = if cur ~= nil then reposOfSession[cur.id] else nil
+	return if facts ~= nil then facts.first else nil
+end
+
 local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> ())
 	local cwds: { string } = {}
 	local seen: { [string]: boolean } = {}
@@ -754,6 +801,10 @@ local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> ())
 			seen[cwd] = true
 			table.insert(cwds, cwd)
 		end
+	end
+	local cwd = focused_cwd(cx)
+	if cwd ~= nil and not seen[cwd] then
+		table.insert(cwds, cwd)
 	end
 	if #cwds == 0 then
 		table.clear(reposOfSession)
@@ -1666,9 +1717,7 @@ local function start(cx: WindowCx)
 		if startCount ~= started then
 			return
 		end
-		local cur = session_index(cx2).current
-		local facts = if cur ~= nil then reposOfSession[cur.id] else nil
-		local root = if facts ~= nil then facts.first else nil
+		local root = selected_root(cx2)
 		if root ~= nil then
 			branch_picker(cx2, root)
 		else

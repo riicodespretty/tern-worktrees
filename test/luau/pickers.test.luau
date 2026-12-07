@@ -50,6 +50,80 @@ local function choose_new_branch(): (Stub.Harness, any)
 	return plugin, cx
 end
 
+test("the hotkey opens the focused pane's repository instead of the session's first repository", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = REPO } }, 2)
+	local plugin = Stub.load({ env = Stub.ENV })
+	local resolved =
+		'{"repos":[{"dir":"/r/first","root":"/r/first","name":"first"},{"dir":"/r/app","root":"/r/app","name":"app"}]}'
+	plugin:press(cx, resolved)
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "focused repository branches")
+	plugin:answer("branches", BRANCHES, 0, cx)
+	local picker = cx.asked[1]
+	picker.next(Stub.item(picker, "new"), nil, cx)
+	eq(cx.asked[2].opts.placeholder, "New branch from main in app", "new branch repository and default")
+	cx.asked[2].next("focused-branch", nil, cx)
+	eq(
+		plugin:pending("create")[1],
+		Stub.argv("create-branch-new", { repo = REPO, branch = "focused-branch" }),
+		"create repository"
+	)
+end)
+
+test("a focused pane without a cwd uses a repository in the same tab", function()
+	local cx = Stub.cx({
+		{ pane = 1, tab = 1, cwd = "/r/first" },
+		{ pane = 2, tab = 2, cwd = "" },
+		{ pane = 3, tab = 2, cwd = REPO },
+	}, 2)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin:press(
+		cx,
+		'{"repos":[{"dir":"/r/first","root":"/r/first","name":"first"},{"dir":"/r/app","root":"/r/app","name":"app"}]}'
+	)
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "same-tab repository branches")
+	plugin:answer("branches", BRANCHES, 0, cx)
+	eq(cx.asked[1].opts.placeholder, "Search branches in app", "same-tab branch picker")
+end)
+
+test("an agent's own cwd takes priority over another pane in its tab", function()
+	local cx = Stub.cx({
+		{ pane = 1, tab = 1, cwd = "/r/first" },
+		{ pane = 2, tab = 2 },
+		{ pane = 3, tab = 2, cwd = "/r/other" },
+	}, 2)
+	cx.agentBlocks = { { pane = 2, cwd = REPO, state = "idle" } }
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin:press(
+		cx,
+		'{"repos":[{"dir":"/r/first","root":"/r/first"},{"dir":"/r/other","root":"/r/other"},{"dir":"/r/app","root":"/r/app","name":"app"}]}'
+	)
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "agent repository branches")
+end)
+
+test("a missing pane record uses tab_of to find the first cwd in its tab", function()
+	local cx = Stub.cx({
+		{ pane = 1, tab = 1, cwd = "/r/first" },
+		{ pane = 3, tab = 2, cwd = REPO },
+		{ pane = 4, tab = 2, cwd = "/r/other" },
+	}, 2)
+	cx.session.tab_of = function(_self: any, id: number): number?
+		return if id == 2 then 2 else nil
+	end
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin:press(
+		cx,
+		'{"repos":[{"dir":"/r/first","root":"/r/first"},{"dir":"/r/app","root":"/r/app","name":"app"},{"dir":"/r/other","root":"/r/other"}]}'
+	)
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "tab repository branches")
+end)
+
+test("a focused pane outside a repository falls back to the session's first repository", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = REPO }, { pane = 2, tab = 2, cwd = "/outside" } }, 2)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin:press(cx, '{"repos":[{"dir":"/r/app","root":"/r/app","name":"app"},{"dir":"/outside","root":null}]}')
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "session repository branches")
+end)
+
 test("the branch picker lists New branch, Other repo, pull requests, then branches", function()
 	local _, cx = open_branch_picker()
 	local opts = cx.asked[1].opts
