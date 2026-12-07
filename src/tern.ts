@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { repoRoot } from './git.ts';
 import { inspectItems } from './inspection-pool.ts';
+import { isJsonObject, isString } from './json.ts';
 import { envVar, isUnder } from './paths.ts';
 import { CliError, must, run } from './proc.ts';
 
@@ -9,12 +10,15 @@ export interface TernBlock {
   id: number;
   cwd: string | null;
   title: string;
+  /** The program of a terminal. Tern gives an empty string for a block that is not a terminal, for example a browser. */
+  program?: string;
 }
 
 /** A tab of a Tern session. */
 export interface TernTab {
   id: number;
-  name: string;
+  /** Tern lists an unnamed tab with `null`. */
+  name: string | null;
   blocks: TernBlock[];
 }
 
@@ -28,6 +32,8 @@ export interface TernSession {
 /** The output of `tern ls --json`. */
 export interface TernListing {
   sessions: TernSession[];
+  /** The parked panes, which are in no tab. */
+  detached?: TernBlock[];
 }
 
 /** A block with the session and tab that hold it. */
@@ -53,6 +59,79 @@ const tern = async (args: string[]): Promise<string> => await must([ternBin(), .
 export const ls = async (): Promise<TernListing> =>
   // SAFETY: `tern ls --json` prints the TernListing layout.
   JSON.parse(await tern(['ls'])) as TernListing;
+
+/** A process that `tern process --json` reports. */
+export interface TernProcess {
+  pid: number;
+  name: string;
+  argv: string[];
+  cwd: string | null;
+}
+
+/** The program that Tern started in a block (`child`) and the process that holds its terminal (`foreground`). */
+export interface TernProcessSnapshot {
+  child: TernProcess | null;
+  foreground: TernProcess | null;
+}
+
+/** A block that `remove` found busy, with its tab, its session and the process that keeps it busy. A parked pane has no tab and no session. */
+export interface BusyBlock {
+  block: number;
+  tab: number | null;
+  session: number | null;
+  process: TernProcess;
+}
+
+interface RawProcess {
+  argv?: unknown;
+  cwd?: unknown;
+  name?: unknown;
+  pid?: unknown;
+}
+
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- The JSON of Tern is checked before the code trusts its shape.
+const parseProcess = (value: unknown): TernProcess | null => {
+  if (value === null) {
+    return null;
+  }
+  if (!isJsonObject(value)) {
+    throw new Error('Tern process must be an object');
+  }
+  // SAFETY: the object can be without some fields. The code checks each value before it uses it.
+  const raw = value as RawProcess;
+  if (
+    // oxlint-disable-next-line sonarjs/expression-complexity -- One check holds the whole contract of a process.
+    !Number.isSafeInteger(raw.pid) ||
+    !isString(raw.name) ||
+    !Array.isArray(raw.argv) ||
+    !raw.argv.every(isString) ||
+    !(raw.cwd === null || isString(raw.cwd))
+  ) {
+    throw new Error('Invalid Tern process');
+  }
+  // SAFETY: `Number.isSafeInteger` gave true, so `pid` is a number.
+  return { argv: raw.argv, cwd: raw.cwd, name: raw.name, pid: raw.pid as number };
+};
+
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- The JSON of Tern is checked before the code trusts its shape.
+const parseSnapshot = (value: unknown): TernProcessSnapshot => {
+  if (!isJsonObject(value)) {
+    throw new Error('Tern process snapshot must be an object');
+  }
+  if (!('child' in value) || !('foreground' in value)) {
+    throw new Error('Invalid Tern process snapshot');
+  }
+  return { child: parseProcess(value.child), foreground: parseProcess(value.foreground) };
+};
+
+/** Reads what runs in `block` with `tern process <block> --json`. Each failure is `tern_failed` with `Cannot inspect block <block>: <cause>`. */
+export const processOf = async (block: number): Promise<TernProcessSnapshot> => {
+  try {
+    return parseSnapshot(JSON.parse(await tern(['process', String(block)])));
+  } catch (error) {
+    throw new CliError('tern_failed', `Cannot inspect block ${block}: ${String(error)}`);
+  }
+};
 
 const newBlock = async (args: string[]): Promise<number> => {
   // SAFETY: `tern new --json` prints the id of the new block in the `block` field.
@@ -103,12 +182,16 @@ const placedBlocks = (listing: TernListing): PlacedBlock[] => listing.sessions.f
 
 const cwdOf = (block: TernBlock): string | null => (block.cwd === '' ? null : block.cwd);
 
-/** All blocks of `listing` whose `cwd` is `dir` or a directory in it. */
-export const blocksUnder = (listing: TernListing, dir: string): PlacedBlock[] =>
-  placedBlocks(listing).filter(({ block }) => {
-    const cwd = cwdOf(block);
-    return cwd !== null && isUnder(cwd, dir);
-  });
+const isIn = (dir: string, block: TernBlock): boolean => {
+  const cwd = cwdOf(block);
+  return cwd !== null && isUnder(cwd, dir);
+};
+
+/** All blocks of the tabs of `listing` whose `cwd` is `dir` or a directory in it. */
+export const blocksUnder = (listing: TernListing, dir: string): PlacedBlock[] => placedBlocks(listing).filter(({ block }) => isIn(dir, block));
+
+/** All parked panes of `listing` whose `cwd` is `dir` or a directory in it. */
+export const parkedUnder = (listing: TernListing, dir: string): TernBlock[] => (listing.detached ?? []).filter(block => isIn(dir, block));
 
 /** The first session of `listing` with a block whose `cwd` is in the repository at `root`, or null. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time. */
 export const sessionForRepo = async (listing: TernListing, root: string): Promise<TernSession | null> => {

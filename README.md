@@ -94,7 +94,7 @@ Ignored files that are hard to rebuild, for example `.env` or `*.pem`, do not st
 When you close a worktree tab, a picker opens with the placeholder `Closing worktree tab · <path>`. It shows two items. Keep worktree is the first item, so Enter keeps the worktree:
 
 - Keep worktree: closes the tab and keeps the worktree.
-- Tear down: removes the worktree, applies the teardown policy to its branch, then closes the tab. Its dim text says what the teardown policy does with the branch, from `tern-wt config` when the picker opens. When the options file is invalid, it has no dim text. Ignored build, install and tool output goes with the worktree. Hard-to-rebuild files stop the teardown, as uncommitted changes do: an ignored file that is hard to rebuild, and a file in a submodule folder that is not initialized. A copy goes with the worktree: a hard-to-rebuild file with the same bytes as the file at the same path in the main checkout, for example the `.env` that an omp clone copied. A changed copy stops the teardown.
+- Tear down: removes the worktree, applies the teardown policy to its branch, then closes the tab. Its dim text says what the teardown policy does with the branch, from `tern-wt config` when the picker opens. When the options file is invalid, it has no dim text. Ignored build, install and tool output goes with the worktree. Hard-to-rebuild files stop the teardown, as uncommitted changes do: an ignored file that is hard to rebuild, and a file in a submodule folder that is not initialized. A copy goes with the worktree: a hard-to-rebuild file with the same bytes as the file at the same path in the main checkout, for example the `.env` that an omp clone copied. A changed copy stops the teardown. Tear down does not check what the tab runs.
 
 Escape keeps the tab and the worktree. The picker has no `⌫` or `⌘⌫` keys. To select an item, type to filter the list or use the arrow keys. Then press Enter. When the picker fails to open, a toast shows the error. The tab closes, and the worktree stays.
 
@@ -199,7 +199,7 @@ A Tern key preset or a different plugin can bind the chord first. When `cmd+shif
 [`skills/tern-worktrees/SKILL.md`](skills/tern-worktrees/SKILL.md) is the reference for each command: its arguments, its output fields, the next step for each error code, and the rules agents follow for teardown. The commands:
 
 - `create`: makes or reuses the tern-managed worktree of a branch or a pull request, or reuses its omp-owned worktree or the main checkout, and opens its tab. Its `owner` field is `tern`, `omp` or `main`. For a new worktree, its `setup` field holds the setup commands. `create` types them into the tab that it opened.
-- `remove`: tears down a tern-managed worktree as the teardown policy says, and closes its tabs.
+- `remove`: tears down a tern-managed worktree as the teardown policy says, and closes its tabs. Before it removes anything, it reads what each terminal pane in the worktree runs. A pane that runs a program other than its idle shell, for example an agent or a build, stops it with `busy_tabs`, also with `--force`. A job that an idle shell runs in the background, for example `npm run dev &`, stops it too. `--close-busy-tabs` closes such panes, after the user agrees. A prompt theme that starts a helper process, for example `gitstatusd`, makes an idle shell read busy, and `--close-busy-tabs` then passes it. The pane that runs this `tern-wt remove` is idle only when it is a shell that runs this `tern-wt remove` and nothing else. An agent that runs `remove` in its own pane thus gets `busy_tabs`. In each mode, `remove` keeps its own pane open and gives a warning for it.
 - `list`: lists the tern-managed worktrees, each with its `owner` and its number of `changed` files. `--all` adds the omp-owned worktrees. When git cannot count the changes of a worktree, for example because a submodule has a broken `.git` file, `list` still shows that worktree and adds a warning.
 - `branches`: lists the branches, the open pull requests and the worktrees of a repository, with the owner of each worktree and `main` true for the main checkout. `--offline` reads only local refs, with no fetch and no pull requests.
 - `resolve`: gives the repository root, name and owner of each directory, also for a directory given as `~/…`.
@@ -209,9 +209,11 @@ A Tern key preset or a different plugin can bind the chord first. When `cmd+shif
 - `config`: prints the options file with each default filled in.
 - `setup`: links `~/.local/bin/tern-wt` and the skill to the package that it runs from. The plugin runs it each time it loads in a Tern window.
 
-Each command prints one JSON object. On failure it exits 1 with one of these error codes: `bad_args`, `config_invalid`, `not_a_repo`, `not_managed`, `path_conflict`, `worktree_exists_elsewhere`, `dirty_worktree`, `git_failed`, `gh_failed`, `omp_failed`, `tern_failed`.
+Each command prints one JSON object. On failure it exits 1 with one of these error codes: `bad_args`, `config_invalid`, `not_a_repo`, `not_managed`, `path_conflict`, `worktree_exists_elsewhere`, `dirty_worktree`, `busy_tabs`, `git_failed`, `gh_failed`, `omp_failed`, `tern_failed`.
 
 The plugin also gives Carly the exports `create`, `list` and `remove`, which run the CLI commands of the same names. For a new worktree with setup commands, the `create` export replies when the plugin typed them into the tab or gave up, at most 30 s after the tab opened, so `setup.typed` and `warnings` mean what they mean in the CLI output.
+
+The `remove` export gets a third argument, `closeBusyTabs`: only `true` passes `--close-busy-tabs`.
 
 ## Design and glossary
 

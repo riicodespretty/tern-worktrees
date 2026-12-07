@@ -420,6 +420,38 @@ for _, case in
 			end,
 			argv = Stub.argv("remove-force", { worktree = WORKTREE }),
 		},
+		{
+			what = "remove export with closeBusyTabs true adds --close-busy-tabs",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, nil, true, cx, Stub.call())
+			end,
+			argv = Stub.argv("remove-close-busy-tabs", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with closeBusyTabs false sends remove",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, nil, false, cx, Stub.call())
+			end,
+			argv = Stub.argv("remove", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with the string true as closeBusyTabs sends remove",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, nil, "true", cx, Stub.call())
+			end,
+			argv = Stub.argv("remove", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with force and closeBusyTabs true adds both flags",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, true, true, cx, Stub.call())
+			end,
+			argv = Stub.argv("remove-force-close-busy-tabs", { worktree = WORKTREE }),
+		},
 	}
 do
 	test(`the Carly {case.what}`, function()

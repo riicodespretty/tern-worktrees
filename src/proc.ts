@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import type { BusyBlock } from './tern.ts';
 
 /** The error codes the CLI reports in its error envelope. */
 export type ErrorCode =
@@ -10,14 +11,15 @@ export type ErrorCode =
   | 'path_conflict'
   | 'worktree_exists_elsewhere'
   | 'dirty_worktree'
+  | 'busy_tabs'
   | 'git_failed'
   | 'gh_failed'
   | 'omp_failed'
   | 'ovnfs_failed'
   | 'tern_failed';
 
-/** The added fields of the error envelope, for example the conflicting path or the changed files. */
-export type ErrorExtra = Record<string, string | string[]>;
+/** The added fields of the error envelope, for example the conflicting path, the changed files or the busy blocks. */
+export type ErrorExtra = Record<string, string | string[] | BusyBlock[]>;
 
 /** A failure that the CLI reports with a code, a message and added fields. */
 export class CliError extends Error {
