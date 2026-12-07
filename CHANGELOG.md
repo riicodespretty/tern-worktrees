@@ -9,6 +9,7 @@
 - Add `tern-wt --help`, `tern-wt help <command>` and `tern-wt <command> --help`. Before, `tern-wt` with no arguments gave `bad_args`
 - Link the skill at `~/.agents/skills/tern-worktrees`, which omp and other agents read. Before, `setup` linked `~/.omp/agent/skills/tern-worktrees`. A folder that is not a symbolic link at the new path gives `path_conflict`, as at the other link paths
 - Offer to remove the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. `tern-wt setup` reports it as `oldSkillLink`, and the plugin toasts it and asks to remove it or keep it. After Keep, it does not ask again. `tern-wt setup --remove-old-skill-link` removes the link and keeps its target
+- Add the Worktree widget, `tern-worktrees/worktree`. It shows the branch and the number of changed files of the worktree of the focused pane, as the worktree segment does. Add it to the Tern widget bar with `Edit widgets…`. In Tern 0.9, the worktree segment shows only in the Plugin segments widget of the bar
 
 ### Fix
 
