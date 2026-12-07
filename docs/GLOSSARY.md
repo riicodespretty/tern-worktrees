@@ -35,7 +35,7 @@ A row in the Tern command palette that opens the worktree tab of one branch or p
 _Avoid_: Palette entry, worktree command
 
 **Worktree variables**:
-The environment variables `TERN_WT_PATH`, `TERN_WT_MAIN` and `TERN_WT_BRANCH` of a shell that starts in a worktree in the worktree root. They name the worktree, its main checkout and its branch.
+The environment variables `TERN_WT_PATH`, `TERN_WT_MAIN` and `TERN_WT_BRANCH` of a shell that starts in a worktree in the worktree root or in a managed checkout. They name the worktree, its main checkout and its branch.
 _Avoid_: Worktree env, `TERN_WT_ROOT`
 
 **Worktree segment**:
@@ -43,7 +43,7 @@ The part of the Plugin segments widget of the Tern widget bar that shows the bra
 _Avoid_: Status badge, branch indicator
 
 **Worktree index**:
-The list of each worktree in the worktree root, with its main checkout, its branch and its number of changed files. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the Worktree widget.
+The list of each worktree in the worktree root and each managed checkout, with its main checkout, its branch and its number of changed files. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the Worktree widget.
 _Avoid_: Worktree cache, worktree map
 
 **Relocate**:

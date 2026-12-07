@@ -10,7 +10,10 @@ local BRANCHES = Stub.fixture("branches", Stub.worktree_vars("x"))
 -- A `branches` answer with the main checkout and a worktree of y that is not in the worktree root.
 local OUTSIDE_ROOT = Stub.answer("branches-offline", { repo = REPO }, function(answer: any)
 	answer.branches = { "main", "y" }
-	table.insert(answer.worktrees, { branch = "y", path = "/elsewhere/y", managed = false, main = false })
+	table.insert(
+		answer.worktrees,
+		{ branch = "y", path = "/elsewhere/y", managed = false, main = false, kind = "linked" }
+	)
 end)
 
 local function same(actual: { [string]: any }, expected: { [string]: any }, what: string)

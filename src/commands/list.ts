@@ -1,14 +1,19 @@
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { changedFileCount, checkoutAt, currentBranch, requireRepoRoot } from '../git.ts';
+import { loadConfig } from '../config.ts';
+import { changedFileCount, checkoutAt, currentBranch, repoRoot, requireRepoRoot } from '../git.ts';
 import { inspectItems } from '../inspection-pool.ts';
+import { checkoutBackend, checkoutMount, listCheckouts, managedCheckouts, managedPrefix, sourceDirOf } from '../ovnfs.ts';
+import type { OvnfsCheckout } from '../ovnfs.ts';
 import { worktreeOwner, worktreeRoot } from '../paths.ts';
-import type { WorktreeRoot } from '../paths.ts';
+import type { WorktreeKind, WorktreeRoot } from '../paths.ts';
+import type { CliError } from '../proc.ts';
 
 /**
- * A worktree in the worktree root, with its path, repository and branch. `dirty` is true when the worktree has uncommitted changes.
- * `changed` is the number of its changed files. `owner` is `tern` for a tern-managed worktree and `omp` for an omp-owned one.
+ * A managed worktree, with its path, repository and branch. `dirty` is true when the worktree has uncommitted changes.
+ * `changed` is the number of its changed files. `owner` is `tern` for a managed worktree, also a managed checkout, and `omp` for an omp-owned one.
+ * `kind` is `linked` for a linked worktree and `checkout` for a managed checkout.
  */
 export interface ListedWorktree {
   path: string;
@@ -17,10 +22,15 @@ export interface ListedWorktree {
   dirty: boolean;
   changed: number;
   owner: 'tern' | 'omp';
+  kind: WorktreeKind;
 }
 
-/** The output of `list`. `warnings` names each worktree in the output where git could not count the changed files, with the git error. */
+/**
+ * The output of `list`. `warnings` names each worktree in the output where git could not count the changed files, with the git error, and a failed `ovnfs status`.
+ * `checkoutRoot` is the folder that holds the ovnfs checkouts, or null when checkouts are off.
+ */
 export interface ListResult {
+  checkoutRoot: string | null;
   root: string;
   warnings: string[];
   worktrees: ListedWorktree[];
@@ -47,6 +57,15 @@ const walk = (dir: string): string[] => (existsSync(path.join(dir, '.git')) ? [d
  * Reads the worktree at `dir`, one git read at a time. When git cannot count its changed files, for example because a submodule has a broken `.git` file,
  * the worktree stays in the list with the count that does not include the submodules, and gets a warning.
  */
+const readEntry = async (dir: string, repo: string, owner: 'tern' | 'omp', kind: WorktreeKind): Promise<Found> => {
+  const branch = await currentBranch(dir);
+  const changed = await changedFileCount(dir);
+  return {
+    warning: changed.error === null ? null : `changed files not counted in ${dir}: ${changed.error}`,
+    worktree: { branch, changed: changed.count, dirty: changed.count > 0, kind, owner, path: dir, repo },
+  };
+};
+
 const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean): Promise<Found | null> => {
   const checkout = await checkoutAt(dir);
   if (checkout?.role !== 'linked') {
@@ -56,28 +75,65 @@ const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean): Prom
   if (owner === null || (owner === 'omp' && !all)) {
     return null;
   }
-  const branch = await currentBranch(dir);
-  const changed = await changedFileCount(dir);
-  return {
-    warning: changed.error === null ? null : `changed files not counted in ${dir}: ${changed.error}`,
-    worktree: { branch, changed: changed.count, dirty: changed.count > 0, owner, path: dir, repo: checkout.main },
-  };
+  return await readEntry(dir, checkout.main, owner, 'linked');
+};
+
+/** The main checkouts that a managed checkout of `all` can belong to. It runs git only for a checkout whose name starts with the folder name of its source and `-`. */
+const mainCheckoutsOf = async (all: readonly OvnfsCheckout[]): Promise<string[]> => {
+  const sources = [...new Set(all.filter(checkout => checkout.name.startsWith(managedPrefix(checkout.source))).map(checkout => checkout.source))];
+  const roots = await inspectItems(sources, async source => await repoRoot(sourceDirOf(all, source)));
+  return [...new Set(roots.filter((root): root is string => root !== null))];
+};
+
+/** The managed checkouts of `mainCheckout`, or of each main checkout when it is null, sorted by path. */
+const readCheckouts = async (all: readonly OvnfsCheckout[], mainCheckout: string | null): Promise<Found[]> => {
+  const mains = mainCheckout === null ? await mainCheckoutsOf(all) : [mainCheckout];
+  const managed = mains
+    .flatMap(main => managedCheckouts(all, main).map(checkout => ({ checkout, main })))
+    .toSorted((left, right) => left.checkout.path.localeCompare(right.checkout.path, 'en'));
+  return await inspectItems(managed, async ({ checkout, main }) => await readEntry(checkout.path, main, 'tern', 'checkout'));
+};
+
+/** The checkout root and the warnings about it. */
+interface CheckoutRoot {
+  checkoutRoot: string | null;
+  warnings: string[];
+}
+
+/**
+ * The mount that ovnfs prints. When `ovnfs status` fails, the folder of the first checkout of `checkouts`, or null when there is none,
+ * with a warning that starts with `ovnfs status failed:`.
+ */
+const readCheckoutRoot = async (bin: string, checkouts: readonly OvnfsCheckout[]): Promise<CheckoutRoot> => {
+  try {
+    return { checkoutRoot: await checkoutMount(bin), warnings: [] };
+  } catch (error) {
+    // SAFETY: `checkoutMount` throws a CliError only.
+    const warnings = [`ovnfs status failed: ${(error as CliError).message}`];
+    return { checkoutRoot: checkouts.length === 0 ? null : path.dirname(checkouts[0].path), warnings };
+  }
 };
 
 /**
- * `list [--repo <dir>] [--all]`: the tern-managed worktrees of all repositories, or only of the repository that contains `dir`.
- * With `--all`, it also lists the omp-owned worktrees. It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
+ * `list [--repo <dir>] [--all]`: the managed worktrees of all repositories, linked worktrees and then managed checkouts, or only of the repository that
+ * contains `dir`. A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
+ * It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
  */
 export const run = async (args: string[]): Promise<ListResult> => {
   const { all, repo } = parseArgs({ args, options: { all: { default: false, type: 'boolean' }, repo: { type: 'string' } } }).values;
   const root = await worktreeRoot();
-  const mainCheckout = repo === undefined ? null : await requireRepoRoot(repo);
+  const bin = checkoutBackend(loadConfig());
+  const checkouts = bin === null ? [] : await listCheckouts(bin);
+  const mainCheckout = repo === undefined ? null : await requireRepoRoot(sourceDirOf(checkouts, repo));
   const startDir = mainCheckout === null || all ? root.dir : path.join(root.dir, path.basename(mainCheckout));
   const found = await inspectItems(walk(startDir), async dir => await readWorktree(root, dir, all));
-  const listed = found.filter((entry): entry is Found => entry !== null && (mainCheckout === null || entry.worktree.repo === mainCheckout));
+  const linked = found.filter((entry): entry is Found => entry !== null && (mainCheckout === null || entry.worktree.repo === mainCheckout));
+  const listed = [...linked, ...(await readCheckouts(checkouts, mainCheckout))];
+  const { checkoutRoot, warnings } = bin === null ? { checkoutRoot: null, warnings: [] } : await readCheckoutRoot(bin, checkouts);
   return {
+    checkoutRoot,
     root: root.dir,
-    warnings: listed.flatMap(entry => (entry.warning === null ? [] : [entry.warning])),
+    warnings: [...listed.flatMap(entry => (entry.warning === null ? [] : [entry.warning])), ...warnings],
     worktrees: listed.map(entry => entry.worktree),
   };
 };

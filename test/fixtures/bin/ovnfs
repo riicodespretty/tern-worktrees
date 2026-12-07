@@ -6,7 +6,8 @@
 # files of <dir>, adds the remote `ovnfs/N` to <dir>, records the checkout in `$FAKE_OVNFS_DIR/checkouts/N`, and prints the path last.
 # It refuses a name that a checkout holds, a name with a character outside `[a-z0-9._-]` (with the message of ovnfs 0.13.1), and a call
 # without `--name` or `--rev`.
-# `ls --json` prints each recorded checkout as ovnfs does. `rm --force N` removes the checkout, its git folder, its record and the remote
+# `ls --json` prints each recorded checkout as ovnfs does. `status --json` prints the mount folder `$FAKE_OVNFS_DIR/mount` at `.mount`, also before the
+# first checkout, as ovnfs does. `rm --force N` removes the checkout, its git folder, its record and the remote
 # `ovnfs/N` of the source, as ovnfs does. `rm` without `--force` exits 2: tern-wt always passes it. The fake has no `apply` verb.
 # `$FAKE_OVNFS_FAIL` names a verb that fails. `$FAKE_OVNFS_LOG` gets the arguments of each call, one line for each call.
 if [ -n "${FAKE_OVNFS_LOG:-}" ]; then
@@ -96,6 +97,13 @@ ls)
 		sep=,
 	done
 	printf '],"snapshots":[]}\n'
+	;;
+status)
+	if [ $# -ne 2 ] || [ "$2" != --json ]; then
+		echo "fake ovnfs: expected status --json" >&2
+		exit 2
+	fi
+	printf '{"version":5,"build_version":"v0.12.0","mount":"%s"}\n' "$(json "$mount")"
 	;;
 rm)
 	if [ $# -ne 3 ] || [ "$2" != --force ]; then

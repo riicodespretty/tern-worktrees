@@ -25,6 +25,8 @@ Each command prints one JSON object to standard output. `tern-wt --help` (also `
 
 When omp is on disk but `omp config list --json` fails in `/`, the worktree root is unknown: `create`, `remove`, `list` and `branches` fail with `omp_failed`. `~/.tern-wt/worktrees` is the root only when no omp binary is on disk.
 
+When ovnfs checkouts are on and `ovnfs ls` fails, `list`, `branches` and `resolve` fail with `ovnfs_failed` rather than hide the managed checkouts. When only `ovnfs status` fails, `list` still answers with a `warnings` entry that starts with `ovnfs status failed:`, and `checkoutRoot` is the folder of the first checkout, or null with no checkout.
+
 ## Commands
 
 ### `create`
@@ -73,15 +75,17 @@ Output: `{"removed", "repo", "branch", "branchDeleted", "branchKept", "closedBlo
 
 `tern-wt list [--repo <dir>] [--all]`
 
-- `--all`: also list the omp-owned worktrees, at all depths in the worktree root. `list` does not look in a worktree or a main checkout.
+- `--all`: also list the omp-owned worktrees, at all depths in the worktree root. `list` does not look in a worktree or a main checkout. It adds no checkout that `tern-wt` does not manage.
 
-Output: `{"root", "warnings", "worktrees": [{"path", "repo", "branch", "dirty", "changed", "owner"}]}`. Without `--all`, `list` shows the tern-managed worktrees only. With `--repo`, `list` shows only the worktrees of the repository that contains `<dir>`.
+Output: `{"root", "checkoutRoot", "warnings", "worktrees": [{"path", "repo", "branch", "dirty", "changed", "owner", "kind"}]}`. Without `--all`, `list` shows the tern-managed worktrees only: the linked worktrees, then the managed checkouts, sorted by path. With `--repo`, `list` shows only the worktrees of the repository that contains `<dir>`. A `<dir>` in a checkout counts as the folder that the checkout was opened on.
 
 - `repo`: the main checkout.
 - `branch`: null for a detached `HEAD`.
 - `changed`: the number of files with changes. Each changed or new file counts one time, and submodule changes also count.
 - `dirty`: true when `changed` is more than 0.
-- `owner`: `tern` for a tern-managed worktree and `omp` for an omp-owned worktree.
+- `owner`: `tern` for a tern-managed worktree, a managed checkout included, and `omp` for an omp-owned worktree.
+- `kind`: `linked` for a linked worktree, `checkout` for a managed checkout.
+- `checkoutRoot`: the folder that holds the ovnfs checkouts, also before the first one. Null when checkouts are off.
 - `warnings`: one entry for each worktree in the output where git cannot count the changes, for example because a submodule has a broken `.git` file. The entry starts with `changed files not counted in <path>:` and gives the git error. That worktree stays in `worktrees`. Its `changed` does not include the submodules, and it is 0 when git cannot count the changes without the submodules too. Empty when git counts all worktrees.
 
 ### `branches`
@@ -90,13 +94,13 @@ Output: `{"root", "warnings", "worktrees": [{"path", "repo", "branch", "dirty", 
 
 - `--offline`: read only local refs. It does not run `git fetch --prune origin`, does not list the open pull requests, and does not ask GitHub for the default branch. `prs` is `[]`, and `branches` has the branches on `origin` as of the last fetch. When `origin/HEAD` is unset, `default` is the current branch.
 
-Output: `{"repo", "name", "default", "branches", "prs": [{"number", "title", "branch", "fork"}], "prsFailed", "worktrees": [{"branch", "path", "main", "managed", "owner"}], "warnings"}`. `main` is true for the main checkout. `owner` is `tern` for a tern-managed worktree, `omp` for an omp-owned worktree, and null for a worktree that is not in the worktree root. `managed` is true for a tern-managed worktree. `branches` is sorted by the date of the last commit on each branch, newest first. It has the local branches and the branches on `origin`, each once. `prsFailed` is true when `gh pr list` failed. Then `prs` is `[]` and `warnings` has an entry that starts with `pr list failed:`. `prsFailed` is false with `--offline`, and when `origin` is not a GitHub repository.
+Output: `{"repo", "name", "default", "branches", "prs": [{"number", "title", "branch", "fork"}], "prsFailed", "worktrees": [{"branch", "path", "main", "managed", "owner", "kind"}], "warnings"}`. `main` is true for the main checkout. `owner` is `tern` for a tern-managed worktree, a managed checkout included, `omp` for an omp-owned worktree, and null for a worktree that is not in the worktree root. `managed` is true for a tern-managed worktree. `kind` is null for the main checkout, `linked` for each other git worktree, and `checkout` for a managed checkout. The managed checkouts come last, sorted by path, with the branch of their `HEAD`. A `--repo` dir in a checkout counts as the folder that the checkout was opened on. `branches` is sorted by the date of the last commit on each branch, newest first. It has the local branches, the branches on `origin`, and the branch of each managed checkout that is not in the two, each once. No fetch runs in a checkout. `prsFailed` is true when `gh pr list` failed. Then `prs` is `[]` and `warnings` has an entry that starts with `pr list failed:`. `prsFailed` is false with `--offline`, and when `origin` is not a GitHub repository.
 
 ### `resolve`
 
 `tern-wt resolve <dir>...`
 
-Output: `{"repos": [{"dir", "root", "name", "owner"}]}`. `root`, `name` and `owner` are null for a dir that is not in a repository. A `<dir>` that starts with `~/`, or is `~`, is in the home folder. `dir` gives it as passed.
+Output: `{"repos": [{"dir", "root", "name", "owner"}]}`. `root`, `name` and `owner` are null for a dir that is not in a repository. A `<dir>` that starts with `~/`, or is `~`, is in the home folder. `dir` gives it as passed. For a dir in an ovnfs checkout, `root` is the main checkout of the repository of the folder that the checkout was opened on.
 
 ### `repos`
 
@@ -161,7 +165,7 @@ The file is `config.json` in the plugin data dir, the first of:
 
 An invalid file makes each command fail with `config_invalid`. The keys:
 
-- `checkout`: `auto`, the default, makes each new managed worktree as a checkout when the `ovnfs` binary is found. `linked` makes linked worktrees, and then no command starts an ovnfs process. A checkout that `tern-wt` made before stays on disk, and `create` does not reuse it. Set `auto` again to reuse it.
+- `checkout`: `auto`, the default, makes each new managed worktree as a checkout when the `ovnfs` binary is found. `linked` makes linked worktrees, and then no command starts an ovnfs process. A checkout that `tern-wt` made before stays on disk, `create` does not reuse it, and `list` and `branches` do not show it. Set `auto` again to reuse it or list it.
 - `teardown`: the teardown policy. It sets what `remove`, and the close of a worktree tab, do to the branch. `worktree` keeps the branch. `worktree+merged-branch`, the default, deletes a merged branch. `worktree+branch` deletes the branch. A branch is merged when it is an ancestor of `origin/<default>`, or when its tip is the head commit of a merged pull request or an ancestor of that commit.
 - `cloneRoot`: the dir for `clone` and `new-repo`, an absolute path or a path that starts with `~`. The default is `~/Developer`.
 - `hotkeys.new`: the Tern key chords that open the branch picker. The default is `["cmd+shift+w"]`.
