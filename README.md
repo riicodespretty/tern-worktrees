@@ -94,7 +94,7 @@ Ignored files that are hard to rebuild, for example `.env` or `*.pem`, do not st
 When you close a worktree tab, a picker opens with the placeholder `Closing worktree tab · <path>`. It shows two items. Keep worktree is the first item, so Enter keeps the worktree:
 
 - Keep worktree: closes the tab and keeps the worktree.
-- Tear down: removes the worktree, applies the teardown policy to its branch, then closes the tab. Its dim text says what the teardown policy does with the branch, from `tern-wt config` when the picker opens. When the options file is invalid, it has no dim text. Ignored build, install and tool output goes with the worktree. Hard-to-rebuild files stop the teardown, as uncommitted changes do: an ignored file that is hard to rebuild, and a file in a submodule folder that is not initialized. A copy goes with the worktree: a hard-to-rebuild file with the same bytes as the file at the same path in the main checkout, for example the `.env` that an omp clone copied. A changed copy stops the teardown. Tear down does not check what the tab runs.
+- Tear down: removes the worktree, applies the teardown policy to its branch, then closes the tab. Its dim text says what the teardown policy does with the branch, from `tern-wt config` when the picker opens. For a checkout, the dim text names the branch in the main checkout, for example `removes worktree, deletes branch in main checkout if merged`: the branch of a checkout goes with the checkout. When the options file is invalid, it has no dim text. Ignored build, install and tool output goes with the worktree. Hard-to-rebuild files stop the teardown, as uncommitted changes do: an ignored file that is hard to rebuild, and a file in a submodule folder that is not initialized. A copy goes with the worktree: a hard-to-rebuild file with the same bytes as the file at the same path in the main checkout, for example the `.env` that an omp clone copied. A changed copy stops the teardown. Tear down does not check what the tab runs.
 
 Escape keeps the tab and the worktree. The picker has no `⌫` or `⌘⌫` keys. To select an item, type to filter the list or use the arrow keys. Then press Enter. When the picker fails to open, a toast shows the error. The tab closes, and the worktree stays.
 
@@ -105,7 +105,7 @@ When the tab closes before the picker opens, for example from the tab bar, the p
 When the teardown fails, for example because of uncommitted changes, a new file that git does not track, or an ignored `.env` file, an error toast gives the cause, `Teardown failed: <cause>`. For a worktree with work to lose, the cause lists the files, at most 10. The hard-to-rebuild files get the first positions in the 10. For the files that it does not show, the cause adds `and <n> more`. A second picker then shows the same `Teardown failed: <cause>` in its placeholder, for example `Teardown failed: 1 file with work to lose: ?? .setup-ran`, and offers:
 
 - Retry: runs the teardown again.
-- Force delete: removes the worktree and discards its work to lose.
+- Force delete: removes the worktree and discards its work to lose. For a checkout, that includes each commit of its `HEAD`, branches and tags that no remote and no local branch or tag of the main checkout holds, and its stash entries. Its dim text then reads `discards uncommitted work and unpushed commits`.
 
 Escape keeps the tab and the worktree.
 
@@ -120,9 +120,9 @@ A shell that starts in a worktree in the worktree root, in a managed checkout, o
 A shell that starts in a folder that is not in the worktree root and not in a managed checkout gets none of them. The values come from the last refresh of the plugin's list of worktrees, `tern-wt list --all`. The refresh runs at these times:
 
 - A Tern window starts.
-- A pane moves into a worktree in the root that is not on the list.
-- A tab or pane opens in a worktree in the root that is not on the list, for example a tab from `tern-wt create` in a shell. After the refresh, a close of that tab opens the teardown picker when the worktree is tern-managed.
-- A pane gets focus in a worktree in the root that is not on the list, for example in a tab that a different Tern window opened.
+- A pane moves into a worktree in the root, or into a checkout, that is not on the list.
+- A tab or pane opens in a worktree in the root, or in a checkout, that is not on the list, for example a tab from `tern-wt create` in a shell. After the refresh, a close of that tab opens the teardown picker when the worktree is tern-managed.
+- A pane gets focus in a worktree in the root, or in a checkout, that is not on the list, for example in a tab that a different Tern window opened.
 - A shell command ends, an agent ends its turn, or a pane gets focus, in a worktree on the list.
 
 A refresh from a pane or a shell command runs at most one time in 2 seconds. When the plugin makes or tears down a worktree, the list changes immediately. After a branch switch, a new shell gets the new branch after the next refresh. A shell keeps the variables it started with.

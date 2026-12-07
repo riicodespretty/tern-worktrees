@@ -188,6 +188,7 @@ test("window_start writes the worktree index from list --all", function()
 	eq(feat.branch, "feat", "branch of feat")
 	eq(feat.changed, 3, "changed of feat")
 	eq(feat.owner, "tern", "owner of feat")
+	eq(feat.kind, "linked", "kind of feat")
 	local omp = plugin.kv.worktreeIndex[OMP]
 	eq(omp.main, "/r/app", "main of the omp-owned worktree")
 	eq(omp.branch, nil, "branch of the detached omp-owned worktree")
@@ -427,6 +428,15 @@ end
 test("a create answer with owner tern makes a worktree tab, and owner omp does not", function()
 	eq(pickers_after_close_of_created_tab("tern"), 1, "pickers after a close of the tab of owner tern")
 	eq(pickers_after_close_of_created_tab("omp"), 0, "pickers after a close of the tab of owner omp")
+end)
+
+test("a create answer with kind checkout writes kind checkout to the worktree index", function()
+	local X = CREATE_X_VARS.worktree
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = { [X .. "/.git"] = "" }, kv = { worktreeRoot = ROOT } })
+	plugin:pick_branch(cx, "b:x", BRANCHES)
+	plugin:answer_create(cx, Stub.answer("create-created", CREATE_X_VARS, { kind = "checkout" }))
+	eq(plugin.kv.worktreeIndex[X].kind, "checkout", "kind of the created entry")
 end)
 
 -- Picks `main` in the branch picker of a window with pane 1 in `cwd`, a dir of /r/app, then answers the `create` with
@@ -805,6 +815,70 @@ test("a cwd under the root that is not in the index starts a list, and one in th
 	plugin:tick(2000)
 	plugin.handlers.cwd({ pane = 1, path = "/home/u/new" }, cx)
 	eq(#plugin:pending("list"), 0, "list runs for a cwd outside the root")
+end)
+
+local CHECKOUT_ROOT = "/c"
+local CHECKOUT = "/c/app-x"
+local CHECKOUT_LISTED = Stub.fixture(
+	"list-all-checkout",
+	{ root = ROOT, checkoutRoot = CHECKOUT_ROOT, repo = "/r/app", feat = FEAT, checkout = CHECKOUT }
+)
+-- A `list --all` answer with the checkout root `checkoutRoot` (a JSON value) and no worktree.
+local function empty_list(checkoutRoot: string): string
+	return `\{"root":"{ROOT}","checkoutRoot":{checkoutRoot},"worktrees":[]}`
+end
+
+test("a list --all answer gives the checkout root without a trailing slash", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list('"/c/"'), 0, cx)
+	eq(plugin.kv.checkoutRoot, CHECKOUT_ROOT, "remembered checkout root")
+end)
+
+test("a list --all answer with checkoutRoot null deletes the checkout root, so a cwd there starts no list", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = ROOT, checkoutRoot = CHECKOUT_ROOT } })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list("null"), 0, cx)
+	eq(plugin.kv.checkoutRoot, nil, "kept checkout root")
+	plugin:tick(2000)
+	plugin.handlers.cwd({ pane = 1, path = CHECKOUT }, cx)
+	eq(#plugin:pending("list"), 0, "list runs for a cwd in the old checkout root")
+end)
+
+test("a cwd in the checkout root that is not in the index starts a list, and one in the index does not", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list('"/c"'), 0, cx)
+	plugin:tick(2000)
+	plugin.handlers.cwd({ pane = 1, path = CHECKOUT }, cx)
+	eq(#plugin:pending("list"), 1, "list runs for a checkout that the index lacks")
+	plugin:answer("list", CHECKOUT_LISTED, 0, cx)
+	eq(plugin.kv.worktreeIndex[CHECKOUT].kind, "checkout", "kind of the checkout row")
+	eq(plugin.kv.worktreeIndex[CHECKOUT].owner, "tern", "owner of the checkout row")
+	eq(plugin.kv.worktreeIndex[FEAT].kind, "linked", "kind of the linked row")
+	plugin:tick(2000)
+	plugin.handlers.cwd({ pane = 1, path = CHECKOUT .. "/src" }, cx)
+	eq(#plugin:pending("list"), 0, "list runs for a cwd in an indexed checkout")
+end)
+
+test("a tab in a checkout that the plugin did not open becomes a worktree tab after one list --all", function()
+	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local cx = Stub.cx(panes, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = { [CHECKOUT .. "/.git"] = "" } })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list('"/c"'), 0, cx)
+	plugin:tick(2000)
+	table.insert(panes, { pane = 2, tab = 2, cwd = CHECKOUT })
+	plugin.handlers.tab_created({ tab = 2 }, cx)
+	eq(#plugin:pending("list"), 1, "list runs after the tab opened")
+	plugin:answer("list", CHECKOUT_LISTED, 0, cx)
+	local after = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	plugin.handlers.tab_closed({ tab = 2 }, after)
+	plugin:answer("config", CONFIG, 0, after)
+	eq(#after.asked, 1, "pickers after a close of the tab")
 end)
 
 test(

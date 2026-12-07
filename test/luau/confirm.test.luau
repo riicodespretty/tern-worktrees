@@ -20,6 +20,13 @@ local function managed_kv(): { [string]: any }
 	}
 end
 
+-- `managed_kv()` with WORKTREE as a checkout.
+local function checkout_kv(): { [string]: any }
+	local kv = managed_kv()
+	kv.worktreeIndex[WORKTREE].kind = "checkout"
+	return kv
+end
+
 local CONFIG_VARS: { [string]: string } = { home = "/home/u" }
 local CONFIG = Stub.fixture("config", CONFIG_VARS)
 local BRANCHES = Stub.fixture("branches-offline", { repo = "/r/app" })
@@ -210,6 +217,49 @@ test("a failed tern-wt config still opens the close-tab picker, and the Tear dow
 	local _, cx = close_worktree_tab('{"error":{"code":"config_invalid","message":"bad"}}', 1)
 	eq(cx.asked[1].opts.items[2].id, "teardown", "items[2].id")
 	eq(cx.asked[1].opts.items[2].detail, nil, "items[2].detail")
+end)
+
+-- Presses the close key on the tab of the checkout WORKTREE, and answers `config` with `config` (default CONFIG).
+local function close_checkout_tab(config: string?): (Stub.Harness, any)
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = WORKTREE .. "/src" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = FILES, kv = checkout_kv(), cx = cx })
+	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
+	plugin:answer("config", config or CONFIG, 0, cx)
+	eq(#cx.asked, 1, "pickers and prompts opened")
+	return plugin, cx
+end
+
+for _, case in
+	{
+		{ teardown = nil, detail = "removes worktree, deletes branch in main checkout if merged" },
+		{ teardown = "worktree+branch", detail = "removes worktree, deletes branch in main checkout" },
+		{ teardown = "worktree", detail = "removes worktree, keeps branch in main checkout" },
+	} :: { { teardown: string?, detail: string } }
+do
+	test(`the Tear down item of a checkout reads "{case.detail}"`, function()
+		local config = if case.teardown ~= nil
+			then Stub.answer("config", CONFIG_VARS, { teardown = case.teardown })
+			else nil
+		local _, cx = close_checkout_tab(config)
+		eq(cx.asked[1].opts.items[2].detail, case.detail, "items[2].detail")
+	end)
+end
+
+test("the failed teardown picker of a checkout says that Force delete discards unpushed commits", function()
+	local plugin, cx = close_checkout_tab()
+	cx.asked[1].next(Stub.item(cx.asked[1], "teardown"), nil, cx)
+	plugin:answer("remove", DIRTY, 1, cx)
+	eq(#cx.asked, 2, "pickers and prompts opened")
+	eq(cx.asked[2].opts.items[2].detail, "discards uncommitted work and unpushed commits", "items[2].detail")
+end)
+
+test("a teardown whose answer gives the real path of a checkout deletes the entry of the asked path", function()
+	local plugin, cx = close_checkout_tab()
+	cx.asked[1].next(Stub.item(cx.asked[1], "teardown"), nil, cx)
+	local removed = "/private" .. WORKTREE
+	plugin:answer("remove", Stub.answer("remove-checkout-gone", { worktree = removed, repo = "/r/app" }, {}), 0, cx)
+	eq(plugin.kv.worktreeIndex[WORKTREE], nil, "entry of the asked path")
+	eq(plugin.kv.worktreeIndex[OTHER] ~= nil, true, "entry of the other worktree")
 end)
 
 test("dismissing the close-tab picker sends no remove and keeps the tab", function()
