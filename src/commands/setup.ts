@@ -99,7 +99,7 @@ const applyLink = (planned: PlannedLink): SetupLink => {
 };
 
 /**
- * `setup`: links `~/.local/bin/tern-wt` to the CLI and `~/.omp/agent/skills/tern-worktrees` to the skill of the package that it runs from.
+ * `setup`: links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill of the package that it runs from. It does not touch the `~/.omp/agent/skills/tern-worktrees` link of earlier versions.
  * It checks each link and its parent directories before it changes anything, so a `path_conflict` keeps the machine as it was. A second run changes nothing.
  */
 export const run = (args: string[]): SetupResult => {
@@ -108,7 +108,7 @@ export const run = (args: string[]): SetupResult => {
   const home = userHome();
   const links = [
     planLink(path.join(home, '.local', 'bin', 'tern-wt'), path.join(pkg, 'bin', 'tern-wt')),
-    planLink(path.join(home, '.omp', 'agent', 'skills', 'tern-worktrees'), path.join(pkg, 'skills', 'tern-worktrees')),
+    planLink(path.join(home, '.agents', 'skills', 'tern-worktrees'), path.join(pkg, 'skills', 'tern-worktrees')),
   ];
   return { links: links.map(applyLink) };
 };

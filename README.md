@@ -4,7 +4,7 @@ Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, in three parts:
 
 - The `tern-worktrees` Tern plugin. `cmd+shift+w` (W for worktree) opens the branch picker, and the branch you pick opens as a worktree tab. The command palette also lists the branches and pull requests of the current repository as worktree rows. When you close a worktree tab, a Tern picker offers to keep the worktree or tear it down.
 - The `tern-wt` CLI, the one implementation of each git and GitHub step. The plugin runs it, and agents run it directly.
-- The `tern-worktrees` omp skill, the contract that agents follow.
+- The `tern-worktrees` agent skill, linked at `~/.agents/skills/tern-worktrees` where omp finds it, the contract that agents follow.
 
 Each tern-managed worktree lives in the worktree root, at `<root>/<repo>/<slug>`. The slug is the branch name with each `/` changed to `-`. The worktree root is `$TERN_WT_HOME/worktrees` when you set `TERN_WT_HOME`, else the omp worktree root when omp is installed, else `~/.tern-wt/worktrees`. See [Work with omp](#work-with-omp).
 
@@ -21,7 +21,7 @@ Each tern-managed worktree lives in the worktree root, at `<root>/<repo>/<slug>`
 tern plugin install github.com/riicodespretty/tern-worktrees
 ```
 
-Each time Tern loads the plugin in a window, the plugin runs `tern-wt setup` from its installed copy: when the window starts, and when `tern plugin install` adds or updates the plugin in an open window. `setup` links `~/.local/bin/tern-wt` to the CLI and `~/.omp/agent/skills/tern-worktrees` to the skill, the two in that copy. When it makes or changes a link, the toast `Linked tern-wt and the tern-worktrees skill` shows. When the links are correct, no toast shows. When a file or a folder that is not a symbolic link is at a link path, `setup` changes nothing, and a `Setup failed: …` toast gives the path.
+Each time Tern loads the plugin in a window, the plugin runs `tern-wt setup` from its installed copy: when the window starts, and when `tern plugin install` adds or updates the plugin in an open window. `setup` links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill, the two in that copy. When it makes or changes a link, the toast `Linked tern-wt and the tern-worktrees skill` shows. When the links are correct, no toast shows. When a file or a folder that is not a symbolic link is at a link path, `setup` changes nothing, and a `Setup failed: …` toast gives the path. An earlier version linked `~/.omp/agent/skills/tern-worktrees`. `setup` keeps that link, so delete it: `rm ~/.omp/agent/skills/tern-worktrees`.
 
 Put `~/.local/bin` on your `PATH`, so that your shell and your agents find `tern-wt`.
 
@@ -35,7 +35,7 @@ To remove the plugin, remove it from Tern, then delete the two links:
 
 ```sh
 tern plugin remove tern-worktrees
-rm ~/.local/bin/tern-wt ~/.omp/agent/skills/tern-worktrees
+rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 ```
 
 ## Usage

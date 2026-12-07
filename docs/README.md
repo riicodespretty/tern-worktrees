@@ -16,7 +16,7 @@ The design has three parts:
 - The window half of the plugin, `window.luau`, a thin UI over the CLI. It opens the native pickers and prompts of Tern, turns each answer into a CLI call, and keeps each worktree tab matched to its worktree. It also keeps the worktree rows of the command palette, the worktree index and the worktree segment current. It types the setup commands into a new worktree tab.
 - The host half of the plugin, `host.luau`. It holds only the spawn filter. The filter gives the worktree variables to a new shell in a worktree in the worktree root.
 
-The omp skill and the Carly exports give agents the same CLI, so the user and the agents get the same behavior.
+The agent skill and the Carly exports give agents the same CLI, so the user and the agents get the same behavior.
 
 ### The CLI
 
@@ -30,11 +30,11 @@ To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git.ts
 
 ### The links of the CLI and the skill
 
-Tern 0.9.40 has no install hook, and the manifest has no field for a CLI or a skill. `tern plugin install` only copies the package into the plugin folder of Tern. Thus, each time the window half loads, it runs `tern-wt setup` from the plugin folder. `setup` links `~/.local/bin/tern-wt` and `~/.omp/agent/skills/tern-worktrees` to the real path of the package that it runs from. The user then installs with one command, with no checkout and no `ln -s`.
+Tern 0.9.40 has no install hook, and the manifest has no field for a CLI or a skill. `tern plugin install` only copies the package into the plugin folder of Tern. Thus, each time the window half loads, it runs `tern-wt setup` from the plugin folder. `setup` links `~/.local/bin/tern-wt` and `~/.agents/skills/tern-worktrees`, the skill folder that omp and other agents read, to the real path of the package that it runs from. The user then installs with one command, with no checkout and no `ln -s`.
 
 The window half loads when a window starts, and also when `tern plugin install`, `tern plugin reload` or a change in a linked plugin folder loads the plugin again in an open window. Tern runs `window_start` one time for each plugin in a window, and a reload of the plugin, also from `tern plugin install --force`, does not run it again. On Tern 0.8.3, an install into an open window also sent no `window_start` event. Thus a `window_start` handler made no links until the next window. A load has a budget of 50 ms, and Tern disables a plugin that goes over it until the next reload. Thus the load only starts a 0 ms timer, and the timer starts `setup`. The load does not start a process or wait for one.
 
-`setup` runs at each load, so a second run must change nothing. When a link points at its target, `setup` keeps it, and the window half shows no toast. When `setup` makes or replaces a link, one `Linked tern-wt and the tern-worktrees skill` toast shows. `setup` checks each link and its parent folders before it changes anything, so a `path_conflict` keeps the machine as it was, and the toast is `Setup failed: <message>`. `setup` writes only in `~/.local/bin` and `~/.omp`, not in the plugin folder, so it does not cause Tern to load a linked plugin again.
+`setup` runs at each load, so a second run must change nothing. When a link points at its target, `setup` keeps it, and the window half shows no toast. When `setup` makes or replaces a link, one `Linked tern-wt and the tern-worktrees skill` toast shows. `setup` checks each link and its parent folders before it changes anything, so a `path_conflict` keeps the machine as it was, and the toast is `Setup failed: <message>`. `setup` writes only in `~/.local/bin` and `~/.agents`, not in the plugin folder, so it does not cause Tern to load a linked plugin again. It does not remove the `~/.omp/agent/skills/tern-worktrees` link of earlier versions: omp reads the two folders and de-duplicates skills that are the same. When the two copies are different, omp keeps the copy in `~/.omp/agent/skills` as `tern-worktrees`, loads the other as `agents/tern-worktrees`, and warns (seen on omp 19.4.8). Thus delete the link of the earlier version.
 
 Two windows can start at the same time, so two `setup` runs can make the same link. When `setup` cannot make a link because the link is there and points at the same target, the other run made it, and `setup` gives `kept`, not `path_conflict`.
 

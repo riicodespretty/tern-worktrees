@@ -121,7 +121,7 @@ Output: the options file with each default filled in, `{"checkout", "cloneRoot",
 
 `tern-wt setup`
 
-Links `~/.local/bin/tern-wt` to the CLI and `~/.omp/agent/skills/tern-worktrees` to this skill, the two in the package that it runs from. The plugin runs it each time it loads in a Tern window. A second run changes nothing. Output: `{"links": [{"path", "target", "action"}]}`, with `action` `created`, `kept` or `replaced`. A file or a folder that is not a symbolic link at a link path gives `path_conflict`, and `setup` then changes nothing.
+Links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to this skill, the two in the package that it runs from. The plugin runs it each time it loads in a Tern window. A second run changes nothing. Output: `{"links": [{"path", "target", "action"}]}`, with `action` `created`, `kept` or `replaced`. A file or a folder that is not a symbolic link at a link path gives `path_conflict`, and `setup` then changes nothing.
 
 ## Error codes
 

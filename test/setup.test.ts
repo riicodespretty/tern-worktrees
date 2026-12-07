@@ -68,25 +68,25 @@ const expectPathConflict = (blocked: string, message: string): void => {
 
 const PARENT_BLOCKERS: [string, () => string, string][] = [
   [
-    'a dangling symbolic link at ~/.omp',
+    'a dangling symbolic link at ~/.agents',
     (): string => {
-      const omp = path.join(home, '.omp');
-      symlinkSync(path.join(home, 'missing-omp'), omp);
-      return omp;
+      const agents = path.join(home, '.agents');
+      symlinkSync(path.join(home, 'missing-agents'), agents);
+      return agents;
     },
     'cannot be used: Error: ENOENT',
   ],
   [
-    'a symbolic link loop at ~/.omp',
+    'a symbolic link loop at ~/.agents',
     (): string => {
-      const omp = path.join(home, '.omp');
-      symlinkSync(omp, omp);
-      return omp;
+      const agents = path.join(home, '.agents');
+      symlinkSync(agents, agents);
+      return agents;
     },
     'cannot be used: Error: ELOOP',
   ],
   [
-    'a regular file at ~/.omp/agent/skills',
+    'a regular file at ~/.agents/skills',
     (): string => {
       const skills = path.dirname(skillLink);
       mkdirSync(path.dirname(skills), { recursive: true });
@@ -200,7 +200,7 @@ describe(setup, () => {
     home = tempDir('home');
     vi.stubEnv('HOME', home);
     binLink = path.join(home, '.local', 'bin', 'tern-wt');
-    skillLink = path.join(home, '.omp', 'agent', 'skills', 'tern-worktrees');
+    skillLink = path.join(home, '.agents', 'skills', 'tern-worktrees');
     race.before = noRace;
   });
 
@@ -281,9 +281,17 @@ describe(setup, () => {
   });
 
   it('makes the links through a parent that is a symbolic link to a dir', () => {
-    const realOmp = tempDir('omp');
-    symlinkSync(realOmp, path.join(home, '.omp'));
+    const realAgents = tempDir('agents');
+    symlinkSync(realAgents, path.join(home, '.agents'));
     expect(setup([])).toStrictEqual({ links: expectedLinks('created') });
-    expect(readlinkSync(path.join(realOmp, 'agent', 'skills', 'tern-worktrees'))).toBe(skillTarget);
+    expect(readlinkSync(path.join(realAgents, 'skills', 'tern-worktrees'))).toBe(skillTarget);
+  });
+
+  it('leaves the skill link of earlier versions as it is', () => {
+    const oldLink = path.join(home, '.omp', 'agent', 'skills', 'tern-worktrees');
+    mkdirSync(path.dirname(oldLink), { recursive: true });
+    symlinkSync(skillTarget, oldLink);
+    expect(setup([])).toStrictEqual({ links: expectedLinks('created') });
+    expect(readlinkSync(oldLink)).toBe(skillTarget);
   });
 });
