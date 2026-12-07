@@ -1,0 +1,12 @@
+{
+  "branch": "{{branch}}",
+  "carried": [],
+  "kind": "checkout",
+  "owner": "tern",
+  "path": "{{worktree}}",
+  "repo": "{{repo}}",
+  "setup": null,
+  "status": "created",
+  "tab": null,
+  "warnings": []
+}

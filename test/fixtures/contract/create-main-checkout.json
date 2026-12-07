@@ -1,6 +1,7 @@
 {
   "branch": "main",
   "carried": [],
+  "kind": null,
   "owner": "main",
   "path": "{{repo}}",
   "repo": "{{repo}}",

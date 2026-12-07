@@ -126,7 +126,7 @@ describe('tern', () => {
       const cwdRoot = await repoRoot(process.cwd());
       expect(cwdRoot).not.toBeNull();
       expect(blocksUnder(listing, process.cwd())).toStrictEqual([]);
-      await expect(sessionForRepo(listing, String(cwdRoot))).resolves.toBeNull();
+      await expect(sessionForRepo(listing, String(cwdRoot), [])).resolves.toBeNull();
     });
   });
 
@@ -139,11 +139,9 @@ describe('tern', () => {
       const second = { id: 3, name: 'second', tabs: [{ blocks: [block(20, plain), block(21, repo.dir)], id: 4, name: 'b' }] };
       const third = { id: 5, name: 'third', tabs: [{ blocks: [block(30, repo.dir)], id: 6, name: 'c' }] };
       const listing = { sessions: [first, second, third] };
-      await expect(Promise.all([sessionForRepo(listing, repo.dir), sessionForRepo(listing, otherRepo.dir), sessionForRepo(listing, tempDir('none'))])).resolves.toStrictEqual([
-        second,
-        first,
-        null,
-      ]);
+      await expect(
+        Promise.all([sessionForRepo(listing, repo.dir, []), sessionForRepo(listing, otherRepo.dir, []), sessionForRepo(listing, tempDir('none'), [])]),
+      ).resolves.toStrictEqual([second, first, null]);
     });
   });
 });

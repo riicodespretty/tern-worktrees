@@ -38,6 +38,7 @@ describe('create command', () => {
       await expect(run(['--repo', repo.dir, '--pr', '7', '--no-tab'])).resolves.toStrictEqual({
         branch: 'feature/x',
         carried: [],
+        kind: null,
         owner: 'main',
         path: repo.dir,
         repo: repo.dir,

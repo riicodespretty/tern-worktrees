@@ -243,6 +243,7 @@ describe('create command', () => {
       await expect(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab'])).resolves.toStrictEqual({
         branch: 'feature/x',
         carried: [],
+        kind: 'linked',
         owner: 'tern',
         path: target,
         repo: repo.dir,
@@ -368,6 +369,7 @@ describe('create command', () => {
       await expect(run(['--repo', repo.dir, '--branch', 'feature/x'])).resolves.toStrictEqual({
         branch: 'feature/x',
         carried: [],
+        kind: 'linked',
         owner: 'omp',
         path: ompOwned,
         repo: repo.dir,
@@ -402,6 +404,7 @@ describe('create command', () => {
         await expect(run(['--repo', repo.dir, '--pr', '7'])).resolves.toStrictEqual({
           branch: 'pr-7',
           carried: [],
+          kind: 'linked',
           owner: 'omp',
           path: ompCheckout(),
           repo: repo.dir,
