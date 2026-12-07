@@ -11,7 +11,7 @@ Review reads this file. Each rule here is a judgment call that no linter makes. 
 ## Contracts that meet
 
 - A list command shows each value that its action command accepts. For example, each branch that `create --branch` accepts is in the output of `branches`. Also check the second visit of the user: the branch from the last run, or the worktree kept after a teardown.
-- A change to the arguments, output, error codes or order of steps of a command updates `skills/tern-worktrees/SKILL.md` and `README.md` in the same commit. Each claim in those files and in `docs/` agrees with the code. Read the code line before you write the claim.
+- A change to the arguments, output, error codes or order of steps of a command updates `skills/tern-worktrees/SKILL.md` and each page of `docs/` that states the changed behavior in the same commit. Each claim in those files and in `docs/` agrees with the code. Read the code line before you write the claim.
 - Prose uses the terms in `docs/GLOSSARY.md`. A term on an `_Avoid_` line is a defect in docs, in doc comments and in the skill. An identifier that a contract fixes, for example `config_invalid`, keeps its name.
 
 ## Tests that guard
