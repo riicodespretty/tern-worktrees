@@ -21,6 +21,7 @@ export interface Config {
   teardown: Teardown;
   cloneRoot: string;
   hotkeys: { new: string[] };
+  issueBranch: { fixLabels: string[] };
   rebuildable: RepoLists;
   setup: RepoLists;
 }
@@ -32,6 +33,8 @@ const CHECKOUT_MODES: readonly CheckoutMode[] = ['auto', 'linked'];
 
 const DEFAULT_NEW_TAB_HOTKEYS: readonly string[] = ['cmd+shift+w'];
 
+const DEFAULT_FIX_LABELS: readonly string[] = ['bug', 'fix', 'regression', 'hotfix'];
+
 const EXPECTED_OBJECT = 'expected an object';
 
 type Fail = (key: string, reason: string) => never;
@@ -41,12 +44,17 @@ interface RawOptions {
   teardown?: unknown;
   cloneRoot?: unknown;
   hotkeys?: unknown;
+  issueBranch?: unknown;
   rebuildable?: unknown;
   setup?: unknown;
 }
 
 interface RawHotkeys {
   new?: unknown;
+}
+
+interface RawIssueBranch {
+  fixLabels?: unknown;
 }
 
 const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
@@ -98,6 +106,21 @@ const readNewTabHotkeys = (raw: RawOptions, fail: Fail): string[] => {
     return [...DEFAULT_NEW_TAB_HOTKEYS];
   }
   return isStringList(hotkeys.new) ? hotkeys.new : fail('hotkeys.new', 'expected an array of strings');
+};
+
+const readIssueBranch = (raw: RawOptions, fail: Fail): Config['issueBranch'] => {
+  if (!('issueBranch' in raw)) {
+    return { fixLabels: [...DEFAULT_FIX_LABELS] };
+  }
+  if (!isJsonObject(raw.issueBranch)) {
+    return fail('issueBranch', EXPECTED_OBJECT);
+  }
+  rejectUnknownKeys(Object.keys(raw.issueBranch), ['fixLabels'], 'issueBranch.', fail);
+  const issueBranch: RawIssueBranch = raw.issueBranch;
+  if (!('fixLabels' in issueBranch)) {
+    return { fixLabels: [...DEFAULT_FIX_LABELS] };
+  }
+  return isStringList(issueBranch.fixLabels) ? { fixLabels: issueBranch.fixLabels } : fail('issueBranch.fixLabels', 'expected an array of strings');
 };
 
 /** How the options file checks the list of one repository: `isList` accepts it, else the error is `reason`. Then `check` gives the error of an accepted list, or null. */
@@ -171,11 +194,12 @@ export const loadConfig = (): Config => {
     throw new CliError('config_invalid', `${file}: ${key}: ${reason}`);
   };
   const raw = existsSync(file) ? decode(file, fail) : {};
-  rejectUnknownKeys(Object.keys(raw), ['checkout', 'teardown', 'cloneRoot', 'hotkeys', 'rebuildable', 'setup'], '', fail);
+  rejectUnknownKeys(Object.keys(raw), ['checkout', 'teardown', 'cloneRoot', 'hotkeys', 'issueBranch', 'rebuildable', 'setup'], '', fail);
   return {
     checkout: readCheckout(raw, fail),
     cloneRoot: readCloneRoot(raw, fail),
     hotkeys: { new: readNewTabHotkeys(raw, fail) },
+    issueBranch: readIssueBranch(raw, fail),
     rebuildable: readRepoLists(raw, 'rebuildable', REBUILDABLE_RULE, fail),
     setup: readRepoLists(raw, 'setup', SETUP_RULE, fail),
     teardown: readTeardown(raw, fail),

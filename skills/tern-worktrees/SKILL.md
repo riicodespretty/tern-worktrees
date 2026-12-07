@@ -10,6 +10,8 @@ description: Use to create, list, relocate or tear down git worktrees as Tern ta
 ## Rules
 
 - Use `tern-wt` for worktrees, not `git worktree` or `orca worktree`.
+- For work on a GitHub issue, run `tern-wt create --issue <url>`. Do not make up a branch name.
+- Close the issue from the pull request body with `Closes <owner>/<repo>#<n>`, or `Closes #<n>` in the same repository.
 - Run `remove` only on a worktree you created in this session, or one the user names.
 - Pass `remove --force` only after the user says yes: it discards uncommitted work. It does not close a tab that runs a program.
 - On `busy_tabs`, show the user `error.blocks`. Pass `--close-busy-tabs` only after the user agrees. Do not retry with `--keep-tab`.
@@ -33,6 +35,8 @@ When ovnfs checkouts are on and `ovnfs ls` fails, `list`, `branches` and `resolv
 
 `tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]`
 
+`tern-wt create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]`
+
 Makes the tern-managed worktree of a branch, or reuses it. Then opens its tab, or focuses the tab that is open. When the branch has an omp-owned worktree, `create` reuses that worktree where it is, with no `--relocate`. Reuse matches by branch: omp checks out pull request `<n>` on the branch `pr-<n>`. For `--pr <n>` of a pull request from the same repository, when no worktree has its head branch, `create` reuses omp's worktree on `pr-<n>` when the git config key `branch.pr-<n>.ompPrHeadRef` is not set or names the head branch. `branch` in the output is then `pr-<n>`.
 
 When the main checkout has the branch, also the head branch of `--pr`, `create` opens the main checkout where it is. `--relocate` does not apply: the main checkout does not move.
@@ -43,16 +47,18 @@ When omp is installed and the omp setting `worktree.clone` is true in the reposi
 
 When ovnfs makes the worktrees, clone mode does not apply.
 
-- `--repo`: a dir in the repository.
-- `--branch`: a local branch or a branch on `origin`. A name that git rejects gives `bad_args`.
+- `--repo`: a dir in the repository. Required for `--branch` without `--issue`, for `--pr`, and for an issue number.
+- `--branch`: a local branch or a branch on `origin`. A name that git rejects gives `bad_args`. With `--issue`, it sets the name, and no `--new` is needed.
 - `--new`: make `--branch` a new branch from `origin/<default>`. When the branch is local or on `origin`, `--new` gives `bad_args`, also when the branch has a worktree. A checkout of the repository on the branch also gives `bad_args`.
 - `--pr`: the branch of a pull request. A pull request from a fork gets the branch `pr-<number>`. When the head branch of a pull request from the same repository is not local and not on `origin`, `--pr` gives `git_failed` with the fetch failure when the fetch of `origin` failed, else `bad_args`: `origin` does not have the branch, for example because it was deleted.
+- `--issue`: make or reuse the branch of a GitHub issue: a URL, `'#342'` or `342`. Quote `#342` in a shell. A number is an issue of the repository of `--repo`. Without a `--repo` of that repository, `create` uses `<cloneRoot>/<owner>/<repo>`, and with no clone there it gives `not_cloned` and clones nothing. The name is `fix/<n>-<words>` when the issue type is `Bug` or a label is in `issueBranch.fixLabels`, else `feat/<n>-<words>`. The words come from the title in lowercase and without accents, with no leading `[tag]`, no issue numbers and no English stop words (a, an, and, for, in, of, on, the, to). They are at most five words and 40 characters. A related branch is a local or `origin` branch `fix/<n>` or `feat/<n>`, with or without words after `-`, or the branch of a managed checkout with the checkout name of that branch. `create` reuses a related branch with a `ternIssue` that names this issue first, then a related branch with no `ternIssue`. It does not reuse a related branch with a `ternIssue` that names a different issue or is not an issue reference. When a branch that `create` does not reuse has the name, the name gets `-2`, `-3` and so on. `create` records the issue URL in the git setting `branch.<branch>.ternIssue` of the worktree, and writes nothing on GitHub. For a checkout, the setting is in the git folder of the checkout. A closed issue adds an `issue closed:` warning. A pull request URL opens the pull request as `--pr` does. `--issue` gives `bad_args` with `--pr` or `--new`.
+- `--suggest`: with `--issue`, print the branch name and change nothing. It does not fetch. Output: `{"branch", "issue": {"number", "url", "title"}, "repo", "warnings"}`.
 - `--relocate`: move the worktree of the branch into the worktree root from a path that is not in the root. Pass it only after the user says yes. When git refuses the move, `create` makes the worktree again in the root with plain `git worktree add`. Four types of work to lose in the first worktree stop it with `dirty_worktree`: a change, a new file that git does not track, a submodule commit that is work to lose (see `remove`), and a file in a submodule folder that is not initialized. Ignored hard-to-rebuild files (see `remove`) do not stop it: `create` copies them into the new worktree.
 - `--no-tab`: skip the tab. `create` then types no setup commands: `setup.typed` is false, and the caller types `setup.line`.
 
 For a new worktree, `create` opens the tab and waits a maximum of 30 s for its shell prompt. Then it types the setup commands of the repository into the tab (see [Options file](#options-file)). The commands run in the tab, and `create` does not wait for them to complete.
 
-Output: `{"path", "branch", "repo", "owner", "kind", "status", "carried", "setup", "tab", "warnings"}`.
+Output: `{"path", "branch", "repo", "owner", "kind", "status", "carried", "setup", "tab", "warnings"}`, plus `issue` (`{"number", "url", "title"}`) for an issue reference.
 
 - `owner`: `tern` for a tern-managed worktree, a checkout included, `omp` for an omp-owned worktree, as in `list`, and `main` for the main checkout. A reused omp-owned worktree and the omp checkout of a pull request give `omp`.
 - `kind`: `linked` for a linked worktree, `checkout` for a checkout, null for the main checkout.
@@ -100,7 +106,13 @@ Output: `{"repo", "name", "default", "branches", "prs": [{"number", "title", "br
 
 `tern-wt resolve <dir>...`
 
-Output: `{"repos": [{"dir", "root", "name", "owner"}]}`. `root`, `name` and `owner` are null for a dir that is not in a repository. A `<dir>` that starts with `~/`, or is `~`, is in the home folder. `dir` gives it as passed. For a dir in an ovnfs checkout, `root` is the main checkout of the repository of the folder that the checkout was opened on.
+Output: `{"repos": [{"dir", "root", "name", "owner", "origin"}]}`. `root`, `name`, `owner` and `origin` are null for a dir that is not in a repository. `origin` is the GitHub name with owner of `origin` in lowercase, and null for a repository without a GitHub `origin`. A `<dir>` that starts with `~/`, or is `~`, is in the home folder. `dir` gives it as passed. For a dir in an ovnfs checkout, `root` is the main checkout of the repository of the folder that the checkout was opened on.
+
+### `issue-ref`
+
+`tern-wt issue-ref -- <text>`
+
+Reads one issue or pull request reference, with no git and no network. Output: `{"ref": {"kind", "number", "repo"}}`, or `{"ref": null}` for text that is not a reference. `kind` is `issue` or `pr`. `repo` is the name with owner in lowercase, or null for `#342` or `342`. A count of arguments other than 1 gives `bad_args`.
 
 ### `repos`
 
@@ -124,7 +136,7 @@ Makes a GitHub repository with a README, then clones it. It checks the clone pat
 
 `tern-wt config`
 
-Output: the options file with each default filled in, `{"checkout", "cloneRoot", "hotkeys": {"new"}, "rebuildable", "setup", "teardown"}`. See [Options file](#options-file). An invalid file gives `config_invalid`, as for each command.
+Output: the options file with each default filled in, `{"checkout", "cloneRoot", "hotkeys": {"new"}, "issueBranch": {"fixLabels"}, "rebuildable", "setup", "teardown"}`. See [Options file](#options-file). An invalid file gives `config_invalid`, as for each command.
 
 ### `tern-wt setup`
 
@@ -142,6 +154,7 @@ Links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to
 | `bad_args`                  |                                                 | Fix the arguments from the message.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `config_invalid`            |                                                 | Show the user the message, which names the file and the key.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `not_a_repo`                |                                                 | Pass a dir in a git repository.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `not_cloned`                | `path`, `repo`                                  | Show the user `path`. Run `tern-wt clone <repo>` only after the user says yes, then run `create --issue` again.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `not_managed`               |                                                 | `remove` acts only on a tern-managed worktree, not on an omp-owned one. Get the paths from `list`.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `path_conflict`             | `path`                                          | Show the user `path`. Keep it as it is.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `worktree_exists_elsewhere` | `existing`, `target`                            | Ask the user, then run `create` again with `--relocate`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
@@ -169,5 +182,6 @@ An invalid file makes each command fail with `config_invalid`. The keys:
 - `teardown`: the teardown policy. It sets what `remove`, and the close of a worktree tab, do to the branch. `worktree` keeps the branch. `worktree+merged-branch`, the default, deletes a merged branch. `worktree+branch` deletes the branch. A branch is merged when it is an ancestor of `origin/<default>`, or when its tip is the head commit of a merged pull request or an ancestor of that commit.
 - `cloneRoot`: the dir for `clone` and `new-repo`, an absolute path or a path that starts with `~`. The default is `~/Developer`.
 - `hotkeys.new`: the Tern key chords that open the branch picker. The default is `["cmd+shift+w"]`.
+- `issueBranch.fixLabels`: the labels that give an issue branch the `fix/` prefix. Uppercase and lowercase letters are the same. The default is `["bug", "fix", "regression", "hotfix"]`. With `[]`, only the issue type `Bug` gives `fix/`.
 - `setup`: the setup commands of each repository, for example `{"virtusize/aoyama": ["npm ci", "npm run build"]}`. The key is the name with owner of the repository. Uppercase and lowercase letters in the key are the same. The value is a list of shell commands without line breaks, and an empty list runs nothing. The default is `{}`. For a new worktree only, `create` and the Tern plugin type the commands of its repository into the new worktree tab as one line, with `&&` between them.
 - `rebuildable`: more path segments of ignored build, install or tool output for each repository, for example `{"virtusize/aoyama": ["test-results", "server.log"]}`. The key is the name with owner from the GitHub URL of `origin`, and uppercase and lowercase letters are the same. A segment is not empty, has no `/`, and is not `.` or `..`. An ignored file with such a segment in its path goes with the worktree at teardown, and Relocate does not carry it. A broad segment, for example `src`, makes teardown delete each ignored file below it, also `src/secret.pem`. The default is `{}`.

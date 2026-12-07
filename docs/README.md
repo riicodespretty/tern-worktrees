@@ -66,6 +66,16 @@ The guard of work to lose lists ignored files with `git ls-files -z --others --i
 
 omp clones the files of the main checkout, also the `.git` file of each submodule. That file holds a relative path, for example `gitdir: ../../.git/modules/<name>`. In a linked worktree, `.git` is a file, so the path goes to no git folder: `git status` fails in the worktree and in the submodule, and `git submodule update` fails. Thus `create` reads the submodule paths from the `.gitmodules` files, at each depth, and finds each `.git` file that points to no git folder. It runs git for each `.gitmodules` file in the top folder of the worktree, because git fails in a folder with a broken `.git` file. It first copies `.git/modules` of the main checkout to `modules` in the git folder of the worktree, copy-on-write where the file system can. Only after that copy succeeds, it deletes the broken `.git` files. `git submodule update --init --recursive` then finds the git folder of each submodule, writes a correct `.git` file, and checks out the recorded commit. When the copy fails, `create` keeps the `.git` files, adds the warning `submodule repair failed: <error>`, and still runs `git submodule update`. `git submodule update` does not clone into a folder that has files. To get an empty folder, `create` must delete the files that the clone mode gives. `git submodule absorbgitdirs` needs a git folder that works. A copy of the git folders needs no fetch, and the files of the clone, also the ignored build output, stay. In plain git mode, no `.git` file is broken, so this step changes nothing.
 
+### Issue branches
+
+`create --issue` reads the issue with `gh issue view --json number,title,labels,issueType,state`, which needs gh 2.94.0.
+
+`create` selects the branch after the fetch of `origin`, so it sees a branch that a teammate pushed to `origin` in the last minutes. `--suggest` does not fetch. A related branch can also be the branch of a managed checkout with the checkout name of that branch. Its `ternIssue` setting is read from the git config of the checkout.
+
+`create` writes `ternIssue` with `git -C <worktree> config`. For a linked worktree, that writes the config of the main checkout, which the worktrees share. A checkout has a config file of its own (fact `ternissue-config-isolation` in [ovnfs-facts.md](ovnfs-facts.md)), so the main checkout stays untouched, and `ovnfs rm` deletes the setting with the checkout.
+
+The CLI has the `issue-ref` command so that the window half does not copy the reference parser to Luau.
+
 ### Worktree rows
 
 The window half knows each repository from the `cwd` of a pane. With `tern.command`, it registers one Tern command in the `Worktrees` group for each branch and each open pull request of that repository. A row runs `tern-wt create`, as the branch picker does. Its `available` hook only reads tables: the row shows when the `cwd` of the active pane belongs to its repository. A branch that goes away keeps its command, and `available` hides it. Tern ranks the rows, and the plugin sets only their titles.

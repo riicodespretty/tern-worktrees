@@ -44,8 +44,8 @@ describe('create command', () => {
   describe('arguments', () => {
     it.each([
       [['--branch', 'feature/x'], '--repo is required'],
-      [['--repo', '.'], 'pass one of --branch or --pr'],
-      [['--repo', '.', '--branch', 'a', '--pr', '7'], 'pass one of --branch or --pr'],
+      [['--repo', '.'], 'pass one of --branch, --pr or --issue'],
+      [['--repo', '.', '--branch', 'a', '--pr', '7'], 'pass one of --branch, --pr or --issue'],
       [['--repo', '.', '--pr', '7', '--new'], '--new does not apply to --pr'],
       [['--repo', '.', '--pr', '07'], 'bad pull request number 07'],
       [['--repo', '.', '--pr', 'x7'], 'bad pull request number x7'],
@@ -101,7 +101,7 @@ describe('create command', () => {
     it('warns when the fetch fails and goes on', async () => {
       await git(repo.dir, 'remote', 'set-url', 'origin', path.join(tempDir('gone'), 'missing.git'));
       const result = await run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab']);
-      expect(result.status).toBe('created');
+      expect(result).toMatchObject({ status: 'created' });
       expect(result.warnings).toHaveLength(1);
       expect(result.warnings[0]).toMatch(/^fetch failed: fatal: .*missing\.git.*\S$/su);
     });
