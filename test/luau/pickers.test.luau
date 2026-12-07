@@ -151,31 +151,32 @@ test("a focused pane outside a repository falls back to the session's first repo
 	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "session repository branches")
 end)
 
-test("the branch picker lists New branch, Other repo, Refresh list, pull requests, then branches", function()
+test("the branch picker lists New branch, From issue, Other repo, Refresh list, then the targets", function()
 	local _, cx = open_branch_picker()
 	local opts = cx.asked[1].opts
 	eq(opts.placeholder, "Search branches in app", "placeholder")
 	eq(opts.icon, "branch", "icon")
 	eq(opts.action, "open", "action")
-	eq(#opts.items, 6, "items")
+	eq(#opts.items, 7, "items")
 	same(opts.items[1], { id = "new", label = "New branch…", detail = "from main", icon = "plus" }, "items[1]")
-	same(opts.items[2], { id = "other", label = "Other repo…", icon = "folder" }, "items[2]")
-	same(
-		opts.items[3],
-		{ id = "refresh", label = "Refresh list", detail = "fetch branches and pull requests", icon = "repeat" },
-		"items[3]"
-	)
+	same(opts.items[2], { id = "from-issue", label = "From issue…", icon = "branch" }, "items[2]")
+	same(opts.items[3], { id = "other", label = "Other repo…", icon = "folder" }, "items[3]")
 	same(
 		opts.items[4],
-		{ id = "pr:7", label = "#7 Fix login · fix-login", group = "Pull requests", icon = "merge" },
+		{ id = "refresh", label = "Refresh list", detail = "fetch branches and pull requests", icon = "repeat" },
 		"items[4]"
 	)
 	same(
 		opts.items[5],
-		{ id = "b:x", label = "x", detail = "worktree", group = "Branches", icon = "branch" },
+		{ id = "pr:7", label = "#7 Fix login · fix-login", group = "Pull requests", icon = "merge" },
 		"items[5]"
 	)
-	same(opts.items[6], { id = "b:main", label = "main", group = "Branches", icon = "branch" }, "items[6]")
+	same(
+		opts.items[6],
+		{ id = "b:x", label = "x", detail = "worktree", group = "Branches", icon = "branch" },
+		"items[6]"
+	)
+	same(opts.items[7], { id = "b:main", label = "main", group = "Branches", icon = "branch" }, "items[7]")
 end)
 
 test(
@@ -451,6 +452,304 @@ test("a bad_args error of a chosen branch shows a toast and prompts nothing", fu
 	local last = cx.toasts[#cx.toasts]
 	eq(last.level, "error", "toast level")
 	eq(last.title, "bad branch name x", "toast title")
+end)
+
+local ISSUE = "https://github.com/acme/app/issues/42"
+local ISSUE_REF = '{"ref":{"repo":"acme/app","number":"42","kind":"issue"}}'
+local PR_REF = '{"ref":{"repo":"acme/app","number":"7","kind":"pr"}}'
+local SUGGESTION =
+	'{"branch":"fix/42-login","repo":"/r/app","issue":{"number":42,"url":"https://github.com/acme/app/issues/42","title":"Login"},"warnings":[]}'
+
+-- Opens the branch picker, picks From issue, and answers the clipboard read with `clipboard` and `status` (default 0).
+local function paste_issue(clipboard: string, status: number?): (Stub.Harness, any)
+	local plugin, cx = open_branch_picker()
+	local picker = cx.asked[1]
+	picker.next(Stub.item(picker, "from-issue"), nil, cx)
+	eq(plugin.runs[1].argv[1], "pbpaste", "clipboard process")
+	local paste = table.remove(plugin.runs, 1)
+	assert(paste ~= nil, "clipboard read pending")
+	paste:respond(clipboard, status or 0, cx)
+	return plugin, cx
+end
+
+-- `paste_issue`, then answers `issue-ref` with `parsed`, else with ISSUE_REF for ISSUE and a null ref for other text.
+-- A failed or empty clipboard read starts no `issue-ref`, so it gets no answer.
+local function choose_issue(clipboard: string, status: number?, parsed: string?): (Stub.Harness, any)
+	local plugin, cx = paste_issue(clipboard, status)
+	local trimmed = string.match(clipboard, "^%s*(.-)%s*$")
+	if (status or 0) == 0 and trimmed ~= "" then
+		plugin:answer("issue-ref", parsed or (if trimmed == ISSUE then ISSUE_REF else '{"ref":null}'), 0, cx)
+	end
+	return plugin, cx
+end
+
+test("From issue prefills only an issue URL from the clipboard", function()
+	local _, cx = choose_issue(ISSUE .. "\n")
+	eq(cx.asked[2].opts.value, ISSUE, "issue prefill")
+	local _, other = choose_issue("private clipboard text")
+	eq(other.asked[2].opts.value, nil, "unrelated clipboard is not exposed")
+	local failed, failedCx = choose_issue(ISSUE, 1)
+	eq(#failed:pending("issue-ref"), 0, "no parse of a failed clipboard read")
+	eq(failedCx.asked[2].opts.value, nil, "failed clipboard read")
+end)
+
+test("an empty or failed clipboard read opens the issue prompt with no issue-ref", function()
+	for _, case in { { text = "", status = 0 }, { text = ISSUE, status = 1 } } do
+		local plugin, cx = paste_issue(case.text, case.status)
+		eq(#plugin:pending("issue-ref"), 0, "issue-ref runs")
+		eq(cx.asked[2].kind, "prompt", "issue prompt")
+		eq(cx.asked[2].opts.placeholder, "GitHub issue URL or #number", "issue prompt placeholder")
+	end
+end)
+
+for _, clipboard in { "- item", "--secret" } do
+	test("From issue safely parses option-like clipboard text " .. clipboard, function()
+		local plugin, cx = paste_issue(clipboard)
+		eq(plugin:pending_line("issue-ref"), Stub.argv("issue-ref", { text = clipboard }), "clipboard parser argv")
+		plugin:answer("issue-ref", '{"ref":null}', 0, cx)
+		eq(cx.asked[2].opts.value, nil, "unrelated clipboard is not exposed")
+	end)
+end
+
+test("From issue suggests then creates the edited branch while retaining issue metadata", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	eq(plugin:pending_line("create"), Stub.argv("issue-suggest", { issue = ISSUE, repo = REPO }), "suggest argv")
+	plugin:answer("create", SUGGESTION, 0, cx)
+	eq(cx.asked[3].opts.value, "fix/42-login", "derived branch")
+	eq(#plugin:pending("create"), 0, "suggestion creates no worktree")
+	cx.asked[3].next("fix/42-custom", nil, cx)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-edited-create", { repo = REPO, issue = ISSUE, branch = "fix/42-custom" }),
+		"edited branch argv"
+	)
+end)
+
+test("accepting the suggested issue branch leaves branch selection to the CLI", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer("create", SUGGESTION, 0, cx)
+	cx.asked[3].next("fix/42-login", nil, cx)
+	eq(plugin:pending_line("create"), Stub.argv("issue-create", { repo = REPO, issue = ISSUE }), "no branch override")
+end)
+
+test("cancelling either issue prompt creates no worktree", function()
+	local plugin, cx = choose_issue("")
+	cx.asked[2].next(nil, nil, cx)
+	cx.asked[2].next("", nil, cx)
+	eq(#plugin:pending("resolve"), 0, "no resolve after cancellation")
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer("create", SUGGESTION, 0, cx)
+	cx.asked[3].next(nil, nil, cx)
+	cx.asked[3].next("", nil, cx)
+	eq(#plugin:pending("create"), 0, "no create after branch cancellation")
+end)
+
+test("issue URLs select an open repository session by origin rather than folder name", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer(
+		"resolve",
+		'{"repos":[{"dir":"/r/app","root":"/r/app","name":"app","origin":"other/app"},{"dir":"/r/renamed","root":"/r/renamed","name":"renamed","origin":"acme/app"}]}',
+		0,
+		cx
+	)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-suggest", { issue = ISSUE, repo = "/r/renamed" }),
+		"matching origin"
+	)
+end)
+
+test("issue URLs preserve the current checkout when several sessions share its origin", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer(
+		"resolve",
+		'{"repos":[{"dir":"/r/other","root":"/r/other","name":"other","origin":"acme/app"},{"dir":"/r/app","root":"/r/app","name":"app","origin":"acme/app"}]}',
+		0,
+		cx
+	)
+	eq(plugin:pending_line("create"), Stub.argv("issue-suggest", { issue = ISSUE, repo = REPO }), "current root")
+end)
+
+test("a missing issue repository offers a clone and resumes after cloning", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer("create", '{"error":{"code":"not_cloned","message":"not cloned","path":"/code/acme/app"}}', 1, cx)
+	local picker = cx.asked[3]
+	eq(Stub.item(picker, "clone").label, "Clone acme/app", "clone offer")
+	eq(#plugin:pending("clone"), 0, "no silent clone")
+	picker.next(Stub.item(picker, "clone"), nil, cx)
+	eq(plugin:pending_line("clone"), Stub.argv("clone", { nameWithOwner = "acme/app" }), "existing clone flow")
+	plugin:answer("clone", '{"root":"/code/acme/app"}', 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-suggest", { issue = ISSUE, repo = "/code/acme/app" }),
+		"suggestion after clone"
+	)
+end)
+
+test("pull request URLs use the PR create flow without a branch prompt", function()
+	local plugin, cx = choose_issue("")
+	local url = "https://github.com/acme/app/pull/7/files?x=1#diff"
+	cx.asked[2].next(url, nil, cx)
+	plugin:answer("issue-ref", PR_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	eq(plugin:pending_line("create"), Stub.argv("issue-create", { repo = REPO, issue = url }), "PR create argv")
+	eq(#cx.asked, 2, "no editable issue branch prompt")
+	eq(cx.toasts[#cx.toasts].level, "info", "progress toast")
+	eq(last_title(cx), "Creating worktree #7…", "progress toast title")
+	plugin:answer_create(cx, Stub.fixture("create-created", Stub.worktree_vars("x")))
+	eq(cx.toasts[#cx.toasts].level, "success", "success toast")
+end)
+
+test("a PR URL offers Relocate and preserves its arguments", function()
+	local plugin, cx = choose_issue("")
+	local url = "https://github.com/acme/app/pull/7"
+	cx.asked[2].next(url, nil, cx)
+	plugin:answer("issue-ref", PR_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer(
+		"create",
+		'{"error":{"code":"worktree_exists_elsewhere","message":"outside","existing":"/elsewhere/pr","target":"/worktrees/pr"}}',
+		1,
+		cx
+	)
+	eq(cx.asked[3] ~= nil, true, "Relocate picker opened")
+	cx.asked[3].next(Stub.item(cx.asked[3], "relocate"), nil, cx)
+	eq(plugin:pending_line("create"), Stub.argv("issue-create-relocate", { repo = REPO, issue = url }), "relocate argv")
+end)
+
+test("the issue palette command opens its prompt for the repository of another pane in the tab", function()
+	local cx = Stub.cx({
+		{ pane = 1, tab = 1, cwd = "/r/first" },
+		{ pane = 2, tab = 2 },
+		{ pane = 3, tab = 2, cwd = REPO },
+	}, 2)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.commands["from-issue"].run(cx)
+	plugin:answer(
+		"resolve",
+		'{"repos":[{"dir":"/r/first","root":"/r/first"},{"dir":"/r/app","root":"/r/app","name":"app","origin":"acme/app"}]}',
+		0,
+		cx
+	)
+	local paste = table.remove(plugin.runs, 1)
+	assert(paste ~= nil and paste.argv[1] == "pbpaste", "clipboard read pending")
+	paste:respond("", 0, cx)
+	eq(cx.asked[1].kind, "prompt", "palette prompt")
+	cx.asked[1].next("#42", nil, cx)
+	plugin:answer("issue-ref", '{"ref":{"repo":null,"number":"42","kind":"issue"}}', 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	eq(plugin:pending_line("create"), Stub.argv("issue-suggest", { issue = "#42", repo = REPO }), "short issue context")
+end)
+
+test("a failed issue suggestion reports the error without a branch prompt", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer("create", '{"error":{"code":"gh_failed","message":"issue unavailable"}}', 1, cx)
+	eq(cx.toasts[#cx.toasts].title, "issue unavailable", "suggestion error")
+	eq(#cx.asked, 2, "no branch prompt")
+end)
+
+test("an invalid edited issue branch is offered again with the user's text", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer("create", SUGGESTION, 0, cx)
+	cx.asked[3].next("bad..branch", nil, cx)
+	plugin:answer("create", '{"error":{"code":"bad_args","message":"invalid branch"}}', 1, cx)
+	eq(cx.asked[4].opts.value, "bad..branch", "retry branch")
+	cx.asked[4].next("bad..branch", nil, cx)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-edited-create", { repo = REPO, issue = ISSUE, branch = "bad..branch" }),
+		"unchanged retry keeps override"
+	)
+	plugin:answer("create", '{"error":{"code":"bad_args","message":"invalid branch"}}', 1, cx)
+	cx.asked[5].next("fix/42-retry", nil, cx)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-edited-create", { repo = REPO, issue = ISSUE, branch = "fix/42-retry" }),
+		"retry retains issue"
+	)
+end)
+
+test("declining the clone offer performs no clone or create", function()
+	local plugin, cx = choose_issue(ISSUE)
+	cx.asked[2].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	plugin:answer("create", '{"error":{"code":"not_cloned","message":"not cloned","path":"/code/acme/app"}}', 1, cx)
+	cx.asked[3].next(nil, nil, cx)
+	eq(#plugin:pending("clone"), 0, "clone not run")
+	eq(#plugin:pending("create"), 0, "create not run")
+end)
+
+test("the issue palette accepts a URL without a current repository", function()
+	local cx = Stub.cx({}, nil)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.commands["from-issue"].run(cx)
+	local paste = table.remove(plugin.runs, 1)
+	assert(paste ~= nil, "clipboard read pending")
+	paste:respond(ISSUE, 0, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	cx.asked[1].next(ISSUE, nil, cx)
+	plugin:answer("issue-ref", ISSUE_REF, 0, cx)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-suggest-no-repo", { issue = ISSUE }),
+		"URL resolves without repo"
+	)
+end)
+
+test("a pull request clipboard value is not used as an issue prefill", function()
+	local _, cx = choose_issue("https://github.com/acme/app/pull/7", 0, PR_REF)
+	eq(cx.asked[2].opts.value, nil, "only issue URLs prefill")
+end)
+
+test("a PR URL without a repository offers a clone and resumes the common create flow", function()
+	local cx = Stub.cx({}, nil)
+	local plugin = Stub.load({ env = Stub.ENV })
+	local url = "https://github.com/acme/app/pull/7"
+	plugin.commands["from-issue"].run(cx)
+	local paste = table.remove(plugin.runs, 1)
+	assert(paste ~= nil, "clipboard read pending")
+	paste:respond("", 0, cx)
+	cx.asked[1].next(url, nil, cx)
+	plugin:answer("issue-ref", PR_REF, 0, cx)
+	eq(plugin:pending_line("create"), Stub.argv("issue-create-no-repo", { issue = url }), "PR without repo")
+	plugin:answer("create", '{"error":{"code":"not_cloned","message":"not cloned","path":"/code/acme/app"}}', 1, cx)
+	cx.asked[2].next(Stub.item(cx.asked[2], "clone"), nil, cx)
+	plugin:answer("clone", '{"root":"/code/acme/app"}', 0, cx)
+	eq(
+		plugin:pending_line("create"),
+		Stub.argv("issue-create", { repo = "/code/acme/app", issue = url }),
+		"PR after clone"
+	)
+end)
+
+test("an issue URL entered in the New branch prompt starts no issue-ref run", function()
+	local plugin, cx = choose_new_branch()
+	cx.asked[2].next(ISSUE, nil, cx)
+	eq(#plugin:pending("issue-ref"), 0, "issue-ref runs")
+	eq(plugin:pending_line("create"), Stub.argv("create-branch-new", { repo = REPO, branch = ISSUE }), "create argv")
 end)
 
 runner.finish()

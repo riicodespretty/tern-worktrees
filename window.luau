@@ -79,7 +79,7 @@ type CreateResult = {
 }
 type GithubRepo = { nameWithOwner: string, description: string? }
 type ReposResult = { owners: { string }, repos: { GithubRepo } }
-type ResolvedDir = { dir: string, root: string?, name: string? }
+type ResolvedDir = { dir: string, root: string?, name: string?, origin: string? }
 type ResolveResult = { repos: { ResolvedDir } }
 type RemoveResult = {
 	removed: string,
@@ -102,7 +102,7 @@ type SessionIndex = {
 	byTab: { [number]: SessionInfo },
 	current: SessionInfo?,
 }
-type Repo = { root: string, name: string }
+type Repo = { root: string, name: string, origin: string? }
 -- The repositories of a session: `first`, the root of the first pane, in pane order, of its tabs; `shown`, the root
 -- of each pane in its tabs; and `main`, the root of each pane in its tabs that is in the main checkout of that root.
 type SessionRepos = { first: string, shown: { [string]: boolean }, main: { [string]: boolean } }
@@ -830,7 +830,7 @@ local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> (), extra: s
 			local repoRoot = r.root
 			if type(repoRoot) == "string" and not listedRoots[repoRoot] then
 				listedRoots[repoRoot] = true
-				table.insert(localRepos, { root = repoRoot, name = r.name or basename(repoRoot) })
+				table.insert(localRepos, { root = repoRoot, name = r.name or basename(repoRoot), origin = r.origin })
 			end
 		end
 		local repos = repos_of_sessions(cx2.session:panes(), session_index(cx2), rootOfDir, reposOfSession)
@@ -1110,13 +1110,19 @@ type CreateKind = Checkout | "relocate"
 
 local function create(
 	cx: WindowCx,
-	root: string,
+	root: string?,
 	extra: { string },
 	name: string,
 	kind: CreateKind,
-	retry: ((cx: WindowCx) -> ())?
+	retry: ((cx: WindowCx) -> ())?,
+	notCloned: ((cx: WindowCx, err: CliError) -> ())?
 )
-	local args = { "create", "--repo", root, "--no-tab" }
+	local args = { "create" }
+	if root ~= nil then
+		table.insert(args, "--repo")
+		table.insert(args, root)
+	end
+	table.insert(args, "--no-tab")
 	for _, a in ipairs(extra) do
 		table.insert(args, a)
 	end
@@ -1132,7 +1138,9 @@ local function create(
 	end
 	cli(args, function(res: CreateResult, err, cx2)
 		if err ~= nil then
-			if err.code == "bad_args" and retry ~= nil then
+			if err.code == "not_cloned" and notCloned ~= nil then
+				notCloned(cx2, err)
+			elseif err.code == "bad_args" and retry ~= nil then
 				cx2:toast("error", err.message)
 				retry(cx2)
 			elseif err.code == "worktree_exists_elsewhere" then
@@ -1149,7 +1157,7 @@ local function create(
 					},
 				}, function(id, cx3)
 					if id == "relocate" then
-						create(cx3, root, extra, name, "relocate")
+						create(cx3, root, extra, name, "relocate", nil, notCloned)
 					end
 				end)
 			elseif err.code == "dirty_worktree" then
@@ -1273,6 +1281,124 @@ end
 local repo_picker: (cx: WindowCx) -> ()
 local refresh_branch_picker: (cx: WindowCx, root: string, shown: BranchesResult) -> ()
 
+type IssueRef = { repo: string?, number: string, kind: "issue" | "pr" }
+type SuggestedIssue = { branch: string, repo: string }
+
+local function issue_ref(text: string, cb: (ref: IssueRef?, cx: WindowCx) -> ())
+	cli_or_toast({ "issue-ref", "--", text }, function(res: { ref: IssueRef? }, cx)
+		cb(res.ref, cx)
+	end)
+end
+
+local function issue_branch(cx: WindowCx, root: string, issue: string, branch: string, typedName: string?)
+	prompt_text(
+		cx,
+		{ value = typedName or branch, placeholder = "Branch for " .. issue, icon = "branch", action = "create" },
+		function(text, cx2, err)
+			if err ~= nil or text == nil or text == "" then
+				return
+			end
+			local extra = { "--issue", issue }
+			if text ~= branch then
+				table.insert(extra, "--branch=" .. text)
+			end
+			create(cx2, root, extra, text, "new", function(cx3)
+				issue_branch(cx3, root, issue, branch, text)
+			end)
+		end
+	)
+end
+
+local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: IssueRef?)
+	resolve_sessions(cx, function(cx2)
+		local selected = root
+		local nameWithOwner = if ref ~= nil then ref.repo else nil
+		if nameWithOwner ~= nil then
+			local matching: string? = nil
+			for _, repo in ipairs(localRepos) do
+				if repo.origin == nameWithOwner then
+					matching = matching or repo.root
+					if repo.root == root then
+						matching = root
+						break
+					end
+				end
+			end
+			selected = matching or root
+		end
+		local function not_cloned(cx3: WindowCx, err: CliError)
+			if err.code ~= "not_cloned" or nameWithOwner == nil then
+				toast_error(cx3, err)
+				return
+			end
+			choose(cx3, {
+				placeholder = "Repository is not cloned",
+				items = {
+					{
+						id = "clone",
+						label = "Clone " .. nameWithOwner,
+						detail = short_path(tostring(err.path)),
+						icon = "globe",
+					},
+				},
+			}, function(id, cx4)
+				if id == "clone" then
+					cli_or_toast({ "clone", nameWithOwner }, function(clone: RootResult, cx5)
+						suggest_issue(cx5, clone.root, issue, ref)
+					end)
+				end
+			end)
+		end
+		if ref ~= nil and ref.kind == "pr" then
+			create(cx2, selected, { "--issue", issue }, "#" .. ref.number, "new", nil, not_cloned)
+			return
+		end
+		local argv = { "create", "--issue", issue, "--no-tab", "--suggest" }
+		if selected ~= nil then
+			table.insert(argv, "--repo")
+			table.insert(argv, selected)
+		end
+		cli(argv, function(res: SuggestedIssue, err, cx3)
+			if err ~= nil then
+				not_cloned(cx3, err)
+				return
+			end
+			issue_branch(cx3, res.repo, issue, res.branch)
+		end)
+	end)
+end
+
+-- Opens the issue prompt from `root`. It reads the clipboard with `pbpaste`, and prefills the prompt only when the
+-- clipboard holds the URL of an issue.
+local function from_issue(cx: WindowCx, root: string?)
+	local function ask(cx2: WindowCx, value: string?)
+		prompt_text(
+			cx2,
+			{ value = value, placeholder = "GitHub issue URL or #number", icon = "branch", action = "continue" },
+			function(issue, _cx3, err)
+				if err == nil and issue ~= nil and issue ~= "" then
+					issue_ref(issue, function(parsed, cx4)
+						suggest_issue(cx4, root, issue, parsed)
+					end)
+				end
+			end
+		)
+	end
+	tern.process.run({ "pbpaste" }, { timeout_ms = 2000 }, function(res: ProcessResult, cx2: WindowCx?)
+		if cx2 == nil then
+			return
+		end
+		local text = (string.gsub(res.stdout, "^%s*(.-)%s*$", "%1"))
+		if res.status ~= 0 or text == "" then
+			ask(cx2, nil)
+			return
+		end
+		issue_ref(text, function(ref, cx3)
+			ask(cx3, if ref ~= nil and ref.repo ~= nil and ref.kind == "issue" then text else nil)
+		end)
+	end)
+end
+
 local function new_branch(cx: WindowCx, root: string, repoName: string, defaultBranch: string, typedName: string?)
 	prompt_text(cx, {
 		value = typedName,
@@ -1289,11 +1415,12 @@ local function new_branch(cx: WindowCx, root: string, repoName: string, defaultB
 	end)
 end
 
--- The items of the branch picker: `New branch…` from `defaultBranch`, `Other repo…`, `Refresh list`, then one item for
--- each of `targets`.
+-- The items of the branch picker: `New branch…` from `defaultBranch`, `From issue…`, `Other repo…`, `Refresh list`,
+-- then one item for each of `targets`.
 local function branch_picker_items(defaultBranch: string, targets: { BranchTarget }): { PickItem }
 	local items: { PickItem } = {
 		{ id = "new", label = "New branch…", detail = "from " .. defaultBranch, icon = "plus" },
+		{ id = "from-issue", label = "From issue…", icon = "branch" },
 		{ id = "other", label = "Other repo…", icon = "folder" },
 		{ id = "refresh", label = "Refresh list", detail = "fetch branches and pull requests", icon = "repeat" },
 	}
@@ -1341,6 +1468,8 @@ local function show_branch_picker(cx: WindowCx, root: string, res: BranchesResul
 			end
 			if id == "new" then
 				new_branch(cx2, root, repoName, defaultBranch)
+			elseif id == "from-issue" then
+				from_issue(cx2, root)
 			elseif id == "other" then
 				repo_picker(cx2)
 			elseif id == "refresh" then
@@ -1913,6 +2042,18 @@ tern.command({
 	icon = "branch",
 	keys = new_tab_keys(),
 	run = start,
+})
+
+tern.command({
+	id = "from-issue",
+	title = "New worktree from issue",
+	icon = "branch",
+	run = function(cx: WindowCx)
+		local cwd = focused_cwd(cx)
+		resolve_sessions(cx, function(cx2)
+			from_issue(cx2, selected_root(cx2, cwd))
+		end, cwd)
+	end,
 })
 
 type WorktreeLabel = { text: string, tone: string }

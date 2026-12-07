@@ -32,7 +32,7 @@ local CHANGED = "info Branches changed: select Refresh list"
 local UNCHANGED = "info Branches refreshed: no changes"
 local REFRESHED = "info Branches refreshed"
 -- The ids of the rows that lead the branch picker, before its pull requests and branches.
-local LEAD_ROWS = "new other refresh"
+local LEAD_ROWS = "new from-issue other refresh"
 local CREATED = Stub.fixture("create-created", Stub.worktree_vars("y"))
 local REMOVED = Stub.answer("remove-kept-policy", Stub.worktree_vars("x"), { branch = "x" })
 local BRANCHES_ARGV = Stub.argv("branches", { repo = REPO })

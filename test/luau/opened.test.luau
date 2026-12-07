@@ -111,6 +111,30 @@ local ENTRIES: { { what: string, run: (plugin: Stub.Harness, cx: any) -> () } } 
 		end,
 	},
 	{
+		what = "From issue",
+		run = function(plugin, cx)
+			local picker = plugin:open_branch_picker(cx, BRANCHES)
+			picker.next(Stub.item(picker, "from-issue"), nil, cx)
+			for i, run in plugin.runs do
+				if run.argv[1] == "pbpaste" then
+					table.remove(plugin.runs, i)
+					run:respond("", 0, cx)
+					break
+				end
+			end
+			cx.asked[#cx.asked].next("#42", nil, cx)
+			plugin:answer("issue-ref", '{"ref":{"repo":null,"number":"42","kind":"issue"}}', 0, cx)
+			plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+			plugin:answer(
+				"create",
+				'{"branch":"x","repo":"/r/app","issue":{"number":42,"url":"u","title":"t"},"warnings":[]}',
+				0,
+				cx
+			)
+			cx.asked[#cx.asked].next("x", nil, cx)
+		end,
+	},
+	{
 		what = "the Carly export",
 		run = function(plugin, cx)
 			plugin.exports.create("/r/app", "x", nil, cx, Stub.call())

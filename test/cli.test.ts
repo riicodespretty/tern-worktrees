@@ -83,7 +83,17 @@ describe('cli', () => {
 
     it('accepts the argv of each plugin call in the argv contract', async () => {
       vi.stubEnv('HOME', tempDir('home'));
-      const vars = { branch: 'x', dir: sandbox.tmp, nameWithOwner: 'me/app', pr: '7', repo: sandbox.tmp, visibility: 'private', worktree: managedPath('x', 'app') };
+      const vars = {
+        branch: 'x',
+        dir: sandbox.tmp,
+        issue: 'https://github.com/me/app/issues/42',
+        nameWithOwner: 'me/app',
+        pr: '7',
+        repo: sandbox.tmp,
+        text: '-bad',
+        visibility: 'private',
+        worktree: managedPath('x', 'app'),
+      };
       // SAFETY: `argv.json` maps the name of each plugin call to its arguments, a list of strings.
       const calls = Object.entries(contract('argv', vars) as Record<string, string[]>);
       const rejected = await Promise.all(

@@ -95,5 +95,5 @@ The list from which the user selects a repository: one open in a session, one on
 _Avoid_: Project picker
 
 **Branch picker**:
-The list of the branches and pull requests of one repository. The user selects one, selects `New branch…` and types the name of a new branch, or selects `Refresh list` to get a new list.
+The list of the branches and pull requests of one repository. The user selects one, selects `New branch…` and types the name of a new branch, selects `From issue…` to start from a GitHub issue, or selects `Refresh list` to get a new list.
 _Avoid_: Worktree picker
