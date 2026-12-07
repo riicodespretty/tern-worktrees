@@ -11,6 +11,7 @@
 - Offer to remove the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. `tern-wt setup` reports it as `oldSkillLink`, and the plugin toasts it and asks to remove it or keep it. After Keep, it does not ask again. `tern-wt setup --remove-old-skill-link` removes the link and keeps its target
 - Add the Worktree widget, `tern-worktrees/worktree`. It shows the branch and the number of changed files of the worktree of the focused pane, as the worktree segment does. Add it to the Tern widget bar with `Edit widgets…`. In Tern 0.9, the worktree segment shows only in the Plugin segments widget of the bar
 - Refresh the worktree index and the worktree rows when an agent ends its turn in a pane. Before, the number of changed files of a worktree stayed the same until a pane got focus or a shell command completed
+- Add `Refresh list` to the branch picker, after `Other repo…`. It fetches the branches and pull requests and opens the picker again with the new list, or opens the new list at once when the background refresh found changes before. A failed refresh opens the last list again. The `Branches refreshed: reopen to see changes` toast changes to `Branches changed: select Refresh list`. Before, you closed and reopened the picker to see a new list
 
 ### Fix
 
