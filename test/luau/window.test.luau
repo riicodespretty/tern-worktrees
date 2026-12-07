@@ -749,6 +749,51 @@ test("command_finished outside the index starts no list", function()
 	eq(#plugin:pending("list"), 0, "list runs")
 end)
 
+test("agent_finished in an indexed worktree starts one list --all", function()
+	local plugin, cx = started(FEAT .. "/src")
+	plugin:tick(2000)
+	plugin.handlers.agent_finished({ pane = 1, result = "done" }, cx)
+	eq(plugin:pending_line("list"), LIST_ALL_ARGV, "list calls")
+end)
+
+test("agent_finished outside the index starts no list", function()
+	local plugin, cx = started("/home/u")
+	plugin:tick(2000)
+	plugin.handlers.agent_finished({ pane = 1, result = "done" }, cx)
+	plugin:tick(2000)
+	eq(#plugin:pending("list"), 0, "list runs")
+end)
+
+test("a tab that another window opened becomes a worktree tab when one of its panes gets focus", function()
+	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local cx = Stub.cx(panes, 1)
+	local plugin = Stub.load({
+		env = Stub.ENV,
+		files = { [WORKTREE .. "/.git"] = "" },
+		kv = { worktreeRoot = ROOT, worktreeIndex = { [WORKTREE] = entry_with("tern") } },
+	})
+	plugin.handlers.window_start(cx)
+	table.insert(panes, { pane = 2, tab = 2, cwd = WORKTREE })
+	plugin.handlers.focus({ pane = 2, tab = 2 }, cx)
+	local after = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	plugin.handlers.tab_closed({ tab = 2 }, after)
+	plugin:answer("config", CONFIG, 0, after)
+	eq(#after.asked, 1, "pickers after a close of the tab")
+end)
+
+test("a focus in the root on a folder that the index lacks starts a list --all, and one outside does not", function()
+	local plugin, cx = started("/home/u")
+	plugin:tick(2000)
+	cx.session:panes()[1].cwd = "/wt/worktrees/app/new"
+	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
+	eq(#plugin:pending("list"), 1, "list runs for a pane in the root that the index lacks")
+	plugin:answer("list", LISTED, 0, cx)
+	plugin:tick(2000)
+	cx.session:panes()[1].cwd = "/home/u/new"
+	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
+	eq(#plugin:pending("list"), 0, "list runs for a pane outside the root")
+end)
+
 test("a cwd under the root that is not in the index starts a list, and one in the index does not", function()
 	local plugin, cx = started("/home/u")
 	plugin:tick(2000)

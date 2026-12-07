@@ -10,6 +10,7 @@
 - Link the skill at `~/.agents/skills/tern-worktrees`, which omp and other agents read. Before, `setup` linked `~/.omp/agent/skills/tern-worktrees`. A folder that is not a symbolic link at the new path gives `path_conflict`, as at the other link paths
 - Offer to remove the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. `tern-wt setup` reports it as `oldSkillLink`, and the plugin toasts it and asks to remove it or keep it. After Keep, it does not ask again. `tern-wt setup --remove-old-skill-link` removes the link and keeps its target
 - Add the Worktree widget, `tern-worktrees/worktree`. It shows the branch and the number of changed files of the worktree of the focused pane, as the worktree segment does. Add it to the Tern widget bar with `Edit widgets…`. In Tern 0.9, the worktree segment shows only in the Plugin segments widget of the bar
+- Refresh the worktree index and the worktree rows when an agent ends its turn in a pane. Before, the number of changed files of a worktree stayed the same until a pane got focus or a shell command completed
 
 ### Fix
 
@@ -23,6 +24,7 @@
 - Stop `remove` and Relocate on files in a submodule folder that is not initialized, at each depth. Before, git did not list these files, so a teardown deleted them and Relocate left them behind. A copy with the same bytes in the main checkout does not stop a teardown
 - Refuse `tern-wt remove` with `busy_tabs` when a pane in the worktree runs a program other than its idle shell, or a job in the background, also with `--force`. Pass `--close-busy-tabs` after the user agrees. The pane that runs this `tern-wt remove` passes only when it is a shell that runs nothing else, and it stays open with a warning. The Carly `remove` export gets `closeBusyTabs` as its third argument. Before, `remove` closed a running agent without a warning (#105)
 - Open the branch picker for the repository of the pane with the focus, from the hotkey and the worktree segment. A pane with no working directory uses its agent's directory, then a different pane of its tab. Before, the picker opened for the first repository of the session, so `New branch…` could make a worktree in a different repository
+- A tab that a different Tern window opened in the same session becomes a worktree tab when one of its panes gets focus. Before, the close of that tab could open no teardown picker
 
 ### Config
 

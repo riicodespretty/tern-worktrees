@@ -247,6 +247,12 @@ local function managed_worktree(cwd: string?): string?
 	return if entry ~= nil and entry.owner == "tern" then path else nil
 end
 
+-- Whether `cwd` is in the worktree root but in no worktree of the index: a worktree that a `list --all` can add.
+local function unknown_worktree_dir(cwd: string?): boolean
+	local root = ROOT
+	return root ~= nil and is_under(cwd, root) and index_lookup(cwd) == nil
+end
+
 -- Returns the managed worktrees of each tab in `panes`, with no duplicates. A tab that has panes but no managed
 -- worktree maps to an empty list.
 local function managed_by_tab(panes: { PaneInfo }): { [number]: { string } }
@@ -2011,12 +2017,8 @@ end)
 for _, name in ipairs({ "tab_created", "pane_created" }) do
 	tern.on(name, function(_ev: any, cx: WindowCx)
 		refresh_managed(cx)
-		local root = ROOT
-		if root == nil then
-			return
-		end
 		for _, pane in ipairs(cx.session:panes()) do
-			if is_under(pane.cwd, root) and index_lookup(pane.cwd) == nil then
+			if unknown_worktree_dir(pane.cwd) then
 				refresh_index()
 				return
 			end
@@ -2030,35 +2032,45 @@ tern.on("cwd", function(ev: CwdEvent, cx: WindowCx)
 	if ev.pane == cx.session:focused() then
 		refresh_dir(cx, ev.path)
 	end
-	local root = ROOT
-	if root ~= nil and is_under(ev.path, root) and index_lookup(ev.path) == nil then
+	if unknown_worktree_dir(ev.path) then
 		refresh_index()
 	end
 end)
 
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+	rebuild_managed(cx.session:panes())
 	local pane = cx.session:pane(ev.pane)
 	if pane ~= nil then
 		remember_cwd(ev.pane, pane.cwd)
 		if ev.pane == cx.session:focused() then
 			refresh_dir(cx, pane.cwd)
 		end
-		if index_lookup(pane.cwd) ~= nil then
+		if index_lookup(pane.cwd) ~= nil or unknown_worktree_dir(pane.cwd) then
 			refresh_index()
 		end
 	end
 end)
 
-tern.on("command_finished", function(ev: CommandFinishedEvent, cx: WindowCx)
-	local cwd: string? = cwdOfPane[ev.pane]
+-- After a shell command or an agent turn ends in pane `paneId`: refreshes the worktree rows of its folder, and the
+-- worktree index when the folder is in an indexed worktree.
+local function after_pane_work(cx: WindowCx, paneId: number)
+	local cwd: string? = cwdOfPane[paneId]
 	if cwd == nil then
-		local pane = cx.session:pane(ev.pane)
+		local pane = cx.session:pane(paneId)
 		cwd = if pane ~= nil then pane.cwd else nil
 	end
 	refresh_dir(cx, cwd)
 	if index_lookup(cwd) ~= nil then
 		refresh_index()
 	end
+end
+
+tern.on("command_finished", function(ev: CommandFinishedEvent, cx: WindowCx)
+	after_pane_work(cx, ev.pane)
+end)
+
+tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
+	after_pane_work(cx, ev.pane)
 end)
 
 tern.on("pane_closed", function(ev: PaneEvent, _cx: WindowCx)
