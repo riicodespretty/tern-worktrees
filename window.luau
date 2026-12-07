@@ -780,10 +780,9 @@ local function focused_cwd(cx: WindowCx): string?
 	return nil
 end
 
--- The repository root that the branch picker opens for: the root of `focused_cwd`, else the first repository of the
--- current session. Nil when neither is known.
-local function selected_root(cx: WindowCx): string?
-	local cwd = focused_cwd(cx)
+-- The repository root that the branch picker opens for: the root of `cwd`, the result of `focused_cwd` at the press,
+-- else the first repository of the current session. Nil when neither is known.
+local function selected_root(cx: WindowCx, cwd: string?): string?
 	local root = if cwd ~= nil then rootOfDir[cwd] else nil
 	if type(root) == "string" then
 		return root
@@ -793,7 +792,8 @@ local function selected_root(cx: WindowCx): string?
 	return if facts ~= nil then facts.first else nil
 end
 
-local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> ())
+-- Resolves the folder of each pane, and `extra` when no pane has it, then runs `cb`.
+local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> (), extra: string?)
 	local cwds: { string } = {}
 	local seen: { [string]: boolean } = {}
 	for _, pane in ipairs(cx.session:panes()) do
@@ -803,9 +803,8 @@ local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> ())
 			table.insert(cwds, cwd)
 		end
 	end
-	local cwd = focused_cwd(cx)
-	if cwd ~= nil and not seen[cwd] then
-		table.insert(cwds, cwd)
+	if extra ~= nil and not seen[extra] then
+		table.insert(cwds, extra)
 	end
 	if #cwds == 0 then
 		table.clear(reposOfSession)
@@ -1714,17 +1713,18 @@ local function start(cx: WindowCx)
 	startCount += 1
 	local started = startCount
 	flush(cx)
+	local cwd = focused_cwd(cx)
 	resolve_sessions(cx, function(cx2)
 		if startCount ~= started then
 			return
 		end
-		local root = selected_root(cx2)
+		local root = selected_root(cx2, cwd)
 		if root ~= nil then
 			branch_picker(cx2, root)
 		else
 			repo_picker(cx2)
 		end
-	end)
+	end, cwd)
 end
 
 local function deleted_title(res: RemoveResult): string
