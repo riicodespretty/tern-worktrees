@@ -43,7 +43,7 @@ rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 ### Open a worktree tab
 
 1. Press `cmd+shift+w`. The branch picker opens over the focused pane, for the repository of that pane. When that pane has no working directory, the plugin uses the directory of its agent, else the first known directory of a different pane in its tab. When that directory is in no repository, the picker uses the session's first repository. When the session has no repository, the repo picker opens first.
-2. Type to filter. The branch picker lists `New branch…`, `Other repo…`, `Refresh list`, the open pull requests, then the branches. The label of a pull request row is `#<n> <title> · <branch>`, so you can also find the row when you type part of its branch name. A branch with a worktree shows `worktree` in dim text adjacent to its name. The filter reads only the row name, not the dim text.
+2. Type to filter. The branch picker lists `New branch…`, `From issue…`, `Other repo…`, `Refresh list`, the open pull requests, then the branches. The label of a pull request row is `#<n> <title> · <branch>`, so you can also find the row when you type part of its branch name. A branch with a worktree shows `worktree` in dim text adjacent to its name. The filter reads only the row name, not the dim text.
 3. Press Enter on a branch or a pull request. To start a new branch from `origin/<default>`, press Enter on `New branch…`. Type the branch name, then press Enter. When `tern-wt` refuses the name, a toast tells you why. The prompt then opens again and shows the name that you typed. If you press Escape, or press Enter with no name, the plugin makes no branch.
 
 The first open of the branch picker for a repository in a Tern window waits for its branches and pull requests, with a `Loading branches…` toast. When the list is ready, a `Branches loaded` toast replaces it. Each subsequent open shows the last list at once and gets a new list in the background, with a `Refreshing branches…` toast. When the new list has changes, a `Branches changed: select Refresh list` toast shows, else `Branches refreshed: no changes`. Select `Refresh list` to see a new list. When the background refresh found changes before, the picker opens again with them at once. Else the picker closes, a `Refreshing branches…` toast shows, and the picker opens again with the new list and a `Branches refreshed` or `Branches refreshed: no changes` toast. When the refresh fails, an error toast gives the cause, and the picker opens again with the last list. The filter text that you typed does not stay.
@@ -65,7 +65,7 @@ Press Enter on a row to open its worktree tab, as the branch picker does. The ro
 
 The rows refresh from local refs, with no network traffic. This refresh runs when a shell command or an agent turn ends in a pane of the repository, and when one of its panes gets focus. It also runs after the plugin makes or removes a worktree, for the repository of that worktree only. The fetch from `origin` and the list of open pull requests run at most one time in each Tern auto-fetch interval, the Tern setting `git.auto_fetch_minutes` (5 by default). The rows and the branch picker share one list of branches and pull requests. Each open of the branch picker fetches and lists the pull requests, and the auto-fetch interval starts again from it. Thus the pull request rows also update after an open of the branch picker. When you set `git.auto_fetch_minutes` to 0, Tern auto-fetch is off, the rows refresh from local refs only, and the pull request rows update only after an open of the branch picker.
 
-`cmd+shift+w` also opens the branch picker. Use the branch picker to select `New branch…` or `Other repo…`.
+`cmd+shift+w` also opens the branch picker. Use the branch picker to select `New branch…`, `From issue…` or `Other repo…`.
 
 ### Select a different repository
 
@@ -138,6 +138,10 @@ A pane in a folder that is not in the worktree root and not in a managed checkou
 Click the segment or the widget to open the branch picker, as `cmd+shift+w` does.
 
 ### Start work from an issue
+
+Select `From issue…` in the branch picker, or `New worktree from issue` in the command palette. Bind `plugin.tern-worktrees.from-issue` in Tern settings for a direct shortcut. The issue prompt starts with the clipboard text when it holds a GitHub issue URL. Paste the URL and press Enter, then edit or accept the suggested branch name in the second prompt.
+
+For an issue in a different repository, the plugin uses an open repository session with a matching `origin`. When no checkout is available, it offers `Clone <owner>/<repo>` through the clone flow. It clones only after you select that action. A pull request URL opens the pull request worktree.
 
 `tern-wt create --issue <url> [--repo <dir>]` makes or reuses the branch of a GitHub issue and opens its worktree tab. An issue number, `'#342'` or `342`, is an issue of the repository of `--repo`. Quote `#342` in a shell. Without a `--repo` of that repository, it uses `<cloneRoot>/<owner>/<repo>`. With no clone there, it fails with `not_cloned` and clones nothing.
 
