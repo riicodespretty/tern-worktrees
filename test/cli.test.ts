@@ -66,7 +66,7 @@ describe('cli', () => {
       await expect(main(['resolve', repo.dir])).resolves.toStrictEqual({
         code: 0,
         stderr: '',
-        stdout: `${JSON.stringify({ repos: [{ dir: repo.dir, name: 'demo', owner: null, root: repo.dir }] })}\n`,
+        stdout: `${JSON.stringify({ repos: [{ dir: repo.dir, name: 'demo', origin: null, owner: null, root: repo.dir }] })}\n`,
       });
     });
 
@@ -133,7 +133,7 @@ describe('cli', () => {
 
     it('runs the bin/tern-wt shim end to end', () => {
       expect([spawnCli(['resolve', '/tmp']), spawnCli(['nope'])]).toStrictEqual([
-        { status: 0, stderr: '', stdout: `${JSON.stringify({ repos: [{ dir: '/tmp', name: null, owner: null, root: null }] })}\n` },
+        { status: 0, stderr: '', stdout: `${JSON.stringify({ repos: [{ dir: '/tmp', name: null, origin: null, owner: null, root: null }] })}\n` },
         { status: 1, stderr: 'unknown command nope\n', stdout: envelope('bad_args', 'unknown command nope') },
       ]);
     });
@@ -176,7 +176,7 @@ describe('cli', () => {
 
   describe('help', () => {
     const CREATE_HELP =
-      'Make or reuse the worktree of a branch or a pull request, and open its tab.\n\n  tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]\n';
+      'Make or reuse the worktree of a branch, an issue or a pull request, and open its tab.\n\n  tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]\n  tern-wt create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]\n';
 
     it.each([[[]], [['help']], [['--help']], [['-h']], [['--help', 'create']]])('prints the overview for %j, also with an invalid options file', async argv => {
       writeFileSync(path.join(sandbox.pluginData, 'config.json'), '{');

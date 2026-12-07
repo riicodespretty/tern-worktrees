@@ -8,6 +8,8 @@ import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireRepoRoot, u
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
+import { chooseIssueBranch, issueStart, recordIssue } from '../issue.ts';
+import type { CreatedIssue, IssueSource, SuggestedIssue } from '../issue.ts';
 import { ompSettings, ompWorktreeAdd } from '../omp.ts';
 import { checkoutBackend, checkoutName, knownCheckouts, openCheckoutThen, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
@@ -36,6 +38,7 @@ export interface CreatedTab {
 
 /**
  * The output of `create`. `carried` lists the ignored files that a relocation copied into the rebuilt worktree, and is empty otherwise.
+ * `issue` is set for `--issue` with an issue reference.
  * `kind` is `linked` for a linked worktree, `checkout` for a checkout, and null for the main checkout.
  * `owner` is `tern` for a tern-managed worktree, `omp` for an omp-owned one and `main` for the main checkout.
  * `setup` holds the setup commands of a new worktree as one `line`. `typed` is true when `create` typed the line into the tab that it opened. `setup` is null for a reused or relocated worktree, and for a repository without setup commands.
@@ -43,6 +46,7 @@ export interface CreatedTab {
 export interface CreateResult {
   branch: string;
   carried: string[];
+  issue?: CreatedIssue;
   kind: WorktreeKind | null;
   owner: Owner;
   path: string;
@@ -55,11 +59,13 @@ export interface CreateResult {
 
 interface Options {
   'branch'?: string;
+  'issue'?: string;
   'new': boolean;
   'no-tab': boolean;
   'pr'?: string;
   'relocate': boolean;
   'repo'?: string;
+  'suggest': boolean;
 }
 
 /** The hard-to-rebuild files of the first worktree, and the temporary folder that keeps their copies. */
@@ -119,7 +125,7 @@ interface AddSpec {
   track: boolean;
 }
 
-type Source = { branch: string; isNew: boolean } | { pr: string };
+type Source = { branch: string; isNew: boolean } | { pr: string } | IssueSource;
 
 interface CheckedOptions {
   repo: string;
@@ -133,11 +139,13 @@ const parse = (args: string[]): Options =>
     args,
     options: {
       'branch': { type: 'string' },
+      'issue': { type: 'string' },
       'new': { default: false, type: 'boolean' },
       'no-tab': { default: false, type: 'boolean' },
       'pr': { type: 'string' },
       'relocate': { default: false, type: 'boolean' },
       'repo': { type: 'string' },
+      'suggest': { default: false, type: 'boolean' },
     },
   }).values;
 
@@ -148,12 +156,12 @@ const checkOptions = (options: Options): CheckedOptions => {
   }
   if (pr === undefined) {
     if (branch === undefined) {
-      throw badArgs('pass one of --branch or --pr');
+      throw badArgs('pass one of --branch, --pr or --issue');
     }
     return { repo, source: { branch, isNew: options.new } };
   }
   if (branch !== undefined) {
-    throw badArgs('pass one of --branch or --pr');
+    throw badArgs('pass one of --branch, --pr or --issue');
   }
   if (options.new) {
     throw badArgs('--new does not apply to --pr');
@@ -180,6 +188,9 @@ const pullRequestTarget = async (ctx: Context, pr: string): Promise<Target> => {
 };
 
 const sourceTarget = async (ctx: Context, source: Source): Promise<Target> => {
+  if ('issue' in source) {
+    return await sourceTarget(ctx, await chooseIssueBranch(source, ctx.checkouts));
+  }
   if ('branch' in source) {
     return { branch: source.branch, forkPr: null, isNew: source.isNew, ompPrBranch: null, path: worktreePath(ctx.wtRoot, ctx.repoName, source.branch), pr: null };
   }
@@ -504,39 +515,40 @@ const typeSetup = async (ctx: Context, line: string, tab: CreatedTab | null): Pr
 };
 
 /**
- * `create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]`:
- * creates or reuses the tern-managed worktree of a branch or pull request, and opens or focuses its Tern tab.
+ * `create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]`,
+ * or `create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]`:
+ * creates or reuses the tern-managed worktree of a branch, an issue or a pull request, and opens or focuses its Tern tab. `--suggest` gives the issue branch and changes nothing.
  * An omp-owned worktree of the branch opens where it is, and so do the omp checkout of a same-repository pull request, on branch `pr-<n>`, and the main checkout.
  * omp clone mode, the omp setting `worktree.clone` in the repository, makes new worktrees through omp.
  * When ovnfs makes the worktrees (`checkout: "auto"` and `ovnfs` found), each new worktree is a checkout of the main checkout, and clone mode does not apply.
  */
-export const run = async (args: string[]): Promise<CreateResult> => {
+export const run = async (args: string[]): Promise<CreateResult | SuggestedIssue> => {
   const options = parse(args);
-  const { repo, source } = checkOptions(options);
+  let listing: Promise<OvnfsCheckout[]> | undefined;
+  const loadCheckouts = async (): Promise<OvnfsCheckout[]> => {
+    listing ??= knownCheckouts(loadConfig());
+    return await listing;
+  };
+  const start = await issueStart(options, loadCheckouts);
+  if (start !== null && 'suggestion' in start) {
+    return start.suggestion;
+  }
+  const { repo, source } = start?.checked ?? checkOptions(options);
   const config = loadConfig();
   const ovnfs = checkoutBackend(config);
-  const checkouts = await knownCheckouts(config);
+  const checkouts = await loadCheckouts();
   const root = await requireRepoRoot(sourceDirOf(checkouts, repo));
   const [wtRoot, probe, origin] = await Promise.all([worktreeRoot(), ompSettings(root), readOrigin(root)]);
   const fetchWarning = origin.present ? await fetchOrigin(root, true) : null;
-  const warnings = [probe.warning, fetchWarning].filter(warning => warning !== null);
+  const warnings = [...(start?.warnings ?? []), probe.warning, fetchWarning].filter(warning => warning !== null);
   const clone = probe.settings?.clone === true ? probe.omp : null;
   const ctx: Context = { checkouts, clone, config, fetchWarning, origin, ovnfs, repoName: path.basename(root), root, warnings, wtRoot };
   const target = await sourceTarget(ctx, source);
   const placed = await placeWorktree(ctx, target, options.relocate);
+  const issued = 'issue' in source ? await recordIssue(source, placed.path, placed.branch) : {};
   const tab = options['no-tab'] ? null : await tryOpenTab(ctx, placed);
   const line = setupLine(ctx, placed.status);
   const setup = line === null ? null : { line, typed: await typeSetup(ctx, line, tab) };
-  return {
-    branch: placed.branch,
-    carried: placed.carried,
-    kind: placed.kind,
-    owner: placed.owner,
-    path: placed.path,
-    repo: root,
-    setup,
-    status: placed.status,
-    tab,
-    warnings: ctx.warnings,
-  };
+  const { status, ...location } = placed;
+  return { ...location, ...issued, repo: root, setup, status, tab, warnings: ctx.warnings };
 };

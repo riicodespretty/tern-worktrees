@@ -7,8 +7,11 @@ interface CommandUsage {
 // eslint-disable-next-line sort-keys
 export const COMMAND_USAGE = {
   'create': {
-    summary: 'Make or reuse the worktree of a branch or a pull request, and open its tab.',
-    usage: ['tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]'],
+    summary: 'Make or reuse the worktree of a branch, an issue or a pull request, and open its tab.',
+    usage: [
+      'tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]',
+      'tern-wt create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]',
+    ],
   },
   'remove': {
     summary: 'Tear down a managed worktree and close its tabs.',
@@ -23,8 +26,12 @@ export const COMMAND_USAGE = {
     usage: ['tern-wt branches --repo <dir> [--offline]'],
   },
   'resolve': {
-    summary: 'Give the repository root, name and owner of each directory.',
+    summary: 'Give the repository root, name, owner and GitHub origin of each directory.',
     usage: ['tern-wt resolve <dir>...'],
+  },
+  'issue-ref': {
+    summary: 'Parse one issue or pull request reference.',
+    usage: ['tern-wt issue-ref -- <text>'],
   },
   'repos': {
     summary: 'List the GitHub repositories of your user and organizations.',

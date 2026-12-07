@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { nameWithOwner, parseGithubUrl, repoKey } from '../src/repo-ref.ts';
+import { nameWithOwner, parseGithubUrl, parseIssueRef, repoKey } from '../src/repo-ref.ts';
 
 describe(nameWithOwner, () => {
   it('joins the owner and the name', () => {
@@ -29,4 +29,42 @@ describe(parseGithubUrl, () => {
       expect(parseGithubUrl(url)).toBeNull();
     },
   );
+});
+
+describe(parseIssueRef, () => {
+  it.each([
+    ['https://github.com/octocat/hello-world/issues/342', 'issue'],
+    ['https://github.com/octocat/hello-world/issues/342/comments?foo=bar#issuecomment-1', 'issue'],
+    ['https://github.com/octocat/hello-world/pull/342/files?diff=split#top', 'pr'],
+  ])('parses %s', (text, kind) => {
+    expect(parseIssueRef(text)).toStrictEqual({ kind, number: '342', repo: { name: 'hello-world', owner: 'octocat' } });
+  });
+
+  it.each(['342', '#342'])('parses the repository-relative issue %s', text => {
+    expect(parseIssueRef(text)).toStrictEqual({ kind: 'issue', number: '342', repo: null });
+  });
+
+  it.each([
+    '',
+    '0',
+    '#0',
+    '-1',
+    '#-1',
+    '3.42',
+    '342text',
+    // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- Reject insecure input. No request is made.
+    'http://github.com/owner/repo/issues/342',
+    'https://gitlab.com/owner/repo/issues/342',
+    'garbagehttps://github.com/owner/repo/issues/342',
+    'https://github.com/owner/repo/issues/0',
+    'https://github.com/owner/repo/issues/-1',
+    'https://github.com/owner/repo/issues/342text',
+    'https://github.com/owner/repo/issues/',
+    'https://github.com/owner/repo/pulls/342',
+    'https://github.com/owner/repo/342',
+    'https://github.com/owner/../issues/342',
+    'https://github.com/owner/repo/issues/342.evil',
+  ])('gives null for %s', text => {
+    expect(parseIssueRef(text)).toBeNull();
+  });
 });

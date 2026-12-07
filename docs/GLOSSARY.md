@@ -83,7 +83,7 @@ The form `<owner>/<name>` that identifies a GitHub repository, for example in `c
 _Avoid_: Full name, repo path
 
 **Options file**:
-The file of user settings for the plugin: the teardown policy, the clone root, the hotkeys and the setup commands.
+The file of user settings for the plugin: the teardown policy, the clone root, the hotkeys, the fix labels of issue branches and the setup commands.
 _Avoid_: Config, settings file
 
 **Setup commands**:

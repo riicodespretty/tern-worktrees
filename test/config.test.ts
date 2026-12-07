@@ -7,6 +7,8 @@ import { useSandbox } from './helpers.ts';
 
 const SEGMENTS = 'expected an array of path segments, each not empty, without "/", and not "." or ".."';
 
+const FIX_LABELS = ['bug', 'fix', 'regression', 'hotfix'];
+
 let file = '';
 
 const write = (text: string): void => {
@@ -34,6 +36,7 @@ describe('config', () => {
         checkout: 'auto',
         cloneRoot: '/home/me/Developer',
         hotkeys: { new: ['cmd+shift+w'] },
+        issueBranch: { fixLabels: FIX_LABELS },
         rebuildable: {},
         setup: {},
         teardown: 'worktree+merged-branch',
@@ -94,7 +97,24 @@ describe('config', () => {
       ],
     ])('overrides only the keys in %s', (text, expected) => {
       write(text);
-      expect(loadConfig()).toStrictEqual(expected);
+      expect(loadConfig()).toStrictEqual({ ...expected, issueBranch: { fixLabels: FIX_LABELS } });
+    });
+
+    it.each([
+      ['{}', FIX_LABELS],
+      ['{"fixLabels":["Defect","urgent"]}', ['Defect', 'urgent']],
+      ['{"fixLabels":[]}', []],
+    ])('reads the issue branch options %s', (options, fixLabels) => {
+      write(`{"issueBranch":${options}}`);
+      expect(loadConfig().issueBranch).toStrictEqual({ fixLabels });
+    });
+
+    it('gives fresh default fix labels for missing and partial issue branch options', () => {
+      loadConfig().issueBranch.fixLabels.push('first');
+      write('{"issueBranch":{}}');
+      expect(loadConfig().issueBranch.fixLabels).toStrictEqual(FIX_LABELS);
+      loadConfig().issueBranch.fixLabels.push('second');
+      expect(loadConfig().issueBranch.fixLabels).toStrictEqual(FIX_LABELS);
     });
 
     it('rejects invalid JSON', () => {
@@ -135,6 +155,14 @@ describe('config', () => {
       ['{"hotkeys":{"new":"ctrl+b>w"}}', 'hotkeys.new: expected an array of strings'],
       ['{"hotkeys":{"new":["ctrl+b>w",2]}}', 'hotkeys.new: expected an array of strings'],
       ['{"hotkeys":{"new":[],"close":[]}}', 'hotkeys.close: unknown key'],
+      ['{"issueBranch":null}', 'issueBranch: expected an object'],
+      ['{"issueBranch":[]}', 'issueBranch: expected an object'],
+      ['{"issueBranch":true}', 'issueBranch: expected an object'],
+      ['{"issueBranch":{"fixLabels":"bug"}}', 'issueBranch.fixLabels: expected an array of strings'],
+      ['{"issueBranch":{"fixLabels":["bug",2]}}', 'issueBranch.fixLabels: expected an array of strings'],
+      ['{"issueBranch":{"fixLabels":null}}', 'issueBranch.fixLabels: expected an array of strings'],
+      ['{"issueBranch":{"linkOnGitHub":true}}', 'issueBranch.linkOnGitHub: unknown key'],
+      ['{"issueBranch":{"extra":true}}', 'issueBranch.extra: unknown key'],
       ['{"setup":[]}', 'setup: expected an object'],
       ['{"setup":null}', 'setup: expected an object'],
       ['{"setup":"npm ci"}', 'setup: expected an object'],

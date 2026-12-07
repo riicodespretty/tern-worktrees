@@ -22,13 +22,19 @@ describe('resolve command', () => {
       const plain = tempDir('plain');
       await expect(run([repo.dir, worktree, plain, local.dir, repo.dir])).resolves.toStrictEqual({
         repos: [
-          { dir: repo.dir, name: 'aoyama', owner: 'virtusize', root: repo.dir },
-          { dir: worktree, name: 'aoyama', owner: 'virtusize', root: repo.dir },
-          { dir: plain, name: null, owner: null, root: null },
-          { dir: local.dir, name: 'local', owner: null, root: local.dir },
-          { dir: repo.dir, name: 'aoyama', owner: 'virtusize', root: repo.dir },
+          { dir: repo.dir, name: 'aoyama', origin: 'virtusize/aoyama', owner: 'virtusize', root: repo.dir },
+          { dir: worktree, name: 'aoyama', origin: 'virtusize/aoyama', owner: 'virtusize', root: repo.dir },
+          { dir: plain, name: null, origin: null, owner: null, root: null },
+          { dir: local.dir, name: 'local', origin: null, owner: null, root: local.dir },
+          { dir: repo.dir, name: 'aoyama', origin: 'virtusize/aoyama', owner: 'virtusize', root: repo.dir },
         ],
       });
+    });
+
+    it('gives a lowercase origin and keeps the letter case of the owner', async () => {
+      const repo = await tmpRepo('app');
+      await git(repo.dir, 'remote', 'set-url', 'origin', 'https://github.com/Acme/App.git');
+      await expect(run([repo.dir])).resolves.toMatchObject({ repos: [{ origin: 'acme/app', owner: 'Acme' }] });
     });
 
     it('answers resolve through the CLI main function with the contract fixture', async () => {
@@ -40,7 +46,7 @@ describe('resolve command', () => {
       const repo = await tmpRepo('app');
       vi.stubEnv('HOME', path.dirname(repo.dir));
       await expect(run(['~/app'])).resolves.toStrictEqual({
-        repos: [{ dir: '~/app', name: 'app', owner: null, root: repo.dir }],
+        repos: [{ dir: '~/app', name: 'app', origin: null, owner: null, root: repo.dir }],
       });
     });
 
@@ -48,7 +54,7 @@ describe('resolve command', () => {
       const repo = await tmpRepo('app');
       vi.stubEnv('HOME', repo.dir);
       await expect(run(['~'])).resolves.toStrictEqual({
-        repos: [{ dir: '~', name: 'app', owner: null, root: repo.dir }],
+        repos: [{ dir: '~', name: 'app', origin: null, owner: null, root: repo.dir }],
       });
     });
 
@@ -83,7 +89,7 @@ describe('resolve command', () => {
       useOvnfs();
       const before = ovnfsLog().length;
       const dirs = [path.join(checkout, 'src'), ofOmpOwned, ofCheckout];
-      await expect(run(dirs)).resolves.toStrictEqual({ repos: dirs.map(dir => ({ dir, name: 'aoyama', owner: 'virtusize', root: repo.dir })) });
+      await expect(run(dirs)).resolves.toStrictEqual({ repos: dirs.map(dir => ({ dir, name: 'aoyama', origin: 'virtusize/aoyama', owner: 'virtusize', root: repo.dir })) });
       expect(ovnfsLog().slice(before)).toStrictEqual(['ls --json']);
     });
 
@@ -92,7 +98,7 @@ describe('resolve command', () => {
       const checkout = await addFakeCheckout(gone.dir, 'gone-b');
       rmSync(gone.dir, { force: true, recursive: true });
       useOvnfs();
-      await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: null, owner: null, root: null }] });
+      await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: null, origin: null, owner: null, root: null }] });
     });
 
     it('starts no ovnfs process with "checkout": "linked", and resolves a checkout as git does', async () => {
@@ -101,7 +107,7 @@ describe('resolve command', () => {
       useOvnfs();
       writeFileSync(path.join(sandbox.pluginData, 'config.json'), JSON.stringify({ checkout: 'linked' }));
       const before = ovnfsLog().length;
-      await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: null, owner: null, root: null }] });
+      await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: null, origin: null, owner: null, root: null }] });
       expect(ovnfsLog().slice(before)).toStrictEqual([]);
     });
 

@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { run } from '../src/commands/create.ts';
+import type { CreateResult } from '../src/commands/create.ts';
 import { cliJson, contract, headName, ghPrView, git, ignoreGlobally, managedPath, ompLog, tempDir, tmpRepo, useGithubOrigin, useOmp, useSandbox } from './helpers.ts';
 import type { RepoFixture, Sandbox } from './helpers.ts';
 
@@ -200,7 +201,8 @@ describe('create command', () => {
         symlinkSync('.env', path.join(old, '.env.link'));
         mkdirSync(path.join(old, 'node_modules'));
         writeFileSync(path.join(old, 'node_modules', 'x.js'), 'x\n');
-        const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab']);
+        // SAFETY: without --suggest, run gives a CreateResult.
+        const result = (await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab'])) as CreateResult;
         const target = managedPath('feature-s');
         const read = (file: string): string => readFileSync(path.join(target, file), 'utf-8');
         expect({
@@ -364,7 +366,7 @@ describe('create command', () => {
 
       it('warns when the submodule update fails and keeps the worktree', async () => {
         const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--no-tab']);
-        expect(result.status).toBe('created');
+        expect(result).toMatchObject({ status: 'created' });
         expect(result.warnings).toHaveLength(1);
         expect(result.warnings[0]).toMatch(/^submodule update failed: .*transport 'file' not allowed.*\S$/su);
         await expect(headName(managedPath('feature-s'))).resolves.toBe('feature/s');

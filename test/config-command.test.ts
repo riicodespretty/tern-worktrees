@@ -39,6 +39,7 @@ describe('config command', () => {
         checkout: 'linked',
         cloneRoot: '/src',
         hotkeys: { new: ['ctrl+g'] },
+        issueBranch: { fixLabels: ['defect'] },
         rebuildable: { 'o/n': ['dist'] },
         setup: { 'o/n': ['npm ci'] },
         teardown: 'worktree+branch',
@@ -48,6 +49,7 @@ describe('config command', () => {
       checkout: 'linked',
       cloneRoot: '/src',
       hotkeys: { new: ['ctrl+g'] },
+      issueBranch: { fixLabels: ['defect'] },
       rebuildable: { 'o/n': ['dist'] },
       setup: { 'o/n': ['npm ci'] },
       teardown: 'worktree+branch',
@@ -59,7 +61,15 @@ describe('config command', () => {
     await expect(main(['config'])).resolves.toStrictEqual({
       code: 0,
       stderr: '',
-      stdout: `${JSON.stringify({ checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree' })}\n`,
+      stdout: `${JSON.stringify({
+        checkout: 'auto',
+        cloneRoot: '/home/me/Developer',
+        hotkeys: { new: ['cmd+shift+w'] },
+        issueBranch: { fixLabels: ['bug', 'fix', 'regression', 'hotfix'] },
+        rebuildable: {},
+        setup: {},
+        teardown: 'worktree',
+      })}\n`,
     });
   });
 
