@@ -15,10 +15,10 @@ const windowDefaultKeys = (): string[] => {
   return [...literal.matchAll(/"(?<key>[^"]*)"/gu)].map(match => match.groups?.key ?? '');
 };
 
-/** The keys of the `POLICY` literal in `window.luau`, the teardown policy text that the window half shows before a teardown. */
-const windowPolicyKeys = (): string[] => {
+/** The keys of the `name` literal in `window.luau`, the teardown policy text that the window half shows before a teardown. */
+const windowPolicyKeys = (name: 'CHECKOUT_POLICY' | 'POLICY'): string[] => {
   const source = readFileSync(path.join(REPO_DIR, 'window.luau'), 'utf-8');
-  const literal = /^local POLICY = \{(?<entries>[^}]*)\}$/mu.exec(source)?.groups?.entries ?? '';
+  const literal = new RegExp(`^local ${name} = \\{(?<entries>[^}]*)\\}$`, 'mu').exec(source)?.groups?.entries ?? '';
   return [...literal.matchAll(/^\s*(?:\["(?<quoted>[^"]*)"\]|(?<bare>\w+))\s*=/gmu)].map(match => match.groups?.quoted ?? match.groups?.bare ?? '');
 };
 
@@ -87,7 +87,7 @@ describe('config command', () => {
     expect(windowDefaultKeys()).toStrictEqual(loadConfig().hotkeys.new);
   });
 
-  it('keeps the keys of POLICY in window.luau equal to the teardown values of the options file', () => {
-    expect(new Set(windowPolicyKeys())).toStrictEqual(new Set(TEARDOWNS));
+  it.each(['POLICY', 'CHECKOUT_POLICY'] as const)('keeps the keys of %s in window.luau equal to the teardown values of the options file', name => {
+    expect(new Set(windowPolicyKeys(name))).toStrictEqual(new Set(TEARDOWNS));
   });
 });

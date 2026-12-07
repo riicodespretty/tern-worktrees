@@ -20,21 +20,25 @@ local function expand_home(dir: string): string
 end
 
 local ROOT_KEY = "worktreeRoot"
+local CHECKOUT_ROOT_KEY = "checkoutRoot"
 
 local function without_trailing_slash(dir: string): string
 	return (string.gsub(dir, "/+$", ""))
 end
 
--- The worktree root that a `list --all` answer gave last, kept in kv, or nil until the first answer.
-local function remembered_root(): string?
-	local ok, remembered = pcall(tern.kv.get, ROOT_KEY)
-	if ok and type(remembered) == "string" and remembered ~= "" then
-		return without_trailing_slash(remembered)
+-- The value of kv `key` without a trailing `/`, or nil when kv holds no non-empty string.
+local function remembered(key: string): string?
+	local ok, value = pcall(tern.kv.get, key)
+	if ok and type(value) == "string" and value ~= "" then
+		return without_trailing_slash(value)
 	end
 	return nil
 end
 
-local ROOT: string? = remembered_root()
+-- The worktree root that a `list --all` answer gave last, kept in kv, or nil until the first answer.
+local ROOT: string? = remembered(ROOT_KEY)
+-- The folder that holds the ovnfs checkouts, from the `checkoutRoot` of the last `list --all` answer, or nil.
+local CHECKOUT_ROOT: string? = remembered(CHECKOUT_ROOT_KEY)
 
 -- Sets the worktree root to the root of a `list --all` answer without a trailing `/`, and writes it to kv. Skips a
 -- root that is not a string, is empty, or is the same.
@@ -46,11 +50,32 @@ local function learn_root(root: any)
 	end
 end
 
+-- Sets the checkout root to `checkoutRoot` without a trailing `/` and writes it to kv. A value that is not a string,
+-- or is empty or `/`, deletes it: `list` gives null when ovnfs checkouts are off, or when `ovnfs status` fails before
+-- the first checkout.
+local function learn_checkout_root(checkoutRoot: any)
+	local learned = if type(checkoutRoot) == "string" then without_trailing_slash(checkoutRoot) else nil
+	if learned == "" then
+		learned = nil
+	end
+	if learned ~= CHECKOUT_ROOT then
+		CHECKOUT_ROOT = learned
+		pcall(tern.kv.set, CHECKOUT_ROOT_KEY, learned)
+	end
+end
+
 local DEFAULT_KEYS = { "cmd+shift+w" }
 local POLICY = {
 	worktree = "removes worktree, keeps branch",
 	["worktree+merged-branch"] = "removes worktree, deletes branch if merged",
 	["worktree+branch"] = "removes worktree, deletes branch",
+}
+-- The text of each teardown policy for a checkout: the branch of a checkout goes with the checkout, so only a branch
+-- of that name in the main checkout can stay.
+local CHECKOUT_POLICY = {
+	worktree = "removes worktree, keeps branch in main checkout",
+	["worktree+merged-branch"] = "removes worktree, deletes branch in main checkout if merged",
+	["worktree+branch"] = "removes worktree, deletes branch in main checkout",
 }
 
 type CliError = { code: string, message: string, [string]: any }
@@ -70,6 +95,7 @@ type SetupLine = { line: string, typed: boolean }
 type CreateResult = {
 	branch: string,
 	carried: { string },
+	kind: ("linked" | "checkout")?,
 	owner: "tern" | "omp" | "main",
 	path: string,
 	repo: string,
@@ -89,14 +115,14 @@ type RemoveResult = {
 	branchKept: ("policy" | "not_merged" | "not_deleted")?,
 	warnings: { string },
 }
-type ListResult = { root: string, worktrees: { any } }
+type ListResult = { root: string, checkoutRoot: string?, worktrees: { any } }
 type RootResult = { root: string }
 type ConfigResult = { teardown: string }
 type SetupResult = {
 	links: { { path: string, target: string, action: "created" | "kept" | "replaced" } },
 	oldSkillLink: { path: string, target: string, action: "kept" | "removed" }?,
 }
-type IndexEntry = { main: string, branch: string?, changed: number, owner: "tern" | "omp" }
+type IndexEntry = { main: string, branch: string?, changed: number, owner: "tern" | "omp", kind: "linked" | "checkout" }
 type SessionIndex = {
 	byId: { [number]: SessionInfo },
 	byTab: { [number]: SessionInfo },
@@ -180,8 +206,9 @@ local function stored_index(fallback: { [string]: IndexEntry? }): { [string]: In
 	return if ok and type(stored) == "table" then stored else fallback
 end
 
--- The worktree index: each worktree in the worktree root by path, with its main checkout, branch and number of
--- changed files. The host half reads it from kv to give the worktree variables to a new shell.
+-- The worktree index: each worktree in the worktree root and each managed checkout by path, with its main checkout,
+-- branch, number of changed files, owner and type. The host half reads it from kv to give the worktree variables to a
+-- new shell.
 local worktreeIndex = stored_index({})
 -- The time when this window last set or deleted each entry. A `list --all` answer keeps the value of this window
 -- for each entry that changed at or after the time that the `list --all` started.
@@ -247,10 +274,12 @@ local function managed_worktree(cwd: string?): string?
 	return if entry ~= nil and entry.owner == "tern" then path else nil
 end
 
--- Whether `cwd` is in the worktree root but in no worktree of the index: a worktree that a `list --all` can add.
+-- Whether `cwd` is in the worktree root or the checkout root but in no worktree of the index: a worktree that a
+-- `list --all` can add.
 local function unknown_worktree_dir(cwd: string?): boolean
-	local root = ROOT
-	return root ~= nil and is_under(cwd, root) and index_lookup(cwd) == nil
+	local root, checkoutRoot = ROOT, CHECKOUT_ROOT
+	return ((root ~= nil and is_under(cwd, root)) or (checkoutRoot ~= nil and is_under(cwd, checkoutRoot)))
+		and index_lookup(cwd) == nil
 end
 
 -- Returns the managed worktrees of each tab in `panes`, with no duplicates. A tab that has panes but no managed
@@ -290,6 +319,7 @@ end
 
 local function apply_list(res: ListResult, startedAt: number)
 	learn_root(res.root)
+	learn_checkout_root(res.checkoutRoot)
 	local fresh: { [string]: IndexEntry? } = {}
 	for _, w in ipairs(res.worktrees or {}) do
 		if type(w.path) == "string" and type(w.repo) == "string" then
@@ -298,6 +328,7 @@ local function apply_list(res: ListResult, startedAt: number)
 				branch = if type(w.branch) == "string" then w.branch else nil,
 				changed = if type(w.changed) == "number" then w.changed else 0,
 				owner = if w.owner == "tern" then "tern" else "omp",
+				kind = if w.kind == "checkout" then "checkout" else "linked",
 			}
 		end
 	end
@@ -1068,7 +1099,13 @@ local function worktree_opened(
 		end
 	end
 	if res.owner ~= "main" then
-		set_entry(res.path, { main = res.repo, branch = res.branch, changed = 0, owner = res.owner })
+		set_entry(res.path, {
+			main = res.repo,
+			branch = res.branch,
+			changed = 0,
+			owner = res.owner,
+			kind = if res.kind == "checkout" then "checkout" else "linked",
+		})
 	end
 	resolve_sessions(cx, function(cx2)
 		local ok, outcomeOrErr = pcall(open_tab, cx2, res)
@@ -1095,8 +1132,13 @@ local function worktree_opened(
 end
 
 -- The CLI tore down the worktree at `removed` in the repository `repo`: deletes its index entry and refreshes `repo`.
-local function worktree_torn_down(cx: WindowCx, removed: string, repo: string)
+-- `asked` is the path that the window passed to `remove`. The CLI gives `removed` as a real path, and an index key of
+-- a checkout under a mount behind a symbolic link differs from it, so the entry of `asked` goes too.
+local function worktree_torn_down(cx: WindowCx, removed: string, asked: string, repo: string)
 	set_entry(removed, nil)
+	if asked ~= removed then
+		set_entry(asked, nil)
+	end
 	refresh_branches(cx, repo)
 end
 
@@ -1950,7 +1992,14 @@ local function run_remove(
 				icon = "branch",
 				items = {
 					{ id = "retry", label = "Retry", icon = "repeat" },
-					{ id = "force", label = "Force delete", detail = "discards uncommitted work", icon = "trash" },
+					{
+						id = "force",
+						label = "Force delete",
+						detail = if entry ~= nil and entry.kind == "checkout"
+							then "discards uncommitted work and unpushed commits"
+							else "discards uncommitted work",
+						icon = "trash",
+					},
 				},
 			}, function(id, cx3)
 				if id == "retry" then
@@ -1964,12 +2013,12 @@ local function run_remove(
 			return
 		end
 		cx2:toast("success", deleted_title(res), short_warnings(res))
-		worktree_torn_down(cx2, res.removed, res.repo)
+		worktree_torn_down(cx2, res.removed, path, res.repo)
 		done(cx2)
 	end)
 end
 
-local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, index: number, teardownDetail: string?)
+local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, index: number, teardown: string?)
 	local path = paths[index]
 	if path == nil then
 		if tab ~= nil then
@@ -1978,7 +2027,7 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 		return
 	end
 	local function advance(cx2: WindowCx)
-		confirm_teardown(cx2, tab, paths, index + 1, teardownDetail)
+		confirm_teardown(cx2, tab, paths, index + 1, teardown)
 	end
 	local function stop(cx2: WindowCx)
 		if tab == nil then
@@ -1993,6 +2042,9 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 	end
 	local placeholderPrefix = if tab ~= nil then "Closing worktree tab · " else "Worktree tab closed · "
 	local keepDetail = if tab ~= nil then "closes the tab, keeps the worktree" else "keeps the worktree"
+	local entry = worktreeIndex[path]
+	local texts: { [string]: string } = if entry ~= nil and entry.kind == "checkout" then CHECKOUT_POLICY else POLICY
+	local teardownDetail = if teardown ~= nil then texts[teardown] else nil
 	choose(cx, {
 		placeholder = placeholderPrefix .. short_path(path),
 		icon = "branch",
@@ -2016,11 +2068,12 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 	end)
 end
 
--- Opens the teardown picker for `paths` with the teardown policy from `tern-wt config` as the detail of the Tear down
--- item. When `config` fails, the item has no detail line.
+-- Opens the teardown picker for `paths` with the text of the teardown policy from `tern-wt config` as the detail of
+-- the Tear down item: the text of `CHECKOUT_POLICY` for a checkout, else of `POLICY`. When `config` fails, the item has
+-- no detail line.
 local function ask_teardown(cx: WindowCx, tab: number?, paths: { string })
 	cli({ "config" }, function(res: ConfigResult, err, cx2)
-		confirm_teardown(cx2, tab, paths, 1, if err == nil then POLICY[res.teardown] else nil)
+		confirm_teardown(cx2, tab, paths, 1, if err == nil then res.teardown else nil)
 	end)
 end
 
@@ -2302,8 +2355,8 @@ local function reply_to<T>(call: any): CliCb<T>
 end
 
 tern.carly.export("create", {
-	sig = "(repo: string, branch: string, new: boolean?) -> {branch: string, carried: {string}, owner: string, path: string, repo: string, setup: {line: string, typed: boolean}?, status: string, warnings: {string}}",
-	doc = "Create or reuse a worktree for branch in repo (a dir inside the repo) and open it as a tab. When the main checkout holds branch, it opens the main checkout where it is, with owner main. For a new worktree, setup is the line of setup commands of its repository: the reply comes once the tab's shell prompt shows and the line is typed (typed true), or once that is given up after at most 30 s (typed false, with a setup not run warning).",
+	sig = "(repo: string, branch: string, new: boolean?) -> {branch: string, carried: {string}, kind: string?, owner: string, path: string, repo: string, setup: {line: string, typed: boolean}?, status: string, warnings: {string}}",
+	doc = "Create or reuse a worktree for branch in repo (a dir inside the repo) and open it as a tab. When the main checkout holds branch, it opens the main checkout where it is, with owner main. kind is linked for a linked worktree, checkout for an ovnfs copy-on-write checkout, and null for the main checkout. For a new worktree, setup is the line of setup commands of its repository: the reply comes once the tab's shell prompt shows and the line is typed (typed true), or once that is given up after at most 30 s (typed false, with a setup not run warning).",
 }, function(...: any): ...any
 	local args, _cx, call = export_args(...)
 	local repo, branch, isNew = args[1], args[2], args[3]
@@ -2326,7 +2379,7 @@ end)
 
 tern.carly.export("list", {
 	sig = "() -> {worktrees: {any}}",
-	doc = "List the managed worktrees under the worktree root.",
+	doc = "List the managed worktrees: the linked worktrees in the worktree root and the checkouts, each with its kind.",
 }, function(...: any): ...any
 	local _args, _cx, call = export_args(...)
 	local reply: CliCb<ListResult> = reply_to(call)
@@ -2336,7 +2389,7 @@ end)
 
 tern.carly.export("remove", {
 	sig = "(path: string, force: boolean?, closeBusyTabs: boolean?) -> {removed: string}",
-	doc = "Tear down the managed worktree at path under the teardown policy, and close its tabs. A tab that runs a program refuses with busy_tabs unless closeBusyTabs is true. Ask the user before you set it. Force discards uncommitted work and does not close busy tabs.",
+	doc = "Tear down the managed worktree at path under the teardown policy, and close its tabs. A tab that runs a program refuses with busy_tabs unless closeBusyTabs is true. Ask the user before you set it. Force discards uncommitted work, and for a checkout also each commit of its HEAD, branches and tags that no remote and no local branch or tag of the main checkout holds, and its stash entries. It does not close busy tabs.",
 }, function(...: any): ...any
 	local args, _cx, call = export_args(...)
 	local path, force, closeBusyTabs = args[1], args[2], args[3]
@@ -2352,7 +2405,7 @@ tern.carly.export("remove", {
 	end
 	cli(argv, function(res: RemoveResult, err, cx2)
 		if err == nil then
-			worktree_torn_down(cx2, res.removed, res.repo)
+			worktree_torn_down(cx2, res.removed, path, res.repo)
 		end
 		reply_to(call)(res, err, cx2)
 	end)

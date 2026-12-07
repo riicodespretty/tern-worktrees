@@ -377,7 +377,11 @@ test("the index entry of the worktree is there when the first effect runs", func
 	end
 	carly_create(plugin, cx)
 	eq(cx.effects[1], "new_tab → tab 2, pane 2", "first effect")
-	eq(seen and serde.encode("json", seen), '{"branch":"x","changed":0,"main":"/r/app","owner":"tern"}', "entry")
+	eq(
+		seen and serde.encode("json", seen),
+		'{"branch":"x","changed":0,"kind":"linked","main":"/r/app","owner":"tern"}',
+		"entry"
+	)
 end)
 
 runner.finish()

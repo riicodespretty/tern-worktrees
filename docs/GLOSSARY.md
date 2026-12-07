@@ -43,7 +43,7 @@ The part of the Plugin segments widget of the Tern widget bar that shows the bra
 _Avoid_: Status badge, branch indicator
 
 **Worktree index**:
-The list of each worktree in the worktree root and each managed checkout, with its main checkout, its branch and its number of changed files. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the Worktree widget.
+The list of each worktree in the worktree root and each managed checkout, with its main checkout, its branch, its number of changed files, its owner and its type, linked worktree or checkout. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the Worktree widget.
 _Avoid_: Worktree cache, worktree map
 
 **Relocate**:
