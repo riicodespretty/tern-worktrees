@@ -461,6 +461,15 @@ test("the Deleted worktree toast says in its title what happened to the branch",
 	eq(failed.detail, "branch feat not deleted", "failed detail")
 end)
 
+test("the Deleted worktree toast of a checkout says what happened to the branch of the main checkout", function()
+	local gone = deleted_toast(Stub.fixture("remove-checkout-gone", REMOVE_VARS))
+	eq(gone.title, "Deleted\u{A0}worktree and branch", "gone title")
+	eq(gone.detail, nil, "gone detail")
+	local notHeld = deleted_toast(Stub.fixture("remove-checkout-not-held", REMOVE_VARS))
+	eq(notHeld.title, "Deleted\u{A0}worktree, kept branch", "not held title")
+	eq(notHeld.detail, "branch feature/x not deleted", "not held detail")
+end)
+
 test("branchKept, not the warning text, tells the Deleted worktree toast that the branch is not merged", function()
 	local toast = deleted_toast(Stub.answer("remove-kept-policy", REMOVE_VARS, {
 		branch = "feat",

@@ -19,6 +19,7 @@
 - In `branches`, add `kind` to each entry of `worktrees`, list the managed checkouts there, and add the branch of a managed checkout that is not in the main checkout or on `origin`
 - Resolve a folder in an ovnfs checkout to the main checkout of the folder it was opened on, in `resolve`, `branches --repo`, `list --repo` and the session of a new worktree tab. When `ovnfs ls` fails, these commands fail with `ovnfs_failed`. When only `ovnfs status` fails, `list` adds the warning `ovnfs status failed:` and gives the folder of the first checkout as `checkoutRoot`
 - Add `create --issue <url|#n|n>`. It names the branch from the issue (`fix/<n>-…` or `feat/<n>-…`), reuses a branch that has the issue, records the issue URL in `branch.<branch>.ternIssue` and opens the worktree tab. `--suggest` prints the name and changes nothing. A missing clone gives `not_cloned`. Add the `issueBranch.fixLabels` key, the `issue-ref` command and `origin` in `resolve`. Before, agents made up the branch name for issue work
+- Tear down a checkout with `remove`. It stops with `dirty_worktree` on each commit of the `HEAD`, the branches and the tags of the checkout that no remote and no local branch or tag of the main checkout holds (`unpushed <commit>`) and on each stash entry of the checkout (`stash <commit>`), runs `ovnfs rm`, and writes nothing to the main checkout except the delete of its local branch of that name, when the teardown policy says so and the checkout holds the tip of that branch. A checkout that `tern-wt` did not open gives `not_managed`
 
 ### Fix
 
