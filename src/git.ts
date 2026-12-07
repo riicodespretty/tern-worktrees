@@ -29,15 +29,44 @@ export const gitSucceeds = async (dir: string, ...args: string[]): Promise<boole
 /** Tells if `commit` is an ancestor of `of` in the repository at `dir`, or the same commit. */
 export const isAncestor = async (dir: string, commit: string, of: string): Promise<boolean> => await gitSucceeds(dir, 'merge-base', '--is-ancestor', commit, of);
 
-const mainCheckoutOf = (commonDir: string): string | null => (commonDir.endsWith('/.git') ? path.dirname(commonDir) : null);
+/** What `git rev-parse` tells of a directory. `topLevel` is undefined where git has no work tree: in a git folder or a bare repository. */
+interface Layout {
+  bare: string;
+  commonDir: string;
+  gitDir: string;
+  topLevel: string | undefined;
+}
 
-const commonDirArgs = ['rev-parse', '--path-format=absolute', '--git-common-dir'];
-
-/** The main checkout of the repository that holds `dir`, or null when `dir` is not in a repository with a checkout. */
-export const repoRoot = async (dir: string): Promise<string | null> => {
-  const result = await gitRun(dir, ...commonDirArgs);
-  return mainCheckoutOf(result.stdout.trim());
+const layoutAt = async (dir: string): Promise<Layout> => {
+  const result = await gitRun(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--is-bare-repository', '--show-toplevel');
+  const [commonDir, gitDir, bare, topLevel] = result.stdout.trimEnd().split('\n');
+  return { bare, commonDir, gitDir, topLevel };
 };
+
+/**
+ * The main checkout of a {@link Layout}, or null. In this order: a bare repository has none. When the common git folder of a folder is `<top>/.git`,
+ * the folder is in the main checkout `<top>`. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that
+ * folder has the name `.git`, else none. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
+ */
+const mainCheckoutOf = async ({ bare, commonDir, gitDir, topLevel }: Layout): Promise<string | null> => {
+  if (bare === 'true') {
+    return null;
+  }
+  if (topLevel !== undefined && commonDir === path.join(topLevel, '.git')) {
+    return topLevel;
+  }
+  if (gitDir !== commonDir || topLevel === undefined) {
+    return commonDir.endsWith('/.git') ? path.dirname(commonDir) : null;
+  }
+  const superproject = await gitRun(topLevel, 'rev-parse', '--show-superproject-working-tree');
+  return superproject.stdout === '' ? topLevel : null;
+};
+
+/**
+ * The main checkout of the repository that holds `dir`, or null when `dir` is not in a repository with a checkout, is in a bare repository,
+ * or is in a submodule folder.
+ */
+export const repoRoot = async (dir: string): Promise<string | null> => await mainCheckoutOf(await layoutAt(dir));
 
 /** Like {@link repoRoot}, but throws `not_a_repo` when `dir` is not in a repository with a checkout. */
 export const requireRepoRoot = async (dir: string): Promise<string> => {
@@ -57,16 +86,18 @@ export interface Checkout {
   role: CheckoutRole;
 }
 
-/** The checkout at `dir`, or null when `dir` is not in a repository with a checkout. It compares real paths. */
+/**
+ * The checkout at `dir`, or null when `dir` is not in a repository with a checkout, is in a bare repository, or is in a submodule folder.
+ * It compares real paths.
+ */
 export const checkoutAt = async (dir: string): Promise<Checkout | null> => {
-  const result = await gitRun(dir, ...commonDirArgs, '--show-toplevel');
-  const [commonDir, topLevel] = result.stdout.split('\n');
-  const main = mainCheckoutOf(commonDir);
+  const layout = await layoutAt(dir);
+  const main = await mainCheckoutOf(layout);
   if (main === null) {
     return null;
   }
   const realDir = realpathSync(dir);
-  if (topLevel !== realDir) {
+  if (layout.topLevel !== realDir) {
     return { main, role: 'inside' };
   }
   return { main, role: main === realDir ? 'main' : 'linked' };
@@ -79,6 +110,17 @@ export const requireCheckoutAt = async (dir: string): Promise<Checkout> => {
     throw new CliError('not_a_repo', `${dir} is not in a git repository`);
   }
   return checkout;
+};
+
+/**
+ * Throws `not_managed` when the main checkout `root` keeps its git folder elsewhere than `<root>/.git`. Git then keeps no path from a
+ * linked worktree back to `root`, so `list` and `remove` could not find the worktree.
+ */
+export const requireLinkable = async (root: string): Promise<void> => {
+  const { commonDir } = await layoutAt(root);
+  if (commonDir !== path.join(root, '.git')) {
+    throw new CliError('not_managed', `${root} keeps its git folder at ${commonDir}, so tern-wt could not find a linked worktree of it again`);
+  }
 };
 
 /** The branch checked out at `dir`, or null when `dir` has a detached `HEAD`. A tag of the same name does not change it. */
@@ -103,9 +145,10 @@ export const fetchOrigin = async (root: string, prune: boolean): Promise<string 
   return result.status === 0 ? null : `fetch failed: ${result.stderr.trim()}`;
 };
 
-const parseWorktree = (record: string, index: number): Worktree => {
+const parseWorktree = (record: string, index: number, root: string): Worktree => {
   const [first, ...fields] = record.split('\0');
-  const worktree: Worktree = { branch: null, head: '', locked: null, main: index === 0, path: first.slice('worktree '.length), prunable: false };
+  const main = index === 0;
+  const worktree: Worktree = { branch: null, head: '', locked: null, main, path: main ? root : first.slice('worktree '.length), prunable: false };
   for (const field of fields) {
     const [key] = field.split(' ');
     const value = field.slice(key.length + 1);
@@ -122,13 +165,16 @@ const parseWorktree = (record: string, index: number): Worktree => {
   return worktree;
 };
 
-/** All worktrees of the repository at `root`, the main checkout first. */
+/**
+ * All worktrees of the repository at `root`, the main checkout first, at the path `root`. For a main checkout that keeps its git folder
+ * elsewhere, git gives the path of the git folder, not `root`.
+ */
 export const worktrees = async (root: string): Promise<Worktree[]> => {
   const output = await gitMust(root, 'worktree', 'list', '--porcelain', '-z');
   return output
     .split('\0\0')
     .filter(record => record !== '')
-    .map(parseWorktree);
+    .map((record, index) => parseWorktree(record, index, root));
 };
 
 const lines = (output: string): string[] => output.split('\n').filter(line => line !== '');

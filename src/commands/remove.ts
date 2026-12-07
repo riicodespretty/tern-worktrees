@@ -315,16 +315,20 @@ const linkedMain = async (wtRoot: WorktreeRoot, target: string): Promise<string>
   return main;
 };
 
-/** The managed checkout at `target`. Null when no checkout holds `target`. Throws `not_managed` for a folder in a checkout that is not at its top, or that tern-wt did not open. */
+/**
+ * The managed checkout at `target`. Null when no checkout holds `target`. Throws `not_managed` for a folder in a checkout that is not at its top,
+ * for a checkout opened on a folder in a checkout, or for a checkout that tern-wt did not open.
+ */
 const managedCheckoutAt = async (bin: string, target: string): Promise<ManagedCheckout | null> => {
-  const checkout = checkoutContaining(await listCheckouts(bin), target);
+  const all = await listCheckouts(bin);
+  const checkout = checkoutContaining(all, target);
   if (checkout === null) {
     return null;
   }
   if (realpathOfExistingPart(checkout.path) !== target) {
     throw new CliError('not_managed', `${target} is not the top directory of the checkout ${checkout.path}`);
   }
-  const source = await checkoutAt(checkout.source);
+  const source = checkoutContaining(all, checkout.source) === null ? await checkoutAt(checkout.source) : null;
   if (source?.role !== 'main') {
     throw new CliError('not_managed', `${target} is a checkout of ${checkout.source}, not of a main checkout`);
   }

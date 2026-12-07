@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, rebuildableSegments, setupCommands } from '../config.ts';
 import type { Config } from '../config.ts';
-import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
+import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
@@ -259,7 +259,9 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec): Promise<voi
   }
 };
 
-const assertPathFree = (target: Target): void => {
+/** Throws `not_managed` when the main checkout keeps its git folder elsewhere, and `path_conflict` when a file or folder is at the path of `target`. */
+const assertPlaceable = async (ctx: Context, target: Target): Promise<void> => {
+  await requireLinkable(ctx.root);
   if (lstatSync(target.path, { throwIfNoEntry: false })) {
     throw pathConflict(target.path, target.branch);
   }
@@ -267,7 +269,7 @@ const assertPathFree = (target: Target): void => {
 
 /** Adds the worktree of `target`, through omp when `ctx.clone` is the omp binary. A fork pull request gets a detached worktree, then `gh pr checkout`. */
 const addWorktree = async (ctx: Context, target: Target): Promise<void> => {
-  assertPathFree(target);
+  await assertPlaceable(ctx, target);
   await addWith(ctx, target, await addSpec(ctx, target));
   if (target.forkPr === null) {
     return;
@@ -361,7 +363,7 @@ const rebuild = async (ctx: Context, target: Target, cleared: Cleared): Promise<
 
 /** Moves the worktree `existing` to the path of `target`, or rebuilds it there when git refuses the move. Gives the carried files. */
 const relocate = async (ctx: Context, target: Target, existing: Worktree): Promise<string[]> => {
-  assertPathFree(target);
+  await assertPlaceable(ctx, target);
   mkdirSync(path.dirname(target.path), { recursive: true });
   const lockReason = existing.locked;
   if (lockReason !== null) {

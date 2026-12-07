@@ -311,6 +311,14 @@ describe('remove a checkout', () => {
       expect(existsSync(dir)).toBeTruthy();
     });
 
+    it('refuses a checkout opened on a different checkout', async () => {
+      const first = await openCheckout([], 'aoyama-a');
+      const dir = await addFakeCheckout(first, 'aoyama-a-b');
+      await expect(run([dir])).rejects.toMatchObject({ code: 'not_managed', message: `${dir} is a checkout of ${first}, not of a main checkout` });
+      expect(rmLogged()).toBeFalsy();
+      expect(existsSync(dir)).toBeTruthy();
+    });
+
     it('refuses a folder inside a checkout', async () => {
       const dir = await openCheckout();
       const inner = path.join(dir, 'src');
