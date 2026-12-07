@@ -210,7 +210,8 @@ local function segments_differ(a: { [string]: IndexEntry? }, b: { [string]: Inde
 	return false
 end
 
--- Writes `nextIndex` as the worktree index, and redraws the status line when a worktree segment changes.
+-- Writes `nextIndex` as the worktree index, and redraws the worktree segment and the Worktree widget when what they
+-- show changes.
 local function write_index(nextIndex: { [string]: IndexEntry? })
 	local before = worktreeIndex
 	worktreeIndex = nextIndex
@@ -1869,23 +1870,45 @@ tern.command({
 	run = start,
 })
 
--- The worktree segment shows the branch and the number of changed files of the worktree of the focused pane. It
--- reads only the worktree index.
-tern.chrome.status(function(pane: StatusPaneInfo): { StatusSegment }?
-	local _, entry = index_lookup(pane.cwd)
+type WorktreeLabel = { text: string, tone: string }
+
+-- The text and the tone of the worktree segment and of the Worktree widget for a pane in `cwd`: the branch, plus
+-- ` · <n>` and the warning tone when the worktree has `n` changed files. Nil when `cwd` is in no worktree of the
+-- index. It reads only the worktree index.
+local function worktree_label(cwd: string?): WorktreeLabel?
+	local _, entry = index_lookup(cwd)
 	if entry == nil then
 		return nil
 	end
 	local branch = entry.branch or "detached"
-	return {
-		{
-			text = if entry.changed > 0 then branch .. " · " .. entry.changed else branch,
-			icon = "branch",
-			tone = if entry.changed > 0 then "warn" else "muted",
-			command = "plugin.tern-worktrees.new",
-		},
-	}
+	if entry.changed > 0 then
+		return { text = branch .. " · " .. entry.changed, tone = "warn" }
+	end
+	return { text = branch, tone = "muted" }
+end
+
+-- The worktree segment shows the label of the worktree of the focused pane in the Plugin segments widget.
+tern.chrome.status(function(pane: StatusPaneInfo): { StatusSegment }?
+	local label = worktree_label(pane.cwd)
+	if label == nil then
+		return nil
+	end
+	return { { text = label.text, icon = "branch", tone = label.tone, command = "plugin.tern-worktrees.new" } }
 end)
+
+-- The Worktree widget shows the same label. The user places it in the widget bar as `tern-worktrees/worktree`.
+tern.chrome.widget("worktree", {
+	name = "Worktree",
+	description = "Branch and changed files of the focused worktree",
+	icon = "branch",
+	render = function(pane: StatusPaneInfo?): WidgetView?
+		local label = worktree_label(if pane ~= nil then pane.cwd else nil)
+		if label == nil then
+			return nil
+		end
+		return { text = label.text, tone = label.tone, command = "plugin.tern-worktrees.new" }
+	end,
+})
 
 tern.override("close_tab", function(cx: WindowCx): boolean?
 	local focused = cx.session:focused()

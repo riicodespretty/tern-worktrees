@@ -126,13 +126,15 @@ A shell that starts in a folder that is not in the worktree root gets none of th
 
 A refresh from a pane or a shell command runs at most one time in 2 seconds. When the plugin makes or tears down a worktree, the list changes immediately. After a branch switch, a new shell gets the new branch after the next refresh. A shell keeps the variables it started with.
 
-### Worktree segment
+### Worktree segment and Worktree widget
 
-When the pane with the focus is in a worktree in the worktree root, or in a folder of one, the Tern status line shows the worktree segment. The worktree can be tern-managed or omp-owned. The segment shows the branch icon and the branch. When the worktree has `n` changed files, the segment adds `· <n>` and shows in the warning color, for example `⎇ feat · 2`. Without changed files, the segment shows the branch alone, in the muted color. A worktree with a detached `HEAD` shows `detached`.
+When the pane with the focus is in a worktree in the worktree root, or in a folder of one, the worktree segment shows in the Plugin segments widget of the Tern widget bar. The worktree can be tern-managed or omp-owned. The segment shows the branch icon and the branch. When the worktree has `n` changed files, the segment adds `· <n>` and shows in the warning color, for example `⎇ feat · 2`. Without changed files, the segment shows the branch alone, in the muted color. A worktree with a detached `HEAD` shows `detached`.
 
-A pane in a folder that is not in the worktree root shows no segment. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](#worktree-variables) gives.
+The plugin also offers the Worktree widget, with the same text and the branch icon. Tern shows a widget only when you put it in the widget bar: run `Edit widgets…` from the command palette and add `tern-worktrees/worktree`. The segment shows only while the bar holds the Plugin segments widget.
 
-Click the segment to open the branch picker, as `cmd+shift+w` does.
+A pane in a folder that is not in the worktree root shows no segment, and the Worktree widget shows nothing. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](#worktree-variables) gives.
+
+Click the segment or the widget to open the branch picker, as `cmd+shift+w` does.
 
 ## Work with omp
 
