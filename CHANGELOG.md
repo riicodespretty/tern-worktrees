@@ -37,6 +37,7 @@
 - Open the branch picker for the repository of the pane with the focus, from the hotkey and the worktree segment. A pane with no working directory uses its agent's directory, then a different pane of its tab. Before, the picker opened for the first repository of the session, so `New branch…` could make a worktree in a different repository
 - A tab that a different Tern window opened in the same session becomes a worktree tab when one of its panes gets focus. Before, the close of that tab could open no teardown picker
 - Accept a main checkout that keeps its git folder elsewhere, as `git clone --separate-git-dir` makes it, in `resolve`, `branches`, `list --repo`, `create`, `repos` and `clone`. Before, these gave `not_a_repo`, `root: null` or `path_conflict`. `create` opens the branch of the main checkout there and refuses a linked worktree with `not_managed`, because `list` and `remove` could not find it. A submodule folder still is no repository. A bare repository named `.git`, and the folder that holds it, give `not_a_repo` or `root: null`, because a bare repository has no main checkout. Before, they gave the folder that holds the bare repository
+- Correct the agent skill: only `create`, `remove`, `list`, `branches` and `repos` give `warnings`. `resolve` gives a null `owner` for a repository without a GitHub `origin`. `remove` gives `not_managed` also for a path that is not in the worktree root and for the main checkout
 
 ### Config
 
