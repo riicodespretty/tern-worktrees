@@ -7,19 +7,27 @@ Git worktrees shown as Tern tabs, for the user and for agents, without Orca.
 ### Worktrees
 
 **Worktree root**:
-The directory where the plugin makes worktrees, one folder for each repository. When omp is installed and `TERN_WT_HOME` is not set, it is omp's default worktree root, usually `~/.omp/wt`, which also holds omp-owned worktrees. Then, when `omp config list --json` fails, the root is unknown and the commands fail with `omp_failed`.
+The directory where the plugin makes linked worktrees, one folder for each repository. When omp is installed and `TERN_WT_HOME` is not set, it is omp's default worktree root, usually `~/.omp/wt`, which also holds omp-owned worktrees. Then, when `omp config list --json` fails, the root is unknown and the commands fail with `omp_failed`. A checkout is not in the worktree root: ovnfs mounts it in its own folder, by default `~/checkouts`.
 _Avoid_: Workspace, worktree dir
 
 **Managed worktree**:
-A worktree at `<root>/<repo>/<slug>`, two levels below the worktree root, where `<repo>` is the folder name of the main checkout. `tern-wt` makes it, lists it and tears it down. The CLI docs also call it tern-managed, and `branches` gives it the owner `tern`.
+A worktree that `tern-wt` makes, lists and tears down, of one of two types. A linked worktree is at `<root>/<repo>/<slug>`, two levels below the worktree root, where `<repo>` is the folder name of the main checkout. A checkout has the name `<repo>-<slug>`, and ovnfs opened it on the main checkout. The CLI docs also call it tern-managed. JSON gives it the owner `tern` and the `kind` `linked` or `checkout`. Toasts and pickers call the two types a worktree.
 _Avoid_: Tern worktree, own worktree
+
+**Linked worktree**:
+A git worktree that `git worktree add` or `omp worktree add` makes. Git keeps its refs and its settings in the git folder of the main checkout. A managed worktree of this type is in the worktree root. `create` makes this type when the ovnfs binary is not found, or when the options file sets `checkout` to `linked`. A relocation always makes a linked worktree. A branch with a linked worktree in the worktree root keeps it: `create` opens that worktree and makes no checkout. A linked worktree in a different folder gives `worktree_exists_elsewhere`, and Relocate moves it into the worktree root.
+_Avoid_: Plain worktree
+
+**Checkout**:
+A copy-on-write copy of a folder that ovnfs opens and mounts, by default at `~/checkouts/<name>`. Git works in it with a git folder of its own in the state folder of ovnfs. Its local branches and its `origin` refs are those of the folder at the time it opened. When the ovnfs binary is found and the options file does not set `checkout` to `linked`, `create` opens a checkout of the main checkout for each new managed worktree, with the name `<repo>-<slug>`. `tern-wt` lists and tears down only these checkouts. A checkout with a name of a different form, or one opened on a different folder, for example the checkout of an agent, is not a managed worktree. The main checkout is a different term: the working tree of the repository that is not a linked worktree and not a checkout, for example a clone in the clone root.
+_Avoid_: ovnfs worktree, copy-on-write worktree
 
 **omp-owned worktree**:
 A worktree in the omp worktree root that is not a managed worktree, for example a pull request checkout on the branch `pr-<n>` or a `/wt` session worktree of omp. `tern-wt` opens it where it is and does not tear it down.
 _Avoid_: Foreign worktree, omp worktree
 
 **Clone mode**:
-The omp setting `worktree.clone`, read in the repository when omp is installed, for each worktree root. When it is true, `tern-wt` makes each worktree that `create` adds with `omp worktree add`, as a copy-on-write clone of the main checkout with its ignored files. A rebuilt relocation uses plain git.
+The omp setting `worktree.clone`, read in the repository when omp is installed, for each worktree root. When it is true and `create` makes a linked worktree, `create` makes it with `omp worktree add`, as a copy-on-write clone of the main checkout with its ignored files. When `create` makes a checkout, clone mode does not apply: ovnfs wins. A rebuilt relocation uses plain git.
 _Avoid_: Copy mode, fast checkout
 
 **Worktree tab**:
@@ -39,8 +47,12 @@ The environment variables `TERN_WT_PATH`, `TERN_WT_MAIN` and `TERN_WT_BRANCH` of
 _Avoid_: Worktree env, `TERN_WT_ROOT`
 
 **Worktree segment**:
-The part of the Plugin segments widget of the Tern widget bar that shows the branch of the worktree of the pane with the focus. When that worktree has changed files, the segment also shows the number of changed files. It shows only while the widget bar holds the Plugin segments widget.
+The part of the Plugin segments widget of the Tern widget bar that shows the branch of the worktree of the pane with the focus. When that worktree has changed files, the segment also shows the number of changed files. It shows only while the widget bar holds the Plugin segments widget. A click on the segment opens the branch picker of the repository of that pane.
 _Avoid_: Status badge, branch indicator
+
+**Worktree widget**:
+The `Worktree` widget that the plugin adds to the widgets of the Tern widget bar. The user puts it in the bar. It shows the branch and the number of changed files of the worktree of the pane with the focus, as the worktree segment does, and a click on it opens the same branch picker. The worktree segment stays.
+_Avoid_: Branch widget, worktree status
 
 **Worktree index**:
 The list of each worktree in the worktree root and each managed checkout, with its main checkout, its branch, its number of changed files, its owner and its type, linked worktree or checkout. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the Worktree widget.
@@ -51,7 +63,7 @@ To move the worktree of a branch into the worktree root from a directory that is
 _Avoid_: Adopt, migrate, import
 
 **Hard-to-rebuild file**:
-A file that a delete of the worktree loses for good: an ignored file that no build, install or tool run makes again, for example a `.env` file, or a file in a submodule folder of the worktree that is not initialized, which git does not list. The loss of a hard-to-rebuild file counts as work to lose. Ignored build output, installed packages and tool caches are not hard to rebuild. An ignored file with a path segment that the options file lists for the repository in `rebuildable` is also not hard to rebuild. At teardown, a copy with the bytes of the file at the same path in the main checkout also does not count.
+A file that a delete of the worktree loses for good: an ignored file that no build, install or tool run makes again, for example a `.env` file, or a file in a submodule folder of the worktree that is not initialized, which git does not list. The loss of a hard-to-rebuild file counts as work to lose. Ignored build output, installed packages and tool caches are not hard to rebuild. An ignored file is such output when a part of its path is in the built-in list, for example `node_modules`, `.venv` or `__pycache__`, or in the `rebuildable` list of its repository in the options file. A file with a name that ends with `.tsbuildinfo` is also such output. At teardown, a copy with the bytes of the file at the same path in the main checkout also does not count.
 _Avoid_: Secret file, precious file
 
 **Work to lose**:
@@ -65,11 +77,11 @@ The removal of a managed worktree and, as the teardown policy says, of its branc
 _Avoid_: Cleanup, delete, close
 
 **Teardown policy**:
-The rule that tells a teardown what to do with the branch: keep it, delete it when merged, or delete it.
+The rule that tells a teardown what to do with the branch: keep it, delete it when merged, or delete it. For a checkout, the branch is in the checkout. The policy deletes the local branch of that name in the main checkout only when the HEAD commit of the checkout holds the tip of that branch.
 _Avoid_: Delete mode, cleanup policy
 
 **Force delete**:
-A teardown that discards the work to lose in the worktree. It does not close a tab that runs a program.
+A teardown that discards the work to lose in the worktree. It moves no commit and no file into the main checkout. It does not close a tab that runs a program.
 _Avoid_: Force remove, hard delete
 
 ### Repositories and settings
@@ -83,7 +95,7 @@ The form `<owner>/<name>` that identifies a GitHub repository, for example in `c
 _Avoid_: Full name, repo path
 
 **Options file**:
-The file of user settings for the plugin: the teardown policy, the clone root, the hotkeys, the fix labels of issue branches and the setup commands.
+The file of user settings for the plugin: the teardown policy, the clone root, the hotkeys and the setup commands. It also holds the type of new managed worktrees (`checkout`), more path segments of build, install or tool output for each repository (`rebuildable`), and the labels that give an issue branch the prefix `fix` (`issueBranch.fixLabels`).
 _Avoid_: Config, settings file
 
 **Setup commands**:
@@ -95,5 +107,9 @@ The list from which the user selects a repository: one open in a session, one on
 _Avoid_: Project picker
 
 **Branch picker**:
-The list of the branches and pull requests of one repository. The user selects one, selects `New branch…` and types the name of a new branch, selects `From issue…` to start from a GitHub issue, or selects `Refresh list` to get a new list.
+The list of the branches and pull requests of one repository. Its first rows are `New branch…`, `From issue…`, `Other repo…` and `Refresh list`. The user selects a branch or a pull request, selects `New branch…` and types the name of a new branch, selects `From issue…` to start from a GitHub issue, selects `Other repo…` to open the repo picker, or selects `Refresh list` to get a new list.
 _Avoid_: Worktree picker
+
+**Issue branch**:
+The branch that `create --issue` makes or reuses for one GitHub issue. Its name is `fix/<number>-<words>` when the issue type is `Bug` or a label of the issue is in `issueBranch.fixLabels`, else `feat/<number>-<words>`. The words come from the issue title, without English stop words. `--branch` gives a different name. In the plugin, the `From issue…` row of the branch picker makes one.
+_Avoid_: Ticket branch, issue worktree
