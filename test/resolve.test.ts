@@ -101,13 +101,13 @@ describe('resolve command', () => {
       await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: null, origin: null, owner: null, root: null }] });
     });
 
-    it('starts no ovnfs process with "checkout": "linked", and resolves a checkout as git does', async () => {
+    it('starts no ovnfs process with "checkout": "linked", and resolves a checkout as a repository of its own', async () => {
       const repo = await tmpRepo('aoyama');
       const checkout = await addFakeCheckout(repo.dir, 'aoyama-b');
       useOvnfs();
       writeFileSync(path.join(sandbox.pluginData, 'config.json'), JSON.stringify({ checkout: 'linked' }));
       const before = ovnfsLog().length;
-      await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: null, origin: null, owner: null, root: null }] });
+      await expect(run([checkout])).resolves.toStrictEqual({ repos: [{ dir: checkout, name: 'aoyama-b', origin: null, owner: null, root: checkout }] });
       expect(ovnfsLog().slice(before)).toStrictEqual([]);
     });
 
