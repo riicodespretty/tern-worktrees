@@ -264,6 +264,78 @@ To run the plugin from a checkout, link it with `tern plugin link <checkout>`. T
 
 The pre-commit hook runs the gate: `vp staged` formats and lints the staged files, then runs `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose`, `vp test --coverage` and `vp run test.mutation` in sequence. A failed step stops the commit. CI does not run for pull requests or for `develop`. The `ci` and `Mutation testing` jobs run for a push to `release/**` and `hotfix/**`, the branches that go into `main`.
 
+### Media
+
+The screenshots and GIFs in `docs/assets/` come from an isolated Tern window in the dark theme, with demo repositories. To make them again, pick a scratch folder `$S` in `$TMPDIR` and set these variables to folders in it:
+
+```sh
+export HOME=$S/home TERN_WT_HOME=$S/home
+export TERN_CONFIG_DIR=$S/config TERN_DAEMON_SOCKET=$S/d.sock
+export OVNFS_STATE=$S/ostate OVNFS_MOUNT=$S/home/checkouts
+```
+
+`$S/config/settings.json` holds the dark theme and puts the Worktree widget in the widget bar:
+
+```json
+{
+  "theme": "Dark",
+  "material": "Solid",
+  "new_blocks": "Shell",
+  "widgets": [{ "id": "cwd" }, { "id": "git" }, { "id": "tern-worktrees/worktree" }, { "id": "spacer" }, { "id": "size" }]
+}
+```
+
+Tern gives the plugin the data folder `$S/config/plugin-data/tern-worktrees`. The options file `$S/config/plugin-data/tern-worktrees/config.json` sets `checkout` to `linked`, because macOS refused each read of the scratch `ovnfs` mount with `Operation not permitted`. Thus the pictures show linked worktrees.
+
+The demo repository `$S/home/code/app` has a local bare `origin` at `$S/remotes/app.git`. These commands make it:
+
+```sh
+git init -q --bare -b main $S/remotes/app.git
+R=$S/home/code/app && git init -q -b main $R && cd $R
+mkdir -p src
+printf '# app\n\nA small storefront used in the tern-worktrees demo.\n' > README.md
+printf '{\n  "name": "app",\n  "version": "1.4.0",\n  "type": "module"\n}\n' > package.json
+printf 'node_modules/\n.env\n' > .gitignore
+printf 'export const checkout = (cart) => cart.total;\n' > src/checkout.js
+printf 'export const login = (next) => next ?? "/";\n' > src/login.js
+git add -A && git commit -qm "Initial storefront"
+printf 'export const formatPrice = (n) => `$${n.toFixed(2)}`;\n' > src/price.js
+git add -A && git commit -qm "Add price formatting"
+git remote add origin $S/remotes/app.git && git push -q -u origin main
+mk() { git switch -q -c "$1" main; printf '%s\n' "$3" >> "$2"; git add -A; git commit -qm "$4"; git push -q -u origin "$1"; git switch -q main; }
+mk feat/checkout-flow src/checkout.js 'export const steps = ["cart", "address", "pay"];' "Add checkout steps"
+mk fix/login-redirect src/login.js 'export const safeNext = (n) => (n?.startsWith("/") ? n : "/");' "Keep login redirects on site"
+mk docs/quick-start README.md '## Quick start' "Add a quick start"
+mk feat/dark-mode src/theme.js 'export const theme = "dark";' "Add a dark theme"
+mk chore/update-deps package.json '' "Update dependencies"
+git branch -D -q feat/dark-mode chore/update-deps docs/quick-start
+```
+
+Its local branches are then `main`, `feat/checkout-flow` and `fix/login-redirect`, and `origin` also has `chore/update-deps`, `docs/quick-start` and `feat/dark-mode`. The branch picker lists these six branches. Its list shows seven rows at a time, so the screenshot shows the first three branches and the GIF shows the other three. A linked checkout loads the plugin again on each write in its `.git` folder or its working tree. Thus link a copy of the plugin, not this checkout. Then start the window from `$S/shots`:
+
+```sh
+mkdir -p $S/plugin && git archive HEAD | tar -x -C $S/plugin
+cd $S/shots && tern --control $S/ctl.sock $S/home/code/app &
+tern plugin link $S/plugin
+```
+
+Drive the window with `tern ctl --control $S/ctl.sock`. `key Escape` closes the welcome card, and `click "button.btn.sm.mdl-cancel"` presses Done on the macOS permissions card. Then:
+
+- `key Meta+Shift+w` opens the branch picker, and `key ArrowDown` nine times selects `feat/dark-mode`, the last branch. `key Escape`, `key Meta+Shift+w`, `type "checkout"` and `key Enter` then open the worktree tab of `feat/checkout-flow`.
+- `run "git status --short"` after two file changes in the worktree tab shows the Worktree widget with its count.
+- `key Meta+Alt+w` closes the worktree tab, and `key ArrowDown` with `key Enter` picks `Tear down`.
+- `shot <name>` writes `target/shots/tern/live/<name>.png`, 2560 by 1600 pixels for a window of 1280 by 800 points.
+
+`hero.gif` has five frames: the main checkout, the branch picker, the branch picker at its last branch, the filtered picker and the new worktree tab. `teardown.gif` has four frames: the worktree tab, the teardown picker, the selected `Tear down` row and the toast. Name the frames `hero-1.png` to `hero-5.png` and `teardown-1.png` to `teardown-4.png`, and build each GIF at one frame each second:
+
+```sh
+ffmpeg -y -framerate 1 -i hero-%d.png \
+  -vf "scale=1200:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" \
+  -loop 0 hero.gif
+```
+
+Keep each GIF less than 4 MB. Use `scale=960:-1` when it is larger.
+
 ### Releases
 
 The repository uses git flow, with [git-flow-next](https://git-flow.sh/) (`brew install git-flow-next`):
