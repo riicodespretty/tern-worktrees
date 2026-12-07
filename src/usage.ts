@@ -44,7 +44,7 @@ export const COMMAND_USAGE = {
   },
   'setup': {
     summary: 'Link tern-wt and the skill to this package.',
-    usage: ['tern-wt setup'],
+    usage: ['tern-wt setup [--remove-old-skill-link]'],
   },
 } as const satisfies Readonly<Record<string, CommandUsage>>;
 

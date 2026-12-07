@@ -119,9 +119,12 @@ Output: the options file with each default filled in, `{"checkout", "cloneRoot",
 
 ### `tern-wt setup`
 
-`tern-wt setup`
+`tern-wt setup [--remove-old-skill-link]`
 
-Links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to this skill, the two in the package that it runs from. The plugin runs it each time it loads in a Tern window. A second run changes nothing. Output: `{"links": [{"path", "target", "action"}]}`, with `action` `created`, `kept` or `replaced`. A file or a folder that is not a symbolic link at a link path gives `path_conflict`, and `setup` then changes nothing.
+Links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to this skill, the two in the package that it runs from. The plugin runs it each time it loads in a Tern window. A second run changes nothing. Output: `{"links": [{"path", "target", "action"}], "oldSkillLink"}`, with `action` `created`, `kept` or `replaced`. A file or a folder that is not a symbolic link at a link path gives `path_conflict`, and `setup` then changes nothing.
+
+- `oldSkillLink`: `{"path", "target", "action"}` for the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. It shows only when that path is a symbolic link to a `tern-worktrees` folder that holds `SKILL.md` or is gone. `action` is `kept`, or `removed` with the flag. Else the output has no `oldSkillLink`.
+- `--remove-old-skill-link`: remove that link, not its target. Pass it only after the user says yes.
 
 ## Error codes
 

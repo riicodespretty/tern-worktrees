@@ -1,4 +1,4 @@
-import { accessSync, constants, lstatSync, mkdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { userHome } from '../paths.ts';
@@ -14,9 +14,17 @@ export interface SetupLink {
   action: LinkAction;
 }
 
-/** The output of `setup`. */
+/** The skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`: `setup` keeps it, or removes it with `--remove-old-skill-link`. */
+export interface OldSkillLink {
+  path: string;
+  target: string;
+  action: 'kept' | 'removed';
+}
+
+/** The output of `setup`. It has no `oldSkillLink` when no skill link of earlier versions is there. */
 export interface SetupResult {
   links: SetupLink[];
+  oldSkillLink?: OldSkillLink;
 }
 
 const conflict = (target: string, reason: string): CliError => new CliError('path_conflict', `${target} ${reason}`, { path: target });
@@ -98,17 +106,41 @@ const applyLink = (planned: PlannedLink): SetupLink => {
   });
 };
 
+const SKILL = 'tern-worktrees';
+
+/** The target of `link` when it is a symbolic link to a `tern-worktrees` skill folder, one with a `SKILL.md` or one that is gone, else null. */
+const oldSkillTarget = (link: string): string | null => {
+  if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
+    return null;
+  }
+  const target = readlinkSync(link);
+  return path.basename(target) === SKILL && (!existsSync(link) || existsSync(path.join(link, 'SKILL.md'))) ? target : null;
+};
+
 /**
- * `setup`: links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill of the package that it runs from. It does not touch the `~/.omp/agent/skills/tern-worktrees` link of earlier versions.
+ * `setup`: links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill of the package that it runs from.
+ * It reports the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`, and `--remove-old-skill-link` removes that link, not its target.
  * It checks each link and its parent directories before it changes anything, so a `path_conflict` keeps the machine as it was. A second run changes nothing.
  */
 export const run = (args: string[]): SetupResult => {
-  parseArgs({ args, options: {} });
+  const { values } = parseArgs({ args, options: { 'remove-old-skill-link': { type: 'boolean' } } });
   const pkg = realpathSync(path.join(import.meta.dirname, '..', '..'));
   const home = userHome();
   const links = [
     planLink(path.join(home, '.local', 'bin', 'tern-wt'), path.join(pkg, 'bin', 'tern-wt')),
-    planLink(path.join(home, '.agents', 'skills', 'tern-worktrees'), path.join(pkg, 'skills', 'tern-worktrees')),
+    planLink(path.join(home, '.agents', 'skills', SKILL), path.join(pkg, 'skills', SKILL)),
   ];
-  return { links: links.map(applyLink) };
+  const oldLink = path.join(home, '.omp', 'agent', 'skills', SKILL);
+  const oldTarget = oldSkillTarget(oldLink);
+  const result: SetupResult = { links: links.map(applyLink) };
+  if (oldTarget === null) {
+    return result;
+  }
+  const remove = values['remove-old-skill-link'] === true;
+  if (remove) {
+    onDisk(oldLink, () => {
+      unlinkSync(oldLink);
+    });
+  }
+  return { ...result, oldSkillLink: { action: remove ? 'removed' : 'kept', path: oldLink, target: oldTarget } };
 };

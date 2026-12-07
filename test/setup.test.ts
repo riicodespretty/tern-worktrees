@@ -194,6 +194,16 @@ const LINK_BLOCKERS: [string, () => string, (link: string) => void, (link: strin
   ],
 ];
 
+/** A folder named `tern-worktrees` in a new temporary folder, with a `SKILL.md` when `skill` is true. */
+const skillFolder = (name: string, skill: boolean): string => {
+  const folder = path.join(tempDir(name), 'tern-worktrees');
+  mkdirSync(folder);
+  if (skill) {
+    writeFileSync(path.join(folder, 'SKILL.md'), '# old\n');
+  }
+  return folder;
+};
+
 describe(setup, () => {
   beforeEach(() => {
     sandbox = useSandbox();
@@ -287,11 +297,78 @@ describe(setup, () => {
     expect(readlinkSync(path.join(realAgents, 'skills', 'tern-worktrees'))).toBe(skillTarget);
   });
 
-  it('leaves the skill link of earlier versions as it is', () => {
-    const oldLink = path.join(home, '.omp', 'agent', 'skills', 'tern-worktrees');
-    mkdirSync(path.dirname(oldLink), { recursive: true });
-    symlinkSync(skillTarget, oldLink);
-    expect(setup([])).toStrictEqual({ links: expectedLinks('created') });
-    expect(readlinkSync(oldLink)).toBe(skillTarget);
+  describe('the skill link of earlier versions', () => {
+    let oldLink: string;
+
+    beforeEach(() => {
+      oldLink = path.join(home, '.omp', 'agent', 'skills', 'tern-worktrees');
+      mkdirSync(path.dirname(oldLink), { recursive: true });
+    });
+
+    it('reports a link to a tern-worktrees skill and keeps it', async () => {
+      const oldTarget = skillFolder('old', true);
+      symlinkSync(oldTarget, oldLink);
+      await expect(cliJson(['setup'])).resolves.toStrictEqual(contract('setup-old-skill-link', { binLink, binTarget, oldLink, oldTarget, skillLink, skillTarget }));
+      expect(readlinkSync(oldLink)).toBe(oldTarget);
+    });
+
+    it('reports a dangling link whose target is a folder named tern-worktrees', () => {
+      const oldTarget = path.join(home, 'gone', 'tern-worktrees');
+      symlinkSync(oldTarget, oldLink);
+      expect(setup([])).toStrictEqual({ links: expectedLinks('created'), oldSkillLink: { action: 'kept', path: oldLink, target: oldTarget } });
+    });
+
+    const readOldLink = (): string => readlinkSync(oldLink);
+
+    const NOT_OLD_LINKS: [string, () => void, () => string][] = [
+      [
+        'a real folder',
+        (): void => {
+          mkdirSync(oldLink);
+          writeFileSync(path.join(oldLink, 'SKILL.md'), '# mine\n');
+        },
+        (): string => readFileSync(path.join(oldLink, 'SKILL.md'), 'utf-8'),
+      ],
+      [
+        'a link to a folder named tern-worktrees without SKILL.md',
+        (): void => {
+          symlinkSync(skillFolder('empty', false), oldLink);
+        },
+        readOldLink,
+      ],
+      [
+        'a link to a skill folder with another name',
+        (): void => {
+          const other = tempDir('other-skill');
+          writeFileSync(path.join(other, 'SKILL.md'), '# other\n');
+          symlinkSync(other, oldLink);
+        },
+        readOldLink,
+      ],
+      [
+        'a dangling link to a folder with another name',
+        (): void => {
+          symlinkSync(path.join(home, 'gone', 'mine'), oldLink);
+        },
+        readOldLink,
+      ],
+    ];
+
+    it.each(NOT_OLD_LINKS)('does not report or remove %s at that path', (_label, make, read) => {
+      make();
+      const before = read();
+      expect(setup(['--remove-old-skill-link'])).toStrictEqual({ links: expectedLinks('created') });
+      expect(read()).toStrictEqual(before);
+    });
+
+    it('removes only the link with --remove-old-skill-link, then changes nothing on a second run', async () => {
+      const oldTarget = skillFolder('old', true);
+      symlinkSync(oldTarget, oldLink);
+      await expect(cliJson(['setup', '--remove-old-skill-link'])).resolves.toStrictEqual(
+        contract('setup-old-skill-link-removed', { binLink, binTarget, oldLink, oldTarget, skillLink, skillTarget }),
+      );
+      expect([isAbsent(oldLink), readFileSync(path.join(oldTarget, 'SKILL.md'), 'utf-8')]).toStrictEqual([true, '# old\n']);
+      expect(setup(['--remove-old-skill-link'])).toStrictEqual({ links: expectedLinks('kept') });
+    });
   });
 });
