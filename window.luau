@@ -1271,6 +1271,7 @@ local function refresh_dir(cx: WindowCx, cwd: string?)
 end
 
 local repo_picker: (cx: WindowCx) -> ()
+local refresh_branch_picker: (cx: WindowCx, root: string, shown: BranchesResult) -> ()
 
 local function new_branch(cx: WindowCx, root: string, repoName: string, defaultBranch: string, typedName: string?)
 	prompt_text(cx, {
@@ -1288,12 +1289,13 @@ local function new_branch(cx: WindowCx, root: string, repoName: string, defaultB
 	end)
 end
 
--- The items of the branch picker: `New branch…` from `defaultBranch`, `Other repo…`, then one item for each of
--- `targets`.
+-- The items of the branch picker: `New branch…` from `defaultBranch`, `Other repo…`, `Refresh list`, then one item for
+-- each of `targets`.
 local function branch_picker_items(defaultBranch: string, targets: { BranchTarget }): { PickItem }
 	local items: { PickItem } = {
 		{ id = "new", label = "New branch…", detail = "from " .. defaultBranch, icon = "plus" },
 		{ id = "other", label = "Other repo…", icon = "folder" },
+		{ id = "refresh", label = "Refresh list", detail = "fetch branches and pull requests", icon = "repeat" },
 	}
 	for _, target in ipairs(targets) do
 		table.insert(items, {
@@ -1341,6 +1343,8 @@ local function show_branch_picker(cx: WindowCx, root: string, res: BranchesResul
 				new_branch(cx2, root, repoName, defaultBranch)
 			elseif id == "other" then
 				repo_picker(cx2)
+			elseif id == "refresh" then
+				refresh_branch_picker(cx2, root, res)
 			else
 				for _, target in ipairs(targets) do
 					if target.pickId == id then
@@ -1359,7 +1363,7 @@ type BranchesRun = { startedAt: number, online: boolean, notify: boolean }
 -- The `branches` answers of one repository root. `answer` is the latest answer after `keep_last_prs`, and `online` is
 -- true when `answer` holds the pull requests of an online answer. `networkAt` is the start of the last online run.
 -- `run` is the run in flight, and a lost run stays there until a request replaces it. `queued` is the one run after
--- `run`. `openFor` is the press that waits for the first online answer.
+-- `run`. `openFor` is the press that waits for an online answer: a first open with no online answer, or `Refresh list`.
 type BranchesStore = {
 	answer: BranchesResult?,
 	online: boolean,
@@ -1444,7 +1448,7 @@ local function network_due(cx: WindowCx, store: BranchesStore): boolean
 end
 
 -- Keeps the answer `res` of `run` in `store`, registers the worktree rows of `root` from it, opens the branch picker
--- of the press that waits for an online answer, and shows the toasts of `run`.
+-- of the press that waits for an online answer when `run` has toasts, and shows the toasts of `run`.
 local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, run: BranchesRun, res: BranchesResult)
 	local hadOnline = store.online
 	local before = store.answer
@@ -1453,10 +1457,12 @@ local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, 
 	store.online = hadOnline or run.online
 	register_rows(root, answer)
 	local openFor = store.openFor
-	if store.online and openFor ~= nil then
+	local reopened = false
+	if run.online and openFor ~= nil then
 		store.openFor = nil
-		if openFor == startCount then
+		if openFor == startCount and run.notify then
 			show_branch_picker(cx, root, answer)
+			reopened = true
 		end
 	end
 	if not run.notify then
@@ -1464,25 +1470,28 @@ local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, 
 	end
 	if before == nil or not hadOnline then
 		cx:toast("info", "Branches loaded")
+	elseif same_branch_picker_items(before, answer) then
+		cx:toast("info", "Branches refreshed: no changes")
 	else
-		cx:toast(
-			"info",
-			if same_branch_picker_items(before, answer)
-				then "Branches refreshed: no changes"
-				else "Branches refreshed: reopen to see changes"
-		)
+		cx:toast("info", if reopened then "Branches refreshed" else "Branches changed: select Refresh list")
 	end
 end
 
--- Shows the toasts of the failed `run`. With no online answer in `store`, the press that waits for it stops waiting.
-local function fail_branches(cx: WindowCx, store: BranchesStore, run: BranchesRun, err: CliError)
+-- Shows the toasts of the failed `run`, and stops the wait of the press. After `Refresh list`, the picker opens again
+-- with the store answer.
+local function fail_branches(cx: WindowCx, root: string, store: BranchesStore, run: BranchesRun, err: CliError)
 	if not run.notify then
 		return
 	end
-	if store.online then
+	local openFor = store.openFor
+	store.openFor = nil
+	local answer = store.answer
+	if store.online and answer ~= nil then
 		cx:toast("error", "Branch refresh failed: " .. err.message)
+		if openFor == startCount then
+			show_branch_picker(cx, root, answer)
+		end
 	else
-		store.openFor = nil
 		toast_error(cx, err)
 	end
 end
@@ -1524,7 +1533,7 @@ local function start_branches(cx: WindowCx, root: string, store: BranchesStore, 
 		if err == nil then
 			apply_branches(cx2, root, store, run, res)
 		else
-			fail_branches(cx2, store, run, err)
+			fail_branches(cx2, root, store, run, err)
 		end
 		local queued = store.queued
 		if queued ~= nil then
@@ -1546,11 +1555,17 @@ end
 --     with toasts shows `Refreshing branches…` when the store has an online answer, else `Loading branches…`. The run
 --     goes into the store before `cli` starts it.
 -- I5. The answer of a run that a request replaced is ignored. A successful answer goes through `keep_last_prs` into the
---     store and opens the branch picker of the press that waits for an online answer. With toasts it shows
---     `Branches loaded` for the first online answer, else a toast that tells if the picker items changed. A failed
---     answer keeps the store answer. With toasts it shows `Branch refresh failed: <cause>` when the store has an online
---     answer, else the error, and the waiting press stops. Then the run after it starts.
+--     store and opens the branch picker of the press that waits for an online answer, when the run has toasts. With
+--     toasts it shows `Branches loaded` for the first online answer, `Branches refreshed: no changes` when the picker
+--     items are the same, `Branches refreshed` when the run opened the picker again, else
+--     `Branches changed: select Refresh list`. A failed answer keeps the store answer. With toasts it shows
+--     `Branch refresh failed: <cause>` when the store has an online answer and opens the picker again for the waiting
+--     press, else the error. The waiting press stops. Then the run after it starts.
 -- I6. The worktree rows register from each successful answer, of each run.
+-- I7. `Refresh list` with a store answer whose picker items differ from the shown ones opens the picker with it and
+--     requests nothing. Else the press waits: it joins an online run in flight, which gets toasts, takes the toasts
+--     from the run after it, and shows `Refreshing branches…` at once. Without one it requests an online run with
+--     toasts.
 local function request_branches(cx: WindowCx, root: string, online: boolean, notify: boolean)
 	local store = store_of(root)
 	local run = store.run
@@ -1569,6 +1584,30 @@ end
 -- A background trigger of `root`: a `branches` run with no toasts, online when `git.auto_fetch_minutes` is due.
 refresh_branches = function(cx: WindowCx, root: string)
 	request_branches(cx, root, network_due(cx, store_of(root)), false)
+end
+
+-- `Refresh list` in the branch picker of `root` that showed `shown`. When the store has an answer with other items,
+-- the picker opens again with it at once. Else the press waits for the next online answer: it joins an online run in
+-- flight, which gets toasts and takes them from the run after it, or it requests an online run with toasts.
+refresh_branch_picker = function(cx: WindowCx, root: string, shown: BranchesResult)
+	local store = store_of(root)
+	local latest = store.answer or shown
+	if not same_branch_picker_items(shown, latest) then
+		show_branch_picker(cx, root, latest)
+		return
+	end
+	store.openFor = startCount
+	local run = store.run
+	if run ~= nil and in_flight(run.startedAt) and run.online then
+		run.notify = true
+		local queued = store.queued
+		if queued ~= nil then
+			queued.notify = false
+		end
+		cx:toast("info", "Refreshing branches…")
+	else
+		request_branches(cx, root, true, true)
+	end
 end
 
 -- Opens the branch picker of `root`. With an online answer in the store it shows that answer at once. Else the press

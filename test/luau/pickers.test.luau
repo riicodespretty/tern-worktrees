@@ -148,26 +148,31 @@ test("a focused pane outside a repository falls back to the session's first repo
 	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = REPO }), "session repository branches")
 end)
 
-test("the branch picker lists New branch, Other repo, pull requests, then branches", function()
+test("the branch picker lists New branch, Other repo, Refresh list, pull requests, then branches", function()
 	local _, cx = open_branch_picker()
 	local opts = cx.asked[1].opts
 	eq(opts.placeholder, "Search branches in app", "placeholder")
 	eq(opts.icon, "branch", "icon")
 	eq(opts.action, "open", "action")
-	eq(#opts.items, 5, "items")
+	eq(#opts.items, 6, "items")
 	same(opts.items[1], { id = "new", label = "New branch…", detail = "from main", icon = "plus" }, "items[1]")
 	same(opts.items[2], { id = "other", label = "Other repo…", icon = "folder" }, "items[2]")
 	same(
 		opts.items[3],
-		{ id = "pr:7", label = "#7 Fix login · fix-login", group = "Pull requests", icon = "merge" },
+		{ id = "refresh", label = "Refresh list", detail = "fetch branches and pull requests", icon = "repeat" },
 		"items[3]"
 	)
 	same(
 		opts.items[4],
-		{ id = "b:x", label = "x", detail = "worktree", group = "Branches", icon = "branch" },
+		{ id = "pr:7", label = "#7 Fix login · fix-login", group = "Pull requests", icon = "merge" },
 		"items[4]"
 	)
-	same(opts.items[5], { id = "b:main", label = "main", group = "Branches", icon = "branch" }, "items[5]")
+	same(
+		opts.items[5],
+		{ id = "b:x", label = "x", detail = "worktree", group = "Branches", icon = "branch" },
+		"items[5]"
+	)
+	same(opts.items[6], { id = "b:main", label = "main", group = "Branches", icon = "branch" }, "items[6]")
 end)
 
 test(
