@@ -7,7 +7,8 @@
 - Run the `tern` that started the pane, from `TERN_EXE`, when `tern-wt` runs in a Tern pane. Before, `tern-wt` found a Tern that is not in `/Applications` only through `PATH`
 - Add the `rebuildable` key of the options file. For each repository, by name with owner, it lists more path segments of ignored output, for example `test-results`. `remove` deletes that output, and Relocate does not carry it
 - Add `tern-wt --help`, `tern-wt help <command>` and `tern-wt <command> --help`. Before, `tern-wt` with no arguments gave `bad_args`
-- Link the skill at `~/.agents/skills/tern-worktrees`, which omp and other agents read. Before, `setup` linked `~/.omp/agent/skills/tern-worktrees`. `setup` does not remove that link: delete it with `rm ~/.omp/agent/skills/tern-worktrees`. A folder that is not a symbolic link at the new path gives `path_conflict`, as at the other link paths
+- Link the skill at `~/.agents/skills/tern-worktrees`, which omp and other agents read. Before, `setup` linked `~/.omp/agent/skills/tern-worktrees`. A folder that is not a symbolic link at the new path gives `path_conflict`, as at the other link paths
+- Offer to remove the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. `tern-wt setup` reports it as `oldSkillLink`, and the plugin toasts it and asks to remove it or keep it. After Keep, it does not ask again. `tern-wt setup --remove-old-skill-link` removes the link and keeps its target
 
 ### Fix
 

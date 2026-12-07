@@ -18,5 +18,6 @@
   "remove-keep-tab-force": ["remove", "{{worktree}}", "--keep-tab", "--force"],
   "repos": ["repos"],
   "resolve": ["resolve", "{{dir}}"],
-  "setup": ["setup"]
+  "setup": ["setup"],
+  "setup-remove-old-skill-link": ["setup", "--remove-old-skill-link"]
 }
