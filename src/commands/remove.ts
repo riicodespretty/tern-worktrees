@@ -6,10 +6,11 @@ import type { Config, Teardown } from '../config.ts';
 import { currentBranch, fetchOrigin, gitMust, gitRun, isAncestor, requireCheckoutAt } from '../git.ts';
 import { defaultBranch, listPullRequests, readOrigin } from '../github.ts';
 import type { Origin } from '../github.ts';
-import { isUnder, worktreeOwner, worktreeRoot } from '../paths.ts';
-import { CliError } from '../proc.ts';
+import { envVar, isUnder, worktreeOwner, worktreeRoot } from '../paths.ts';
+import { CliError, run as runProcess } from '../proc.ts';
 import type { GithubRepoRef } from '../repo-ref.ts';
-import { blocksUnder, close, ls } from '../tern.ts';
+import { blocksUnder, close, ls, parkedUnder, processOf } from '../tern.ts';
+import type { BusyBlock, TernBlock, TernListing, TernProcess, TernProcessSnapshot, TernSession, TernTab } from '../tern.ts';
 import { guardWorkToLose } from '../work-to-lose.ts';
 
 /** Why `remove` kept the branch: the teardown policy `worktree`, a branch that is not merged (also when the merge check failed), or a failed `git branch -D`. */
@@ -27,6 +28,7 @@ export interface RemoveResult {
 }
 
 interface Options {
+  'close-busy-tabs': boolean;
   'force': boolean;
   'keep-tab': boolean;
   'target': string;
@@ -39,11 +41,18 @@ interface Context {
   warnings: string[];
 }
 
+/** A block in the worktree, with its tab and its session. A parked pane has neither. */
+interface WorktreeBlock {
+  block: TernBlock;
+  tab: TernTab | null;
+  session: TernSession | null;
+}
+
 const parse = (args: string[]): Options => {
   const parsed = parseArgs({
     allowPositionals: true,
     args,
-    options: { 'force': { default: false, type: 'boolean' }, 'keep-tab': { default: false, type: 'boolean' } },
+    options: { 'close-busy-tabs': { default: false, type: 'boolean' }, 'force': { default: false, type: 'boolean' }, 'keep-tab': { default: false, type: 'boolean' } },
   });
   const [target, ...rest] = parsed.positionals;
   if (target === undefined || rest.length > 0) {
@@ -98,6 +107,68 @@ const closeBlocks = async (ctx: Context, blocks: number[]): Promise<number[]> =>
   return closed.filter(block => block !== null);
 };
 
+const blocksIn = (listing: TernListing, dir: string): WorktreeBlock[] => [
+  ...blocksUnder(listing, dir),
+  ...parkedUnder(listing, dir).map(block => ({ block, session: null, tab: null })),
+];
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd.exe']);
+
+/** The first process other than this `tern-wt remove` that the shell `pid` of `block` started, for example a job in the background, or null. A failed `pgrep` is `tern_failed`. */
+const jobOf = async (block: number, pid: number): Promise<TernProcess | null> => {
+  const listed = await runProcess(['pgrep', '-l', '-P', String(pid)]);
+  if (listed.status === 1) {
+    return null;
+  }
+  if (listed.status !== 0) {
+    throw new CliError('tern_failed', `Cannot inspect block ${block}: pgrep exited ${listed.status}: ${listed.stderr.trim()}`);
+  }
+  const jobs = listed.stdout
+    .trim()
+    .split('\n')
+    .map(line => {
+      const gap = line.indexOf(' ');
+      const name = line.slice(gap + 1);
+      return { argv: [name], cwd: null, name, pid: Number(line.slice(0, gap)) };
+    });
+  return jobs.find(job => job.pid !== process.pid) ?? null;
+};
+
+/**
+ * The process that keeps `block` busy, or null. Idle: no program, or a shell at its prompt that runs no job.
+ * A shell is at its prompt with no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it.
+ * A program other than a shell is busy also with no foreground process.
+ */
+const busyProcess = async (block: number, { child, foreground }: TernProcessSnapshot): Promise<TernProcess | null> => {
+  const atPrompt = child !== null && SHELLS.has(child.name) && [undefined, child.pid, process.pid].includes(foreground?.pid);
+  return atPrompt ? await jobOf(block, child.pid) : (foreground ?? child);
+};
+
+const placeOf = (tab: TernTab | null): string => {
+  if (tab === null) {
+    return 'parked';
+  }
+  return `in tab ${tab.name === null ? tab.id : JSON.stringify(tab.name)}`;
+};
+
+/** Throws `busy_tabs` when a terminal block in `blocks` runs a program or a job other than its idle shell. It does not read a block that is not a terminal. */
+const guardBusyTabs = async (blocks: WorktreeBlock[]): Promise<void> => {
+  const terminals = blocks.filter(({ block }) => block.program !== '');
+  const found = await Promise.all(
+    terminals.map(async entry => {
+      const busyWith = await busyProcess(entry.block.id, await processOf(entry.block.id));
+      return busyWith === null ? [] : [{ ...entry, process: busyWith }];
+    }),
+  );
+  const busy = found.flat();
+  if (busy.length === 0) {
+    return;
+  }
+  const described = busy.map(({ block, process, tab }) => `${block.id} ${placeOf(tab)} (${process.argv.join(' ') || process.name})`);
+  const reported: BusyBlock[] = busy.map(({ block, process, session, tab }) => ({ block: block.id, process, session: session?.id ?? null, tab: tab?.id ?? null }));
+  throw new CliError('busy_tabs', `Busy blocks: ${described.join(', ')}. Pass --close-busy-tabs to close them after the user agrees`, { blocks: reported });
+};
+
 const hasMergedPullRequest = async (ctx: Context, repoRef: GithubRepoRef | null, branch: string): Promise<boolean> => {
   if (repoRef === null) {
     return false;
@@ -137,9 +208,10 @@ const applyPolicy = async (ctx: Context, teardown: Teardown, branch: string): Pr
 };
 
 /**
- * `remove <path> [--force] [--keep-tab]`: removes a tern-managed worktree, closes the Tern blocks in the worktree,
+ * `remove <path> [--force] [--close-busy-tabs] [--keep-tab]`: removes a tern-managed worktree, closes the Tern blocks in the worktree,
  * then deletes its branch if the teardown policy tells it to. Ignored files that are hard to rebuild stop it like uncommitted changes do.
- * A copy with the bytes of the same file in the main checkout does not stop it. `--force` discards the two. It refuses omp-owned worktrees.
+ * A block that runs a program or a job other than its idle shell stops it with `busy_tabs`, also with `--force`. `--close-busy-tabs` skips that check.
+ * The block of this `tern-wt remove` (`$TERN_PANE`) is idle when it is a shell that runs only this `tern-wt remove`. It stays open with a warning in each mode.
  */
 export const run = async (args: string[]): Promise<RemoveResult> => {
   const options = parse(args);
@@ -161,9 +233,17 @@ export const run = async (args: string[]): Promise<RemoveResult> => {
   }
   const branch = await currentBranch(target);
   const ctx: Context = { origin: await readOrigin(main), root: main, target, warnings: [] };
-  const blocks = options['keep-tab'] ? [] : await warnOnCliError(ctx, 'tabs not closed', [], async () => blocksUnder(await ls(), target).map(entry => entry.block.id));
+  const blocks = options['keep-tab'] ? [] : await warnOnCliError(ctx, 'tabs not closed', [], async () => blocksIn(await ls(), target));
+  const ownPane = envVar('TERN_PANE');
+  const own = blocks.filter(({ block }) => String(block.id) === ownPane).map(({ block }) => block.id);
+  const others = blocks.filter(({ block }) => !own.includes(block.id));
+  await guardBusyTabs(options['close-busy-tabs'] ? [] : blocks);
   await removeWorktree(ctx, options.force, config);
-  const closedBlocks = await closeBlocks(ctx, blocks);
+  ctx.warnings.push(...own.map(block => `block ${block} not closed: it runs this tern-wt remove`));
+  const closedBlocks = await closeBlocks(
+    ctx,
+    others.map(({ block }) => block.id),
+  );
   const branchKept = branch === null ? null : await applyPolicy(ctx, config.teardown, branch);
   return { branch, branchDeleted: branch !== null && branchKept === null, branchKept, closedBlocks, removed: target, repo: main, warnings: ctx.warnings };
 };

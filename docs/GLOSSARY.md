@@ -69,7 +69,7 @@ The rule that tells a teardown what to do with the branch: keep it, delete it wh
 _Avoid_: Delete mode, cleanup policy
 
 **Force delete**:
-A teardown that discards the uncommitted work in the worktree.
+A teardown that discards the uncommitted work in the worktree. It does not close a tab that runs a program.
 _Avoid_: Force remove, hard delete
 
 ### Repositories and settings

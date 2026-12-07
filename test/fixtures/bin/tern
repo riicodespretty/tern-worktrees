@@ -11,6 +11,12 @@ case "$verb" in
 ls)
 	exec cat "$FAKE_TERN_DIR/ls.json"
 	;;
+process)
+	if [ -f "$FAKE_TERN_DIR/process-$2.json" ]; then
+		exec cat "$FAKE_TERN_DIR/process-$2.json"
+	fi
+	printf '{"pane":%s,"child":{"pid":4194305,"name":"zsh","argv":["/bin/zsh"],"cwd":"/tmp"},"group":4194305,"foreground":{"pid":4194305,"name":"zsh","argv":["/bin/zsh"],"cwd":"/tmp"}}\n' "$2"
+	;;
 new)
 	echo '{"block":42}'
 	;;

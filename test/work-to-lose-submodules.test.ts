@@ -221,7 +221,7 @@ describe('work to lose with submodules', () => {
       const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
       expect([error.code, error.message]).toStrictEqual(['dirty_worktree', `${checkout} has work that removing it would lose`]);
       expect(error.extra.changes).toStrictEqual([]);
-      expect([error.extra.hardToRebuild].flat().toSorted()).toStrictEqual(['vendor/draft/x.txt', 'vendor/notes.md']);
+      expect([error.extra.hardToRebuild].flat().map(String).toSorted()).toStrictEqual(['vendor/draft/x.txt', 'vendor/notes.md']);
     });
 
     it('stops relocate on each file, carries none of them, and still carries the ignored files', async () => {
@@ -246,7 +246,7 @@ describe('work to lose with submodules', () => {
       const { checkout, main } = await uninitializedSubmodule();
       writeFiles(checkout, { 'vendor/node_modules/x.js': 'x\n', 'vendor/test-results/r.xml': 'r\n' });
       const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, ['test-results']));
-      expect([error.extra.hardToRebuild].flat().toSorted()).toStrictEqual(['vendor/node_modules/x.js', 'vendor/test-results/r.xml']);
+      expect([error.extra.hardToRebuild].flat().map(String).toSorted()).toStrictEqual(['vendor/node_modules/x.js', 'vendor/test-results/r.xml']);
     });
 
     it('stops neither operation on an empty folder, and only on the deletion when it is missing', async () => {
