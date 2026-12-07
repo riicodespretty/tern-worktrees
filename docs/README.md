@@ -20,7 +20,7 @@ The omp skill and the Carly exports give agents the same CLI, so the user and th
 
 ### The CLI
 
-Each command prints one JSON object, and each failure has an error code. The window half reads the code to select its next step. For example, `worktree_exists_elsewhere` opens the Relocate picker. The CLI uses only `node:` built-in modules, so Bun runs it from source and Vitest tests the same files.
+Each command prints one JSON object, and each failure has an error code. Help is the one exception: `--help` prints plain text with exit 0, before the CLI reads the options file. `src/usage.ts` holds the usage lines, and a test keeps them equal to the synopses in the skill. The window half reads the code to select its next step. For example, `worktree_exists_elsewhere` opens the Relocate picker. The CLI uses only `node:` built-in modules, so Bun runs it from source and Vitest tests the same files.
 
 `list`, `repos`, `resolve` and the tab placement of `create` examine at most 8 folders at the same time and keep the order of their input. The git reads of one folder run one after the other, so at most 8 of their git processes run at the same time.
 

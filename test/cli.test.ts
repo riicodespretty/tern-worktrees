@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import type { CommandModule } from '../src/cli.ts';
+import type { CommandLoader, CommandModule } from '../src/cli.ts';
 import { commandLoader, main } from '../src/cli.ts';
 import { CliError, must } from '../src/proc.ts';
 import type { Sandbox } from './helpers.ts';
@@ -24,7 +24,11 @@ const fixtures = commandLoader(
     (await import(`./fixtures/commands/${name}.ts`)) as CommandModule,
 );
 
+const echo: CommandLoader = async () => await Promise.resolve({ run: (args: string[]) => ({ args }) });
+
 const COMMANDS = readdirSync(path.join(REPO_DIR, 'src', 'commands')).map(file => path.basename(file, '.ts'));
+
+const OVERVIEW_ROW = /^ {2}(?<name>[a-z-]+) {2,}(?<summary>\S.*)$/gmu;
 
 const fakeBun = (home: string, folder: string, marker: string): string => {
   const dir = path.join(home, folder);
@@ -68,10 +72,6 @@ describe('cli', () => {
 
     it('rejects an unknown command name as bad_args', async () => {
       await expect(main(['nope'])).resolves.toStrictEqual({ code: 1, stderr: 'unknown command nope\n', stdout: envelope('bad_args', 'unknown command nope') });
-    });
-
-    it('rejects an empty argv as an unknown command', async () => {
-      await expect(main([])).resolves.toStrictEqual({ code: 1, stderr: 'unknown command \n', stdout: envelope('bad_args', 'unknown command ') });
     });
 
     it.each(COMMANDS)('loads %s and turns an unknown option into bad_args', async name => {
@@ -171,6 +171,38 @@ describe('cli', () => {
         expect(ran).toBe(shim);
         expect(pathLine?.endsWith(`:${home}/.local/share/mise/shims`)).toBeTruthy();
       });
+    });
+  });
+
+  describe('help', () => {
+    const CREATE_HELP =
+      'Make or reuse the worktree of a branch or a pull request, and open its tab.\n\n  tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]\n';
+
+    it.each([[[]], [['help']], [['--help']], [['-h']], [['--help', 'create']]])('prints the overview for %j, also with an invalid options file', async argv => {
+      writeFileSync(path.join(sandbox.pluginData, 'config.json'), '{');
+      const { code, stderr, stdout } = await main(argv);
+      expect([code, stderr]).toStrictEqual([0, '']);
+      expect(stdout.startsWith('tern-wt: git worktrees as Tern tabs. Each command prints one JSON object.\n\nCommands:\n')).toBeTruthy();
+      expect(stdout.endsWith('\nRun tern-wt <command> --help for the arguments of a command.\n')).toBeTruthy();
+      const rows = [...stdout.matchAll(OVERVIEW_ROW)].map(({ 0: row, groups }) => ({ column: row.length - String(groups?.summary).length, name: String(groups?.name) }));
+      expect(rows.map(({ name }) => name).toSorted()).toStrictEqual(COMMANDS.toSorted());
+      expect(new Set(rows.map(({ column }) => column)).size).toBe(1);
+    });
+
+    it.each([[['create', '--help']], [['create', '--repo', '.', '-h']], [['help', 'create']]])('prints the usage of one command for %j', async argv => {
+      await expect(main(argv)).resolves.toStrictEqual({ code: 0, stderr: '', stdout: CREATE_HELP });
+    });
+
+    it.each([
+      [['help', 'nope'], 'nope'],
+      [['help', 'toString'], 'toString'],
+      [['nope', '--help'], 'nope'],
+    ])('rejects help for an unknown command %j', async (argv, topic) => {
+      await expect(main(argv)).resolves.toStrictEqual({ code: 1, stderr: `unknown command ${topic}\n`, stdout: envelope('bad_args', `unknown command ${topic}`) });
+    });
+
+    it('passes a --help after -- to the command', async () => {
+      await expect(main(['resolve', '--', '--help'], echo)).resolves.toStrictEqual({ code: 0, stderr: '', stdout: '{"args":["--","--help"]}\n' });
     });
   });
 });

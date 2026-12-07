@@ -18,7 +18,7 @@ description: Use to create, list, relocate or tear down git worktrees as Tern ta
 
 ## Output
 
-Each command prints one JSON object to standard output.
+Each command prints one JSON object to standard output. `tern-wt --help` (also `-h`, `help` or no arguments) lists the commands, and `tern-wt help <command>` or `tern-wt <command> --help` gives the arguments of one command. Help is plain text on standard output with exit 0. It does not read the options file. An unknown command after `help` gives `bad_args`.
 
 - Exit 0: the result. Read its `warnings`. Each warning is a problem that did not stop the command.
 - Exit 1: `{"error":{"code":"<code>","message":"<text>", ...}}`, plus the message on standard error. Some codes add fields: see [Error codes](#error-codes).
