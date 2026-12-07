@@ -88,6 +88,12 @@ export const currentBranch = async (dir: string): Promise<string | null> => {
   return ref === '' ? null : ref.slice('refs/heads/'.length);
 };
 
+/** The commit that `rev` names in the repository at `dir`. Throws `git_failed` when it names no commit. */
+export const commitOf = async (dir: string, rev: string): Promise<string> => {
+  const stdout = await gitMust(dir, 'rev-parse', '--verify', `${rev}^{commit}`);
+  return stdout.trim();
+};
+
 /**
  * Fetches `origin` in the repository at `root`. When `prune` is true, it also removes the tracking branches of the branches that `origin` deleted.
  * Returns a warning that starts with `fetch failed:` when the fetch fails, else null.

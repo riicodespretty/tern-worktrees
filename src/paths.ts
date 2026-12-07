@@ -67,6 +67,9 @@ export type WorktreeOwner = 'tern' | 'omp' | null;
 /** The type of a managed worktree: `linked`, a linked worktree in the worktree root, or `checkout`, an ovnfs checkout of the main checkout. */
 export type WorktreeKind = 'linked' | 'checkout';
 
+/** The `path_conflict` error for `dir`, a path on disk that is not the worktree of `branch`. */
+export const pathConflict = (dir: string, branch: string): CliError => new CliError('path_conflict', `${dir} exists and is not the worktree of ${branch}`, { path: dir });
+
 /** What the omp worktree root depends on: the env vars, the platform, the home directory that omp reads from the OS, and a test for a path on disk. */
 export interface OmpDirsEnv {
   env: Record<string, string | undefined>;

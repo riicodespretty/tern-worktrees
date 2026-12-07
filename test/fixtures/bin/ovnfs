@@ -4,7 +4,8 @@
 # with a `.git` file that points there. So `git rev-parse --git-common-dir` in the checkout does not end in `/.git`, `git worktree list` there
 # shows one entry, the refs and the `origin` remote of <dir> are in the copy, and HEAD is detached at SHA, as with ovnfs. It copies the ignored
 # files of <dir>, adds the remote `ovnfs/N` to <dir>, records the checkout in `$FAKE_OVNFS_DIR/checkouts/N`, and prints the path last.
-# It refuses a name that a checkout holds, and a call without `--name` or `--rev`.
+# It refuses a name that a checkout holds, a name with a character outside `[a-z0-9._-]` (with the message of ovnfs 0.13.1), and a call
+# without `--name` or `--rev`.
 # `ls --json` prints each recorded checkout as ovnfs does. `rm --force N` removes the checkout, its git folder, its record and the remote
 # `ovnfs/N` of the source, as ovnfs does. `rm` without `--force` exits 2: tern-wt always passes it. The fake has no `apply` verb.
 # `$FAKE_OVNFS_FAIL` names a verb that fails. `$FAKE_OVNFS_LOG` gets the arguments of each call, one line for each call.
@@ -48,6 +49,12 @@ new)
 		echo "fake ovnfs: expected new <dir> --name <name> --rev <commit>" >&2
 		exit 2
 	fi
+	case "$name" in
+	*[!abcdefghijklmnopqrstuvwxyz0123456789._-]*)
+		echo "invalid checkout name \"$name\": use lowercase letters, digits, '.', '_' and '-'" >&2
+		exit 1
+		;;
+	esac
 	if [ -f "$state/$name" ]; then
 		echo "exists: checkout $name already exists" >&2
 		exit 1

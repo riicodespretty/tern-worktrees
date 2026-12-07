@@ -12,6 +12,9 @@
 - Add the Worktree widget, `tern-worktrees/worktree`. It shows the branch and the number of changed files of the worktree of the focused pane, as the worktree segment does. Add it to the Tern widget bar with `Edit widgets…`. In Tern 0.9, the worktree segment shows only in the Plugin segments widget of the bar
 - Refresh the worktree index and the worktree rows when an agent ends its turn in a pane. Before, the number of changed files of a worktree stayed the same until a pane got focus or a shell command completed
 - Add `Refresh list` to the branch picker, after `Other repo…`. It fetches the branches and pull requests and opens the picker again with the new list, or opens the new list at once when the background refresh found changes before. A failed refresh opens the last list again. The `Branches refreshed: reopen to see changes` toast changes to `Branches changed: select Refresh list`. Before, you closed and reopened the picker to see a new list
+- Make each new worktree of `create` an ovnfs copy-on-write checkout when `ovnfs` is found. The options file key `checkout` turns this on with `auto`, the default. Linked worktrees, relocation and omp-owned worktrees stay as they are. `create` writes no branch into the main checkout, and an ovnfs error gives `ovnfs_failed`. The checkout name is lowercase, with `-` for each character that ovnfs refuses
+- Add `kind`, `linked` or `checkout`, to the output of `create`. It is null for the main checkout
+- Add the `checkout` key of the options file. `"linked"` makes linked worktrees and starts no ovnfs process
 
 ### Fix
 

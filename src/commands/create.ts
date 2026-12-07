@@ -3,13 +3,16 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, rebuildableSegments, setupCommands } from '../config.ts';
-import { fetchOrigin, gitMust, gitRun, gitSucceeds, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
+import type { Config } from '../config.ts';
+import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
 import { ompSettings, ompWorktreeAdd } from '../omp.ts';
-import { isUnder, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
-import type { WorktreeOwner, WorktreeRoot } from '../paths.ts';
+import { checkoutContaining, checkoutBackend, checkoutName, knownCheckouts, openCheckoutThen, reusableCheckout } from '../ovnfs.ts';
+import type { OvnfsCheckout } from '../ovnfs.ts';
+import { isUnder, pathConflict, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
+import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from '../paths.ts';
 import { CliError } from '../proc.ts';
 import { nameWithOwner } from '../repo-ref.ts';
 import { blocksUnder, focus, ls, newSession, newTab, rename, sessionForRepo, typeInto, waitForPrompt } from '../tern.ts';
@@ -33,12 +36,14 @@ export interface CreatedTab {
 
 /**
  * The output of `create`. `carried` lists the ignored files that a relocation copied into the rebuilt worktree, and is empty otherwise.
+ * `kind` is `linked` for a linked worktree, `checkout` for a checkout, and null for the main checkout.
  * `owner` is `tern` for a tern-managed worktree, `omp` for an omp-owned one and `main` for the main checkout.
  * `setup` holds the setup commands of a new worktree as one `line`. `typed` is true when `create` typed the line into the tab that it opened. `setup` is null for a reused or relocated worktree, and for a repository without setup commands.
  */
 export interface CreateResult {
   branch: string;
   carried: string[];
+  kind: WorktreeKind | null;
   owner: Owner;
   path: string;
   repo: string;
@@ -69,11 +74,17 @@ interface Cleared {
   refusal: string;
 }
 
-/** `clone` is the omp binary when omp clone mode makes the worktrees, else null. */
+/**
+ * `clone` is the omp binary when omp clone mode makes the worktrees, else null. `ovnfs` is the ovnfs binary when ovnfs makes the worktrees, else null.
+ * `checkouts` lists each checkout of `ovnfs ls` when ovnfs makes the worktrees, else none.
+ */
 interface Context {
+  checkouts: OvnfsCheckout[];
   clone: string | null;
+  config: Config;
   fetchWarning: string | null;
   origin: Origin;
+  ovnfs: string | null;
   repoName: string;
   root: string;
   warnings: string[];
@@ -90,10 +101,11 @@ interface Target {
   pr: string | null;
 }
 
-/** `owner` is the {@link worktreeOwner} of `path`, or `main` for the main checkout. `carried` lists the hard-to-rebuild files that a rebuilt relocation copied into the worktree, and is empty otherwise. */
+/** `owner` is the {@link worktreeOwner} of `path`, or `main` for the main checkout. `carried` lists the hard-to-rebuild files that a rebuilt relocation copied into the worktree, and is empty otherwise. `kind` is as in {@link CreateResult}. */
 interface Placed {
   branch: string;
   carried: string[];
+  kind: WorktreeKind | null;
   owner: Owner;
   path: string;
   status: CreateStatus;
@@ -238,7 +250,7 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec): Promise<voi
 
 const assertPathFree = (target: Target): void => {
   if (lstatSync(target.path, { throwIfNoEntry: false })) {
-    throw new CliError('path_conflict', `${target.path} exists and is not the worktree of ${target.branch}`, { path: target.path });
+    throw pathConflict(target.path, target.branch);
   }
 };
 
@@ -309,7 +321,7 @@ const moveOrClear = async (ctx: Context, target: Target, existing: Worktree): Pr
   if (moved.status === 0) {
     return null;
   }
-  const files = await guardWorkToLose(existing.path, 'recreating', ctx.root, rebuildableSegments(loadConfig(), ctx.origin.github));
+  const files = await guardWorkToLose(existing.path, 'recreating', ctx.root, rebuildableSegments(ctx.config, ctx.origin.github));
   const carry: Carry = { files, staging: mkdtempSync(path.join(tmpdir(), 'tern-wt-carry-')) };
   await afterStaging(carry, async () => {
     copyAll(existing.path, carry.staging, carry.files);
@@ -371,7 +383,39 @@ const reuseOmpPrCheckout = async (ctx: Context, target: Target, listed: Worktree
     return null;
   }
   const headRef = await gitRun(ctx.root, 'config', '--get', `branch.${branch}.ompPrHeadRef`);
-  return headRef.status !== 0 || headRef.stdout.trim() === target.branch ? { branch, carried: [], owner: 'omp', path: found.path, status: 'reused' } : null;
+  return headRef.status !== 0 || headRef.stdout.trim() === target.branch ? { branch, carried: [], kind: 'linked', owner: 'omp', path: found.path, status: 'reused' } : null;
+};
+
+/** The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. `<start>` is passed so that `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives. */
+const switchArgs = (spec: AddSpec): string[] => (spec.newBranch === null ? [spec.start] : [...(spec.track ? ['--track'] : []), '-c', spec.newBranch, spec.start]);
+
+/** Reuses the checkout of `target`, or opens a checkout of the main checkout at the start commit and puts it on the branch. Writes nothing to the main checkout. */
+const placeCheckout = async (ctx: Context, bin: string, target: Target): Promise<Placed> => {
+  const name = checkoutName(ctx.root, target.branch);
+  const reused = await reusableCheckout(ctx.checkouts, ctx.root, name, target.branch);
+  if (reused) {
+    if (target.isNew) {
+      throw badArgs(`branch ${target.branch} already exists`);
+    }
+    return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: reused.path, status: 'reused' };
+  }
+  const spec = await addSpec(ctx, target);
+  const { forkPr } = target;
+  const dir = await openCheckoutThen(bin, ctx.root, name, await commitOf(ctx.root, spec.start), async at => {
+    await (forkPr === null ? gitMust(at, 'switch', ...switchArgs(spec)) : ghMustWith({ cwd: at }, 'pr', 'checkout', forkPr, '--branch', target.branch));
+  });
+  await updateWorktreeSubmodules(ctx, dir);
+  return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: dir, status: 'created' };
+};
+
+/** Makes the new worktree of `target`: a checkout when ovnfs makes the worktrees, else a linked worktree, through omp in clone mode. */
+const placeNew = async (ctx: Context, target: Target): Promise<Placed> => {
+  if (ctx.ovnfs !== null) {
+    return await placeCheckout(ctx, ctx.ovnfs, target);
+  }
+  await addWorktree(ctx, target);
+  await updateWorktreeSubmodules(ctx, target.path);
+  return { branch: target.branch, carried: [], kind: 'linked', owner: 'tern', path: target.path, status: 'created' };
 };
 
 const placeWorktree = async (ctx: Context, target: Target, mayRelocate: boolean): Promise<Placed> => {
@@ -382,20 +426,14 @@ const placeWorktree = async (ctx: Context, target: Target, mayRelocate: boolean)
     await gitMust(ctx.root, 'worktree', 'remove', existing.path);
   }
   if (!existing || existing.prunable) {
-    const reused = await reuseOmpPrCheckout(ctx, target, listed);
-    if (reused) {
-      return reused;
-    }
-    await addWorktree(ctx, target);
-    await updateWorktreeSubmodules(ctx, target.path);
-    return { branch: target.branch, carried: [], owner: 'tern', path: target.path, status: 'created' };
+    return (await reuseOmpPrCheckout(ctx, target, listed)) ?? (await placeNew(ctx, target));
   }
   const samePath = isUnder(existing.path, target.path) && isUnder(target.path, existing.path);
   if (samePath || worktreeOwner(ctx.wtRoot, ctx.root, existing.path) === 'omp') {
-    return { branch: target.branch, carried: [], owner: samePath ? 'tern' : 'omp', path: samePath ? target.path : existing.path, status: 'reused' };
+    return { branch: target.branch, carried: [], kind: 'linked', owner: samePath ? 'tern' : 'omp', path: samePath ? target.path : existing.path, status: 'reused' };
   }
   if (existing.main) {
-    return { branch: target.branch, carried: [], owner: 'main', path: existing.path, status: 'reused' };
+    return { branch: target.branch, carried: [], kind: null, owner: 'main', path: existing.path, status: 'reused' };
   }
   if (!mayRelocate) {
     throw new CliError('worktree_exists_elsewhere', `${target.branch} has a worktree at ${existing.path}; pass --relocate to move it to ${target.path}`, {
@@ -404,7 +442,7 @@ const placeWorktree = async (ctx: Context, target: Target, mayRelocate: boolean)
     });
   }
   const carried = await relocate(ctx, target, existing);
-  return { branch: target.branch, carried, owner: 'tern', path: target.path, status: 'relocated' };
+  return { branch: target.branch, carried, kind: 'linked', owner: 'tern', path: target.path, status: 'relocated' };
 };
 
 const openTab = async (ctx: Context, placed: Placed): Promise<CreatedTab> => {
@@ -414,7 +452,7 @@ const openTab = async (ctx: Context, placed: Placed): Promise<CreatedTab> => {
     await focus(existingBlock.block.id);
     return { block: existingBlock.block.id, opened: false, session: existingBlock.session.name };
   }
-  const session = await sessionForRepo(listing, ctx.root);
+  const session = await sessionForRepo(listing, ctx.root, ctx.checkouts);
   const block = session === null ? await newSession(ctx.repoName, placed.path) : await newTab(session.name, placed.path);
   await rename(block, placed.branch);
   return { block, opened: true, session: session?.name ?? ctx.repoName };
@@ -435,7 +473,7 @@ const tryOpenTab = async (ctx: Context, placed: Placed): Promise<CreatedTab | nu
 /** The setup commands of the repository as one line, with ` && ` between them. Null unless the worktree is new and the options file lists commands for the name with owner of its GitHub origin. */
 const setupLine = (ctx: Context, status: CreateStatus): string | null => {
   const repoRef = status === 'created' ? ctx.origin.github : null;
-  const commands = repoRef === null ? [] : setupCommands(loadConfig(), repoRef);
+  const commands = repoRef === null ? [] : setupCommands(ctx.config, repoRef);
   return commands.length === 0 ? null : commands.join(' && ');
 };
 
@@ -470,20 +508,35 @@ const typeSetup = async (ctx: Context, line: string, tab: CreatedTab | null): Pr
  * creates or reuses the tern-managed worktree of a branch or pull request, and opens or focuses its Tern tab.
  * An omp-owned worktree of the branch opens where it is, and so do the omp checkout of a same-repository pull request, on branch `pr-<n>`, and the main checkout.
  * omp clone mode, the omp setting `worktree.clone` in the repository, makes new worktrees through omp.
+ * When ovnfs makes the worktrees (`checkout: "auto"` and `ovnfs` found), each new worktree is a checkout of the main checkout, and clone mode does not apply.
  */
 export const run = async (args: string[]): Promise<CreateResult> => {
   const options = parse(args);
   const { repo, source } = checkOptions(options);
-  const root = await requireRepoRoot(repo);
+  const config = loadConfig();
+  const ovnfs = checkoutBackend(config);
+  const checkouts = await knownCheckouts(config);
+  const root = await requireRepoRoot(checkoutContaining(checkouts, repo)?.source ?? repo);
   const [wtRoot, probe, origin] = await Promise.all([worktreeRoot(), ompSettings(root), readOrigin(root)]);
   const fetchWarning = origin.present ? await fetchOrigin(root, true) : null;
   const warnings = [probe.warning, fetchWarning].filter(warning => warning !== null);
   const clone = probe.settings?.clone === true ? probe.omp : null;
-  const ctx: Context = { clone, fetchWarning, origin, repoName: path.basename(root), root, warnings, wtRoot };
+  const ctx: Context = { checkouts, clone, config, fetchWarning, origin, ovnfs, repoName: path.basename(root), root, warnings, wtRoot };
   const target = await sourceTarget(ctx, source);
   const placed = await placeWorktree(ctx, target, options.relocate);
   const tab = options['no-tab'] ? null : await tryOpenTab(ctx, placed);
   const line = setupLine(ctx, placed.status);
   const setup = line === null ? null : { line, typed: await typeSetup(ctx, line, tab) };
-  return { branch: placed.branch, carried: placed.carried, owner: placed.owner, path: placed.path, repo: root, setup, status: placed.status, tab, warnings: ctx.warnings };
+  return {
+    branch: placed.branch,
+    carried: placed.carried,
+    kind: placed.kind,
+    owner: placed.owner,
+    path: placed.path,
+    repo: root,
+    setup,
+    status: placed.status,
+    tab,
+    warnings: ctx.warnings,
+  };
 };
