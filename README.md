@@ -63,7 +63,7 @@ In a pane of a repository or of one of its worktrees, the command palette (`cmd+
 
 Press Enter on a row to open its worktree tab, as the branch picker does. The rows of a repository show only in its panes.
 
-The rows refresh from local refs, with no network traffic. This refresh runs when a shell command ends in a pane of the repository and when one of its panes gets focus. It also runs after the plugin makes or removes a worktree, for the repository of that worktree only. The fetch from `origin` and the list of open pull requests run at most one time in each Tern auto-fetch interval, the Tern setting `git.auto_fetch_minutes` (5 by default). The rows and the branch picker share one list of branches and pull requests. Each open of the branch picker fetches and lists the pull requests, and the auto-fetch interval starts again from it. Thus the pull request rows also update after an open of the branch picker. When you set `git.auto_fetch_minutes` to 0, Tern auto-fetch is off, the rows refresh from local refs only, and the pull request rows update only after an open of the branch picker.
+The rows refresh from local refs, with no network traffic. This refresh runs when a shell command or an agent turn ends in a pane of the repository, and when one of its panes gets focus. It also runs after the plugin makes or removes a worktree, for the repository of that worktree only. The fetch from `origin` and the list of open pull requests run at most one time in each Tern auto-fetch interval, the Tern setting `git.auto_fetch_minutes` (5 by default). The rows and the branch picker share one list of branches and pull requests. Each open of the branch picker fetches and lists the pull requests, and the auto-fetch interval starts again from it. Thus the pull request rows also update after an open of the branch picker. When you set `git.auto_fetch_minutes` to 0, Tern auto-fetch is off, the rows refresh from local refs only, and the pull request rows update only after an open of the branch picker.
 
 `cmd+shift+w` also opens the branch picker. Use the branch picker to select `New branch…` or `Other repo…`.
 
@@ -122,7 +122,8 @@ A shell that starts in a folder that is not in the worktree root gets none of th
 - A Tern window starts.
 - A pane moves into a worktree in the root that is not on the list.
 - A tab or pane opens in a worktree in the root that is not on the list, for example a tab from `tern-wt create` in a shell. After the refresh, a close of that tab opens the teardown picker when the worktree is tern-managed.
-- A shell command ends, or a pane gets focus, in a worktree on the list.
+- A pane gets focus in a worktree in the root that is not on the list, for example in a tab that a different Tern window opened.
+- A shell command ends, an agent ends its turn, or a pane gets focus, in a worktree on the list.
 
 A refresh from a pane or a shell command runs at most one time in 2 seconds. When the plugin makes or tears down a worktree, the list changes immediately. After a branch switch, a new shell gets the new branch after the next refresh. A shell keeps the variables it started with.
 
