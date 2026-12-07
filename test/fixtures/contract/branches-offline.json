@@ -6,5 +6,5 @@
   "prsFailed": false,
   "repo": "{{repo}}",
   "warnings": [],
-  "worktrees": [{ "branch": "main", "main": true, "managed": false, "owner": null, "path": "{{repo}}" }]
+  "worktrees": [{ "branch": "main", "kind": null, "main": true, "managed": false, "owner": null, "path": "{{repo}}" }]
 }

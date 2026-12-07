@@ -9,7 +9,7 @@ import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
 import { ompSettings, ompWorktreeAdd } from '../omp.ts';
-import { checkoutContaining, checkoutBackend, checkoutName, knownCheckouts, openCheckoutThen, reusableCheckout } from '../ovnfs.ts';
+import { checkoutBackend, checkoutName, knownCheckouts, openCheckoutThen, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
 import { isUnder, pathConflict, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
 import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from '../paths.ts';
@@ -516,7 +516,7 @@ export const run = async (args: string[]): Promise<CreateResult> => {
   const config = loadConfig();
   const ovnfs = checkoutBackend(config);
   const checkouts = await knownCheckouts(config);
-  const root = await requireRepoRoot(checkoutContaining(checkouts, repo)?.source ?? repo);
+  const root = await requireRepoRoot(sourceDirOf(checkouts, repo));
   const [wtRoot, probe, origin] = await Promise.all([worktreeRoot(), ompSettings(root), readOrigin(root)]);
   const fetchWarning = origin.present ? await fetchOrigin(root, true) : null;
   const warnings = [probe.warning, fetchWarning].filter(warning => warning !== null);

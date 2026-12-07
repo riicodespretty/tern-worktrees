@@ -111,13 +111,13 @@ Escape keeps the tab and the worktree.
 
 ### Worktree variables
 
-A shell that starts in a worktree in the worktree root, or in a folder of one, gets three environment variables. The worktree can be tern-managed or omp-owned. The variables are:
+A shell that starts in a worktree in the worktree root, in a managed checkout, or in a folder of one, gets three environment variables. The worktree can be tern-managed or omp-owned. The variables are:
 
 - `TERN_WT_PATH`: the path of the worktree.
 - `TERN_WT_MAIN`: the path of its main checkout.
 - `TERN_WT_BRANCH`: its branch. A shell in a worktree with a detached `HEAD` does not get it.
 
-A shell that starts in a folder that is not in the worktree root gets none of them. The values come from the last refresh of the plugin's list of worktrees, `tern-wt list --all`. The refresh runs at these times:
+A shell that starts in a folder that is not in the worktree root and not in a managed checkout gets none of them. The values come from the last refresh of the plugin's list of worktrees, `tern-wt list --all`. The refresh runs at these times:
 
 - A Tern window starts.
 - A pane moves into a worktree in the root that is not on the list.
@@ -129,11 +129,11 @@ A refresh from a pane or a shell command runs at most one time in 2 seconds. Whe
 
 ### Worktree segment and Worktree widget
 
-When the pane with the focus is in a worktree in the worktree root, or in a folder of one, the worktree segment shows in the Plugin segments widget of the Tern widget bar. The worktree can be tern-managed or omp-owned. The segment shows the branch icon and the branch. When the worktree has `n` changed files, the segment adds `· <n>` and shows in the warning color, for example `⎇ feat · 2`. Without changed files, the segment shows the branch alone, in the muted color. A worktree with a detached `HEAD` shows `detached`.
+When the pane with the focus is in a worktree in the worktree root or in a managed checkout, or in a folder of one, the worktree segment shows in the Plugin segments widget of the Tern widget bar. The worktree can be tern-managed or omp-owned. The segment shows the branch icon and the branch. When the worktree has `n` changed files, the segment adds `· <n>` and shows in the warning color, for example `⎇ feat · 2`. Without changed files, the segment shows the branch alone, in the muted color. A worktree with a detached `HEAD` shows `detached`.
 
 The plugin also offers the Worktree widget, with the same text and the branch icon. Tern shows a widget only when you put it in the widget bar: run `Edit widgets…` from the command palette and add `tern-worktrees/worktree`. The segment shows only while the bar holds the Plugin segments widget.
 
-A pane in a folder that is not in the worktree root shows no segment, and the Worktree widget shows nothing. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](#worktree-variables) gives.
+A pane in a folder that is not in the worktree root and not in a managed checkout shows no segment, and the Worktree widget shows nothing. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](#worktree-variables) gives.
 
 Click the segment or the widget to open the branch picker, as `cmd+shift+w` does.
 
@@ -165,9 +165,11 @@ The checkout has the name `<repo>-<slug>` and is in the ovnfs mount folder, for 
 
 `create` gives `kind: "checkout"` and `owner: "tern"` for a managed checkout. It reuses the managed checkout that is on the branch you ask for. A branch that a linked worktree or the main checkout holds still opens there, and Relocate makes a linked worktree. `tern-wt` does not change omp-owned worktrees: an omp-owned worktree of the branch still opens where it is, with no checkout.
 
-A managed checkout has the name `<repo>-<slug>`, and ovnfs opened it on the main checkout. `create` reuses only a managed checkout. A checkout that an agent or omp opened is not managed. When a checkout of a different folder or of a different branch has the name, `create` gives `path_conflict`. `list` shows no checkout, and `remove` refuses a checkout with `not_managed`.
+A managed checkout has the name `<repo>-<slug>`, and ovnfs opened it on the main checkout. `create` reuses only a managed checkout. A checkout that an agent or omp opened is not managed. When a checkout of a different folder or of a different branch has the name, `create` gives `path_conflict`. `list` and `branches` show the managed checkouts and no other checkout, and `remove` refuses a checkout with `not_managed`.
 
-When ovnfs fails, `create` gives `ovnfs_failed` with the ovnfs message and makes no linked worktree as a fallback. To make linked worktrees, set `"checkout": "linked"`. Then no command starts an ovnfs process. A checkout that `tern-wt` made before stays on disk, and `create` does not reuse it. Set `"checkout": "auto"` again to reuse it.
+When ovnfs checkouts are on and `ovnfs ls` fails, `list`, `branches` and `resolve` fail with `ovnfs_failed` rather than hide the managed checkouts. When only `ovnfs status` fails, `list` still answers: its `checkoutRoot` is the folder of the first checkout, or null with no checkout, and it adds the warning `ovnfs status failed: <message>`. For a folder in a checkout, `resolve`, `branches --repo`, `list --repo` and the session of a new worktree tab use the folder that the checkout was opened on.
+
+When ovnfs fails, `create` gives `ovnfs_failed` with the ovnfs message and makes no linked worktree as a fallback. To make linked worktrees, set `"checkout": "linked"`. Then no command starts an ovnfs process. A checkout that `tern-wt` made before stays on disk, `create` does not reuse it, and `list` and `branches` do not show it. Set `"checkout": "auto"` again to reuse it or list it.
 
 Agents use `ovnfs new` directly for a temporary copy with no tab. `tern-wt` does not list or remove that copy.
 
@@ -224,9 +226,9 @@ A Tern key preset or a different plugin can bind the chord first. When `cmd+shif
 
 - `create`: makes or reuses the tern-managed worktree of a branch or a pull request, or reuses its omp-owned worktree or the main checkout, and opens its tab. Its `owner` field is `tern`, `omp` or `main`. Its `kind` field is `linked` for a linked worktree, `checkout` for a checkout and null for the main checkout. For a new worktree, its `setup` field holds the setup commands. `create` types them into the tab that it opened.
 - `remove`: tears down a tern-managed worktree as the teardown policy says, and closes its tabs. Before it removes anything, it reads what each terminal pane in the worktree runs. A pane that runs a program other than its idle shell, for example an agent or a build, stops it with `busy_tabs`, also with `--force`. A job that an idle shell runs in the background, for example `npm run dev &`, stops it too. `--close-busy-tabs` closes such panes, after the user agrees. A prompt theme that starts a helper process, for example `gitstatusd`, makes an idle shell read busy, and `--close-busy-tabs` then passes it. The pane that runs this `tern-wt remove` is idle only when it is a shell that runs this `tern-wt remove` and nothing else. An agent that runs `remove` in its own pane thus gets `busy_tabs`. In each mode, `remove` keeps its own pane open and gives a warning for it.
-- `list`: lists the tern-managed worktrees, each with its `owner` and its number of `changed` files. `--all` adds the omp-owned worktrees. When git cannot count the changes of a worktree, for example because a submodule has a broken `.git` file, `list` still shows that worktree and adds a warning.
-- `branches`: lists the branches, the open pull requests and the worktrees of a repository, with the owner of each worktree and `main` true for the main checkout. `--offline` reads only local refs, with no fetch and no pull requests.
-- `resolve`: gives the repository root, name and owner of each directory, also for a directory given as `~/…`.
+- `list`: lists the tern-managed worktrees: the linked worktrees and, when ovnfs checkouts are on, the managed checkouts. Each comes with its `kind` (`linked` or `checkout`), its `owner` and its number of `changed` files, and `checkoutRoot` gives the folder that holds the checkouts. `--all` adds the omp-owned worktrees. When git cannot count the changes of a worktree, for example because a submodule has a broken `.git` file, `list` still shows that worktree and adds a warning.
+- `branches`: lists the branches, the open pull requests and the worktrees of a repository, with the type and owner of each worktree and `main` true for the main checkout. A managed checkout has `kind: "checkout"`, and its branch is in `branches` also when the main checkout and `origin` do not have it. `--offline` reads only local refs, with no fetch and no pull requests.
+- `resolve`: gives the repository root, name and owner of each directory, also for a directory given as `~/…`. For a directory in an ovnfs checkout, the root is the main checkout of the repository of the folder the checkout was opened on.
 - `repos`: lists the GitHub repositories of your user and organizations.
 - `clone`: clones a GitHub repository to the clone root.
 - `new-repo`: makes a GitHub repository, then clones it.

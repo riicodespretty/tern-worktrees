@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { repoRoot } from './git.ts';
 import { inspectItems } from './inspection-pool.ts';
 import { isJsonObject, isString } from './json.ts';
-import { checkoutContaining } from './ovnfs.ts';
+import { sourceDirOf } from './ovnfs.ts';
 import type { OvnfsCheckout } from './ovnfs.ts';
 import { envVar, isUnder } from './paths.ts';
 import { CliError, must, run } from './proc.ts';
@@ -196,12 +196,12 @@ export const blocksUnder = (listing: TernListing, dir: string): PlacedBlock[] =>
 export const parkedUnder = (listing: TernListing, dir: string): TernBlock[] => (listing.detached ?? []).filter(block => isIn(dir, block));
 
 /**
- * The first session of `listing` with a block that has its `cwd` in the repository at `root`, or null. A `cwd` in a checkout of `checkouts` counts as the folder
- * that the checkout was opened on. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time.
+ * The first session of `listing` with a block that has its `cwd` in the repository at `root`, or null. A `cwd` in a checkout of `checkouts` counts for the repository
+ * of the folder that the checkout was opened on. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time.
  */
 export const sessionForRepo = async (listing: TernListing, root: string, checkouts: readonly OvnfsCheckout[]): Promise<TernSession | null> => {
   const placed = placedBlocks(listing);
   const cwds = [...new Set(placed.map(({ block }) => cwdOf(block)))];
-  const roots = new Map(await inspectItems(cwds, async cwd => [cwd, cwd === null ? null : await repoRoot(checkoutContaining(checkouts, cwd)?.source ?? cwd)] as const));
+  const roots = new Map(await inspectItems(cwds, async cwd => [cwd, cwd === null ? null : await repoRoot(sourceDirOf(checkouts, cwd))] as const));
   return placed.find(({ block }) => roots.get(cwdOf(block)) === root)?.session ?? null;
 };

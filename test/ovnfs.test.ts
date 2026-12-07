@@ -3,7 +3,19 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { loadConfig } from '../src/config.ts';
 import type { CheckoutMode } from '../src/config.ts';
-import { checkoutBackend, checkoutContaining, checkoutName, findOvnfs, knownCheckouts, listCheckouts, managedCheckouts, openCheckout, removeCheckout } from '../src/ovnfs.ts';
+import {
+  checkoutBackend,
+  checkoutContaining,
+  checkoutMount,
+  checkoutName,
+  findOvnfs,
+  knownCheckouts,
+  listCheckouts,
+  managedCheckouts,
+  openCheckout,
+  removeCheckout,
+  sourceDirOf,
+} from '../src/ovnfs.ts';
 import type { OvnfsCheckout } from '../src/ovnfs.ts';
 import { FIXTURE_BIN, git, ignoreGlobally, ovnfsLog, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
 
@@ -199,6 +211,40 @@ describe('ovnfs', () => {
       ['/m/other', null],
     ])('finds the checkout that holds %s', (dir, expected) => {
       expect(checkoutContaining([first, second], dir)).toStrictEqual(expected);
+    });
+  });
+
+  describe(sourceDirOf, () => {
+    const main = entry('aoyama-a', '/src/aoyama');
+    const nested = entry('aoyama-b', '/m/aoyama-a');
+
+    it.each([
+      ['/m/plain', '/m/plain'],
+      ['/m/aoyama-a/src', '/src/aoyama'],
+      ['/m/aoyama-b/src', '/src/aoyama'],
+    ])('gives the folder that %s stands for', (dir, expected) => {
+      expect(sourceDirOf([main, nested], dir)).toBe(expected);
+    });
+
+    it('stops at the first checkout that it reaches again when two records name each other as source', () => {
+      expect(sourceDirOf([entry('c1', '/m/c2'), entry('c2', '/m/c1')], '/m/c1/src')).toBe('/m/c1');
+    });
+  });
+
+  describe(checkoutMount, () => {
+    it('gives the mount that ovnfs status prints', async () => {
+      const mount = useOvnfs();
+      await expect(checkoutMount(FAKE_OVNFS)).resolves.toBe(mount);
+    });
+
+    it('fails with ovnfs_failed and the message of ovnfs when ovnfs status fails', async () => {
+      vi.stubEnv('FAKE_OVNFS_FAIL', 'status');
+      await expect(checkoutMount(FAKE_OVNFS)).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'fake ovnfs: status failed' });
+    });
+
+    it.each(['not json', 'null', '{"mount":7}'])('fails with ovnfs_failed when ovnfs status prints %s', async status => {
+      const bin = scriptOvnfs(`printf '%s' '${status}'`);
+      await expect(checkoutMount(bin)).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'ovnfs status --json printed no mount' });
     });
   });
 

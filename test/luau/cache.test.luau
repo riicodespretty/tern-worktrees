@@ -8,7 +8,8 @@ local REPO = "/r/app"
 -- The `branches` answer of the CLI for REPO with a worktree of x and the pull request 7.
 local BRANCHES = Stub.fixture("branches", Stub.worktree_vars("x"))
 -- The worktree of y in the `worktrees` of a `branches` answer.
-local Y_WORKTREE = { branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false }
+local Y_WORKTREE =
+	{ branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false, kind = "linked" }
 local UPDATED = Stub.answer(
 	"branches-offline",
 	{ repo = REPO },

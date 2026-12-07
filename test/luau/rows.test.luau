@@ -24,7 +24,9 @@ local LIB_BRANCHES = Stub.answer(
 local OFFLINE = Stub.answer("branches-offline", { repo = REPO }, {
 	default = "dev",
 	branches = { "main", "x", "y" },
-	worktrees = { { branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false } },
+	worktrees = {
+		{ branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false, kind = "linked" },
+	},
 })
 local FAILED = '{"error":{"code":"git_failed","message":"fetch failed"}}'
 -- The `branches` answer of the CLI when `gh pr list` fails, for REPO with a worktree of x.

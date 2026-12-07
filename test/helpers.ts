@@ -214,6 +214,46 @@ export const useOvnfs = (): string => {
   return path.join(activeSandbox().ovnfsDir, 'mount');
 };
 
+/** Opens the checkout `name` of `source` at its HEAD with the fake `ovnfs`, as an agent or `create` can do. Returns its folder. */
+export const addFakeCheckout = async (source: string, name: string): Promise<string> => {
+  const stdout = await must([path.join(FIXTURE_BIN, 'ovnfs'), 'new', source, '--name', name, '--rev', 'HEAD'], 'ovnfs_failed');
+  return stdout.trim();
+};
+
+/** What {@link useOvnfsWrapper} changes in the answers of the fake `ovnfs`. */
+export interface OvnfsWrapper {
+  /** Entries that `ls --json` lists after the checkouts of the fake. */
+  extra?: Json[];
+  /** The text that `status --json` prints. Without it, the wrapper prints the answer of the fake. */
+  status?: string;
+}
+
+/**
+ * Installs a wrapper of the fake `ovnfs` as the ovnfs binary. Its `ls --json` lists the checkouts of the fake in reverse order, then `extra`.
+ * Each other call goes to the fake, which logs it. Returns the folder that holds the checkouts. Call it after {@link useSandbox}.
+ */
+export const useOvnfsWrapper = ({ extra = [], status }: OvnfsWrapper): string => {
+  const bin = path.join(tempDir('ovnfs-wrapper'), 'ovnfs');
+  writeFileSync(
+    bin,
+    `#!${process.execPath}
+const { execFileSync } = require('node:child_process');
+const args = process.argv.slice(2);
+const out = execFileSync(${JSON.stringify(path.join(FIXTURE_BIN, 'ovnfs'))}, args, { encoding: 'utf-8' });
+const status = ${JSON.stringify(status ?? null)};
+if (args[0] === 'ls') {
+  const list = JSON.parse(out);
+  process.stdout.write(JSON.stringify({ ...list, checkouts: [...list.checkouts.reverse(), ...${JSON.stringify(extra)}] }));
+} else {
+  process.stdout.write(args[0] === 'status' && status !== null ? status : out);
+}
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv('TERN_WT_OVNFS', bin);
+  return path.join(activeSandbox().ovnfsDir, 'mount');
+};
+
 /** Makes the fake `gh` print `body` when it gets `args`. */
 export const ghFixture = (args: string[], body: string): void => {
   const key = args.join('_').replaceAll(/[/ ]/gu, '_');

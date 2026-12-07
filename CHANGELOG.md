@@ -15,6 +15,9 @@
 - Make each new worktree of `create` an ovnfs copy-on-write checkout when `ovnfs` is found. The options file key `checkout` turns this on with `auto`, the default. Linked worktrees, relocation and omp-owned worktrees stay as they are. `create` writes no branch into the main checkout, and an ovnfs error gives `ovnfs_failed`. The checkout name is lowercase, with `-` for each character that ovnfs refuses
 - Add `kind`, `linked` or `checkout`, to the output of `create`. It is null for the main checkout
 - Add the `checkout` key of the options file. `"linked"` makes linked worktrees and starts no ovnfs process
+- List each managed checkout in `list`, with `kind: "checkout"`. Add `kind` to each row and `checkoutRoot`, the mount folder of ovnfs, to the output
+- In `branches`, add `kind` to each entry of `worktrees`, list the managed checkouts there, and add the branch of a managed checkout that is not in the main checkout or on `origin`
+- Resolve a folder in an ovnfs checkout to the main checkout of the folder it was opened on, in `resolve`, `branches --repo`, `list --repo` and the session of a new worktree tab. When `ovnfs ls` fails, these commands fail with `ovnfs_failed`. When only `ovnfs status` fails, `list` adds the warning `ovnfs status failed:` and gives the folder of the first checkout as `checkoutRoot`
 
 ### Fix
 

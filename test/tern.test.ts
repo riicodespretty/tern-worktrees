@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { repoRoot } from '../src/git.ts';
 import type { TernBlock } from '../src/tern.ts';
 import { blocksUnder, close, focus, ls, newSession, newTab, rename, sessionForRepo, TERN_APP_BIN, ternBin, typeInto, waitForPrompt } from '../src/tern.ts';
-import { FIXTURE_BIN, tempDir, ternLog, tmpRepo, useSandbox, writeTernListing } from './helpers.ts';
+import { addFakeCheckout, FIXTURE_BIN, tempDir, ternLog, tmpRepo, useSandbox, writeTernListing } from './helpers.ts';
 
 const block = (id: number, cwd: string | null): TernBlock => ({ cwd, id, title: `block ${id}` });
 
@@ -142,6 +142,15 @@ describe('tern', () => {
       await expect(
         Promise.all([sessionForRepo(listing, repo.dir, []), sessionForRepo(listing, otherRepo.dir, []), sessionForRepo(listing, tempDir('none'), [])]),
       ).resolves.toStrictEqual([second, first, null]);
+    });
+
+    it('finds a session whose only block is in a checkout of the repo when that checkout is passed', async () => {
+      const repo = await tmpRepo('aoyama');
+      const checkout = await addFakeCheckout(repo.dir, 'aoyama-b');
+      const work = { id: 1, name: 'work', tabs: [{ blocks: [block(10, checkout)], id: 2, name: 'a' }] };
+      const listing = { sessions: [work] };
+      const checkouts = [{ git: true, name: 'aoyama-b', path: checkout, source: repo.dir }];
+      await expect(Promise.all([sessionForRepo(listing, repo.dir, checkouts), sessionForRepo(listing, repo.dir, [])])).resolves.toStrictEqual([work, null]);
     });
   });
 });
