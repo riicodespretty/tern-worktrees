@@ -1,13 +1,15 @@
 import { closeSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { dirtyFiles, gitlinks, ignoredFiles, recordedSubmoduleCommit, submodules, unpushedCommits } from './git.ts';
+import { branchAndTagTips, dirtyFiles, gitlinks, ignoredFiles, recordedSubmoduleCommit, stashCommits, submodules, unpushedCommits, unpushedCommitsBeyond } from './git.ts';
+import type { WorktreeKind } from './paths.ts';
 import { CliError } from './proc.ts';
 
 /**
- * The operation to stop when the worktree has work to lose. It is `'recreating'` for relocate, or `{ removing }` for teardown. At teardown, a
- * file at the same path in the folder `removing` keeps a copy. Production passes the main checkout. The folder need not hold git objects.
+ * The operation to stop when the worktree has work to lose. It is `'recreating'` for relocate, or `{ removing, kind }` for teardown, where
+ * `kind` is the type of the worktree. At teardown, a file at the same path in the folder `removing` keeps a copy. Production passes the main
+ * checkout. The folder need not hold git objects, but a checkout counts its commits against the local branches and the tags of `removing`.
  */
-export type Guarded = 'recreating' | { removing: string };
+export type Guarded = 'recreating' | { removing: string; kind: WorktreeKind };
 
 /**
  * The path segments of ignored build, install and tool output. An ignored file with one of them in its path, or with a name that ends in
@@ -134,22 +136,37 @@ const retainedCommits = (subs: string[], main: string): Map<string, Promise<stri
 };
 
 /**
- * The changes of the worktree at `dir`, and for each submodule in `subs`, its changes and the commits that no remote branch holds. A commit in the history
- * of the commit that `main` records does not count when the submodule folders of `main` and of `dir` hold that recorded commit.
+ * The entries of the work that only the git folder of a checkout holds: `unpushed <commit>` for each commit of its `HEAD`, branches and tags
+ * that no remote and no local branch or tag of the main checkout `checkout` holds, then `stash <commit>` for each stash entry. None when
+ * `checkout` is null: for a linked worktree, because its commits and stash stay in the repository, and for relocate.
  */
-const changesIn = async (dir: string, subs: string[], main: string): Promise<string[]> => {
-  const [own, nested] = await Promise.all([
+const ownCommitsIn = async (dir: string, checkout: string | null): Promise<string[]> => {
+  if (checkout === null) {
+    return [];
+  }
+  const [commits, stashes] = await Promise.all([unpushedCommitsBeyond(dir, await branchAndTagTips(checkout)), stashCommits(dir)]);
+  return [...commits.map(commit => `unpushed ${commit}`), ...stashes.map(commit => `stash ${commit}`)];
+};
+
+/**
+ * The changes of the worktree at `dir`, the own commits of a checkout ({@link ownCommitsIn}) when `checkout` names its main checkout, and for
+ * each submodule in `subs`, its changes and the commits that no remote branch holds. A commit in the history of the commit that `main` records
+ * does not count when the submodule folders of `main` and of `dir` hold that recorded commit.
+ */
+const changesIn = async (dir: string, subs: string[], main: string, checkout: string | null): Promise<string[]> => {
+  const [own, commits, nested] = await Promise.all([
     dirtyFiles(dir),
+    ownCommitsIn(dir, checkout),
     Promise.all(
       [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
         const subDir = path.join(dir, sub);
         const kept = await retained;
-        const [files, commits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir, kept === null ? [] : [kept])]);
-        return [...files.map(file => `${sub}: ${file}`), ...commits.map(commit => `${sub}: unpushed ${commit}`)];
+        const [files, subCommits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir, kept === null ? [] : [kept])]);
+        return [...files.map(file => `${sub}: ${file}`), ...subCommits.map(commit => `${sub}: unpushed ${commit}`)];
       }),
     ),
   ]);
-  return [...own, ...nested.flat()];
+  return [...own, ...commits, ...nested.flat()];
 };
 
 /**
@@ -177,22 +194,26 @@ const hardToRebuildIn = async (dir: string, subs: string[], segments: readonly s
  * carries none of them.
  *
  * `main` is the main checkout: the commit that its `HEAD` records for a submodule, and each ancestor of it, is not work to lose when the two
- * submodule folders hold that commit. The guard only reads `main`, with `git ls-tree` and `git cat-file -e`.
+ * submodule folders hold that commit. The guard only reads `main`, with `git ls-tree` and `git cat-file -e`, and for a checkout `git for-each-ref`.
  *
  * `rebuildable` holds the path segments that the options file adds to {@link REBUILDABLE} for the repository. They apply to ignored files only.
  *
- * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then for each submodule its
- * `<sub>: <line>` and `<sub>: unpushed <commit>` entries. `hardToRebuild` holds the blocking hard-to-rebuild files, relative to `dir`.
+ * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then for a checkout an
+ * `unpushed <commit>` entry for each commit that no remote and no local branch or tag of the main checkout holds and a `stash <commit>` entry
+ * for each stash entry, then for each submodule its `<sub>: <line>` and `<sub>: unpushed <commit>` entries. `hardToRebuild` holds the blocking
+ * hard-to-rebuild files, relative to `dir`.
  * `files` holds the changes, then a `!! <path>` entry for each blocking hard-to-rebuild file.
  */
 export const guardWorkToLose = async (dir: string, operation: Guarded, main: string, rebuildable: readonly string[]): Promise<string[]> => {
+  const teardown = operation === 'recreating' ? null : operation;
+  const checkout = teardown?.kind === 'checkout' ? teardown.removing : null;
   const subs = await submodules(dir);
-  const [changes, found] = await Promise.all([changesIn(dir, subs, main), hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable])]);
+  const [changes, found] = await Promise.all([changesIn(dir, subs, main, checkout), hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable])]);
   const { blocking, carried, doing }: { blocking: string[]; carried: string[]; doing: string } =
-    operation === 'recreating'
-      ? { blocking: found.uninitialized, carried: found.ignored, doing: operation }
+    teardown === null
+      ? { blocking: found.uninitialized, carried: found.ignored, doing: 'recreating' }
       : {
-          blocking: [...found.ignored, ...found.uninitialized].filter(file => !sameFile(path.join(dir, file), path.join(operation.removing, file))),
+          blocking: [...found.ignored, ...found.uninitialized].filter(file => !sameFile(path.join(dir, file), path.join(teardown.removing, file))),
           carried: [],
           doing: 'removing',
         };

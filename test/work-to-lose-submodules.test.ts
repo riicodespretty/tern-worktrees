@@ -60,7 +60,7 @@ describe('work to lose with submodules', () => {
       await git(dir, 'commit', '--quiet', '-am', 'pin outer release');
       await git(inner, 'tag', '-d', 'v1', 'v2');
       await expect(guardWorkToLose(dir, 'recreating', dir, [])).resolves.toStrictEqual([]);
-      await expect(guardWorkToLose(dir, { removing: dir }, dir, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, { kind: 'linked', removing: dir }, dir, [])).resolves.toStrictEqual([]);
     });
 
     it('uses the recorded outer commit even when the main submodule checkout has advanced', async () => {
@@ -111,7 +111,7 @@ describe('work to lose with submodules', () => {
       const dir = await nestedSubmodules();
       const checkout = await linkedWorktree(dir, '--detach');
       const log = await logGitCalls();
-      await expect(guardWorkToLose(checkout, { removing: dir }, dir, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { kind: 'linked', removing: dir }, dir, [])).resolves.toStrictEqual([]);
       const calls = readLog(log);
       const inMain = calls.filter(call => call.startsWith(`-C ${dir} `) || call.startsWith(`-C ${dir}/`));
       expect(inMain.map(call => call.split(' ').slice(2, 4).join(' ')).toSorted()).toStrictEqual([
@@ -121,6 +121,35 @@ describe('work to lose with submodules', () => {
         'ls-tree --format=%(objectname)',
       ]);
       expect(calls.join('\n')).not.toMatch(/ls-remote|fetch/u);
+    });
+
+    it('reads the commit of a submodule below an ordinary folder of its parent submodule from the commit that the main checkout records for that parent', async () => {
+      const inner = await tmpRepo('inner');
+      const outer = await tmpRepo('outer');
+      await git(outer.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner.origin, 'libs/inner');
+      await git(outer.dir, 'commit', '--quiet', '-m', 'add inner');
+      await git(outer.dir, 'push', '--quiet', 'origin', 'main');
+      const repo = await tmpRepo();
+      await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', outer.origin, 'outer');
+      await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init', '--recursive');
+      await git(repo.dir, 'commit', '--quiet', '-m', 'add outer');
+      const checkout = await linkedWorktree(repo.dir, '--detach');
+      const mainOuter = path.join(repo.dir, 'outer');
+      const mainInner = path.join(mainOuter, 'libs', 'inner');
+      const pushed = await git(mainInner, 'rev-parse', 'HEAD');
+      await git(mainInner, 'commit', '--quiet', '--allow-empty', '-m', 'private release');
+      await git(mainOuter, 'commit', '--quiet', '-am', 'pin private release');
+      await git(repo.dir, 'commit', '--quiet', '-am', 'pin outer');
+      const recordedOuter = await git(mainOuter, 'rev-parse', 'HEAD');
+      await git(path.join(checkout, 'outer'), 'fetch', '--quiet', '--no-tags', '--no-recurse-submodules', mainOuter, 'HEAD');
+      await git(path.join(checkout, 'outer'), 'checkout', '--quiet', recordedOuter.trim());
+      await git(path.join(checkout, 'outer', 'libs', 'inner'), 'fetch', '--quiet', '--no-tags', mainInner, 'HEAD');
+      await git(path.join(checkout, 'outer', 'libs', 'inner'), 'checkout', '--quiet', 'FETCH_HEAD');
+      await git(checkout, 'commit', '--quiet', '-am', 'pin outer');
+      await git(mainInner, 'checkout', '--quiet', pushed.trim());
+      await git(mainInner, 'commit', '--quiet', '--allow-empty', '-m', 'other release');
+      await git(mainOuter, 'commit', '--quiet', '-am', 'pin other release');
+      await expect(guardWorkToLose(checkout, { kind: 'linked', removing: repo.dir }, repo.dir, [])).resolves.toStrictEqual([]);
     });
   });
 
@@ -194,7 +223,9 @@ describe('work to lose with submodules', () => {
     it('keeps the worktree when a gitlink path cannot be decoded without loss', async () => {
       const { checkout, main } = await uninitializedSubmodule();
       await gitShim(`if [ "$3 $5" = 'ls-files --stage' ]; then printf '160000 0000000000000000000000000000000000000000 0\\tvendor-\\377\\0'; exit 0; fi`);
-      const errors = await Promise.all((['recreating', { removing: main }] as const).map(async operation => await rejection(guardWorkToLose(checkout, operation, main, []))));
+      const errors = await Promise.all(
+        (['recreating', { kind: 'linked', removing: main }] as const).map(async operation => await rejection(guardWorkToLose(checkout, operation, main, []))),
+      );
       for (const error of errors) {
         expect([error.code, error.message]).toStrictEqual(['git_failed', expect.stringMatching(/path name.*UTF-8/u)]);
       }
@@ -209,16 +240,16 @@ describe('work to lose with submodules', () => {
       await git(checkout, 'sparse-checkout', 'set', '--no-cone', '/*', '!/docs/');
       await git(checkout, 'checkout', '--quiet', '--detach', 'main');
       await expect(guardWorkToLose(checkout, 'recreating', main, [])).resolves.toStrictEqual([]);
-      await expect(guardWorkToLose(checkout, { removing: main }, main, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, [])).resolves.toStrictEqual([]);
       writeFiles(checkout, { 'vendor/notes.md': 'notes\n' });
-      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      const error = await rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []));
       expect(error.extra).toStrictEqual({ changes: [], existing: checkout, files: ['!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] });
     });
 
     it('stops teardown on each file at each depth', async () => {
       const { checkout, main } = await uninitializedSubmodule();
       writeFiles(checkout, { 'vendor/draft/x.txt': 'draft\n', 'vendor/notes.md': 'notes\n' });
-      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      const error = await rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []));
       expect([error.code, error.message]).toStrictEqual(['dirty_worktree', `${checkout} has work that removing it would lose`]);
       expect(error.extra.changes).toStrictEqual([]);
       expect([error.extra.hardToRebuild].flat().map(String).toSorted()).toStrictEqual(['vendor/draft/x.txt', 'vendor/notes.md']);
@@ -238,25 +269,25 @@ describe('work to lose with submodules', () => {
     it('stops teardown on a file in a folder that is not initialized inside an initialized submodule', async () => {
       const { checkout, main } = await uninitializedNestedSubmodule();
       writeFiles(checkout, { 'outer/inner/notes.md': 'notes\n' });
-      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      const error = await rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []));
       expect(error.extra).toStrictEqual({ changes: [], existing: checkout, files: ['!! outer/inner/notes.md'], hardToRebuild: ['outer/inner/notes.md'] });
     });
 
     it('stops teardown on build output and on the segments of the options file in such a folder', async () => {
       const { checkout, main } = await uninitializedSubmodule();
       writeFiles(checkout, { 'vendor/node_modules/x.js': 'x\n', 'vendor/test-results/r.xml': 'r\n' });
-      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, ['test-results']));
+      const error = await rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, ['test-results']));
       expect([error.extra.hardToRebuild].flat().map(String).toSorted()).toStrictEqual(['vendor/node_modules/x.js', 'vendor/test-results/r.xml']);
     });
 
     it('stops neither operation on an empty folder, and only on the deletion when it is missing', async () => {
       const { checkout, main } = await uninitializedSubmodule();
       await expect(guardWorkToLose(checkout, 'recreating', main, [])).resolves.toStrictEqual([]);
-      await expect(guardWorkToLose(checkout, { removing: main }, main, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, [])).resolves.toStrictEqual([]);
       rmSync(path.join(checkout, 'vendor'), { recursive: true });
       const deleted = { changes: [' D vendor'], existing: checkout, files: [' D vendor'], hardToRebuild: [] };
       await expect(rejection(guardWorkToLose(checkout, 'recreating', main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: deleted });
-      await expect(rejection(guardWorkToLose(checkout, { removing: main }, main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: deleted });
+      await expect(rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: deleted });
     });
 
     it('gives the status of a folder whose parent became a file, as for a missing folder', async () => {
@@ -265,16 +296,16 @@ describe('work to lose with submodules', () => {
       writeFiles(checkout, { lib: 'f\n' });
       const lost = { changes: [' D lib/vendor', '?? lib'], existing: checkout, files: [' D lib/vendor', '?? lib'], hardToRebuild: [] };
       await expect(rejection(guardWorkToLose(checkout, 'recreating', main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: lost });
-      await expect(rejection(guardWorkToLose(checkout, { removing: main }, main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: lost });
+      await expect(rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []))).resolves.toMatchObject({ code: 'dirty_worktree', extra: lost });
     });
 
     it('does not stop teardown on a file with the same bytes at the same path in the main checkout', async () => {
       const { checkout, main } = await uninitializedSubmodule();
       writeFiles(main, { 'vendor/notes.md': 'notes\n' });
       writeFiles(checkout, { 'vendor/notes.md': 'notes\n' });
-      await expect(guardWorkToLose(checkout, { removing: main }, main, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, [])).resolves.toStrictEqual([]);
       writeFiles(checkout, { 'vendor/notes.md': 'edited\n' });
-      await expect(rejection(guardWorkToLose(checkout, { removing: main }, main, []))).resolves.toMatchObject({ extra: { hardToRebuild: ['vendor/notes.md'] } });
+      await expect(rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []))).resolves.toMatchObject({ extra: { hardToRebuild: ['vendor/notes.md'] } });
     });
 
     it('stops both operations on a folder that cannot be read, as one entry', async () => {
@@ -282,7 +313,9 @@ describe('work to lose with submodules', () => {
       writeFiles(checkout, { 'vendor/draft/x.txt': 'draft\n' });
       chmodSync(path.join(checkout, 'vendor', 'draft'), 0o000);
       try {
-        const errors = await Promise.all((['recreating', { removing: main }] as const).map(async operation => await rejection(guardWorkToLose(checkout, operation, main, []))));
+        const errors = await Promise.all(
+          (['recreating', { kind: 'linked', removing: main }] as const).map(async operation => await rejection(guardWorkToLose(checkout, operation, main, []))),
+        );
         const extra = { changes: [], existing: checkout, files: ['!! vendor/draft/'], hardToRebuild: ['vendor/draft/'] };
         expect(errors.map(error => [error.code, error.extra])).toStrictEqual([
           ['dirty_worktree', extra],
@@ -305,7 +338,7 @@ describe('work to lose with submodules', () => {
       await git(checkout, 'commit', '--quiet', '-m', 'pin theirs');
       await gitRun(checkout, 'merge', '--quiet', 'main');
       writeFiles(checkout, { 'vendor/notes.md': 'notes\n' });
-      const error = await rejection(guardWorkToLose(checkout, { removing: main }, main, []));
+      const error = await rejection(guardWorkToLose(checkout, { kind: 'linked', removing: main }, main, []));
       expect(error.extra).toStrictEqual({ changes: ['UU vendor'], existing: checkout, files: ['UU vendor', '!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] });
     });
   });

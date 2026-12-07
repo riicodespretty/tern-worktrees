@@ -24,6 +24,13 @@ const copiesOfMain = async (): Promise<{ dir: string; main: string }> => {
   return { dir, main };
 };
 
+/** Commits in `dir` and gives the short hash of the commit. */
+const commitIn = async (dir: string): Promise<string> => {
+  await git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'local only');
+  const short = await git(dir, 'rev-parse', '--short', 'HEAD');
+  return short.trim();
+};
+
 describe('work to lose', () => {
   beforeEach(() => {
     useSandbox();
@@ -33,7 +40,7 @@ describe('work to lose', () => {
     it('resolves no files for either operation in a clean worktree with pushed submodules', async () => {
       const dir = await nestedSubmodules();
       await expect(guardWorkToLose(dir, 'recreating', dir, [])).resolves.toStrictEqual([]);
-      await expect(guardWorkToLose(dir, { removing: tempDir('main') }, dir, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(dir, { kind: 'linked', removing: tempDir('main') }, dir, [])).resolves.toStrictEqual([]);
     });
 
     it('stops both operations on unpushed commits and changes at each submodule depth, and stops teardown also on an ignored file', async () => {
@@ -51,7 +58,7 @@ describe('work to lose', () => {
       const recreating = await rejection(guardWorkToLose(dir, 'recreating', dir, []));
       expect([recreating.code, recreating.message]).toStrictEqual(['dirty_worktree', `${dir} has work that recreating it would lose`]);
       expect(recreating.extra).toStrictEqual({ changes, existing: dir, files: changes, hardToRebuild: [] });
-      const removing = await rejection(guardWorkToLose(dir, { removing: tempDir('main') }, dir, []));
+      const removing = await rejection(guardWorkToLose(dir, { kind: 'linked', removing: tempDir('main') }, dir, []));
       expect([removing.code, removing.message]).toStrictEqual(['dirty_worktree', `${dir} has work that removing it would lose`]);
       expect(removing.extra).toStrictEqual({ changes, existing: dir, files: [...changes, '!! outer/secret.env'], hardToRebuild: ['outer/secret.env'] });
     });
@@ -73,7 +80,7 @@ describe('work to lose', () => {
     it('lists the submodules once', async () => {
       const dir = await nestedSubmodules();
       const log = await logGitCalls();
-      await guardWorkToLose(dir, { removing: dir }, dir, []);
+      await guardWorkToLose(dir, { kind: 'linked', removing: dir }, dir, []);
       expect(readLog(log).filter(call => call.includes(' submodule foreach '))).toHaveLength(1);
     });
 
@@ -96,7 +103,7 @@ describe('work to lose', () => {
     it('raises git_failed outside a repo', async () => {
       const dir = tempDir('plain');
       await expect(guardWorkToLose(dir, 'recreating', dir, [])).rejects.toMatchObject({ code: 'git_failed' });
-      await expect(guardWorkToLose(dir, { removing: tempDir('main') }, dir, [])).rejects.toMatchObject({ code: 'git_failed' });
+      await expect(guardWorkToLose(dir, { kind: 'linked', removing: tempDir('main') }, dir, [])).rejects.toMatchObject({ code: 'git_failed' });
     });
 
     it('gives relocate each ignored file outside the rebuildable dirs to carry, in submodules at each depth too', async () => {
@@ -176,7 +183,7 @@ describe('work to lose', () => {
 
     it('does not stop teardown on a copy with the same bytes as the file at the same path in the main checkout', async () => {
       const { dir, main } = await copiesOfMain();
-      const error = await rejection(guardWorkToLose(dir, { removing: main }, dir, []));
+      const error = await rejection(guardWorkToLose(dir, { kind: 'linked', removing: main }, dir, []));
       // SAFETY: guardWorkToLose sets `hardToRebuild` to the string[] of blocking files.
       const hardToRebuild = error.extra.hardToRebuild as string[];
       expect(hardToRebuild.toSorted()).toStrictEqual(['.env', 'link.pem', 'only.pem', 'ragged.bin', 'secrets']);
@@ -189,7 +196,7 @@ describe('work to lose', () => {
       const main = tempDir('main');
       writeFiles(main, { 'outer/.env.local': 'SECRET=1\n', 'outer/inner/.env.local': 'SECRET=1\n' });
       writeFiles(dir, { 'outer/.env.local': 'SECRET=1\n', 'outer/inner/.env.local': 'SECRET=2\n' });
-      const error = await rejection(guardWorkToLose(dir, { removing: main }, dir, []));
+      const error = await rejection(guardWorkToLose(dir, { kind: 'linked', removing: main }, dir, []));
       expect(error.extra).toStrictEqual({ changes: [], existing: dir, files: ['!! outer/inner/.env.local'], hardToRebuild: ['outer/inner/.env.local'] });
     });
 
@@ -207,7 +214,7 @@ describe('work to lose', () => {
       const other = await tmpRepo('other');
       await ignoreGlobally('.env');
       writeFileSync(path.join(other.dir, '.env'), 'SECRET=1\n');
-      const hardToRebuildOnly = await rejection(guardWorkToLose(other.dir, { removing: tempDir('main') }, other.dir, []));
+      const hardToRebuildOnly = await rejection(guardWorkToLose(other.dir, { kind: 'linked', removing: tempDir('main') }, other.dir, []));
       expect(hardToRebuildOnly.extra).toStrictEqual({ changes: [], existing: other.dir, files: ['!! .env'], hardToRebuild: ['.env'] });
     });
 
@@ -221,8 +228,83 @@ describe('work to lose', () => {
         writeFileSync(path.join(mainCheckout, name), `${name}\n`);
       }
       const openBefore = readdirSync('/dev/fd').length;
-      await expect(guardWorkToLose(repo.dir, { removing: mainCheckout }, repo.dir, [])).resolves.toStrictEqual([]);
+      await expect(guardWorkToLose(repo.dir, { kind: 'linked', removing: mainCheckout }, repo.dir, [])).resolves.toStrictEqual([]);
       expect(readdirSync('/dev/fd').length - openBefore).toBeLessThan(names.length / 2);
+    });
+  });
+
+  describe('own commits of a checkout', () => {
+    it('stops the teardown of a checkout on its commits that no remote and no local branch of the main checkout holds, after the status lines', async () => {
+      const { dir } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'local only');
+      const short = await git(dir, 'rev-parse', '--short', 'HEAD');
+      const commit = short.trim();
+      const clean = await rejection(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, []));
+      expect(clean.extra).toStrictEqual({ changes: [`unpushed ${commit}`], existing: dir, files: [`unpushed ${commit}`], hardToRebuild: [] });
+      writeFileSync(path.join(dir, 'x'), 'x\n');
+      const dirty = await rejection(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, []));
+      expect(dirty.extra).toMatchObject({ changes: ['?? x', `unpushed ${commit}`] });
+    });
+
+    it('lets a checkout go when a local branch of the main checkout holds its commit', async () => {
+      const { dir } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'kept');
+      await git(main, 'fetch', '--quiet', dir, 'HEAD:refs/heads/keep');
+      await expect(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, [])).resolves.toStrictEqual([]);
+    });
+
+    it('does not count the commit of a detached HEAD in a linked worktree', async () => {
+      const { dir } = await tmpRepo();
+      await git(dir, 'switch', '--quiet', '--detach');
+      await git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'detached');
+      await expect(guardWorkToLose(dir, { kind: 'linked', removing: tempDir('main') }, dir, [])).resolves.toStrictEqual([]);
+    });
+
+    it('counts a checkout commit that only a detached HEAD holds', async () => {
+      const { dir } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'switch', '--quiet', '--detach');
+      const commit = await commitIn(dir);
+      await expect(rejection(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, []))).resolves.toMatchObject({ extra: { changes: [`unpushed ${commit}`] } });
+    });
+
+    it('counts a checkout commit that only a local branch holds, with HEAD on a pushed commit', async () => {
+      const { dir } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'switch', '--quiet', '-c', 'side');
+      const commit = await commitIn(dir);
+      await git(dir, 'switch', '--quiet', 'main');
+      await expect(rejection(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, []))).resolves.toMatchObject({ extra: { changes: [`unpushed ${commit}`] } });
+    });
+
+    it('counts a checkout commit that only a tag holds, and not when the main checkout has that tag', async () => {
+      const { dir } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'switch', '--quiet', '--detach');
+      const commit = await commitIn(dir);
+      await git(dir, 'tag', 'keep');
+      await git(dir, 'switch', '--quiet', 'main');
+      await expect(rejection(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, []))).resolves.toMatchObject({ extra: { changes: [`unpushed ${commit}`] } });
+      await git(main, 'fetch', '--quiet', dir, 'refs/tags/keep:refs/tags/keep');
+      await expect(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, [])).resolves.toStrictEqual([]);
+    });
+
+    it('lists the stash entries of a checkout after its commits and before the submodule entries, and none for a linked worktree', async () => {
+      const dir = await nestedSubmodules();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'push', '--quiet', 'origin', 'main');
+      const commit = await commitIn(dir);
+      writeFileSync(path.join(dir, 'README.md'), 'stashed\n');
+      await git(dir, 'stash', 'push', '--quiet');
+      const stashed = await git(dir, 'rev-parse', '--short', 'refs/stash');
+      writeFileSync(path.join(dir, 'x'), 'x\n');
+      writeFileSync(path.join(dir, 'outer', 'y'), 'y\n');
+      const error = await rejection(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, []));
+      expect(error.extra).toMatchObject({ changes: [' M outer', '?? x', `unpushed ${commit}`, `stash ${stashed.trim()}`, 'outer: ?? y'] });
+      const linked = await rejection(guardWorkToLose(dir, { kind: 'linked', removing: tempDir('main') }, dir, []));
+      expect(linked.extra).toMatchObject({ changes: [' M outer', '?? x', 'outer: ?? y'] });
     });
   });
 });

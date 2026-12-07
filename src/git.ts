@@ -260,6 +260,19 @@ export const unpushedCommits = async (dir: string, retained: readonly string[]):
   return lines(await gitMust(dir, 'rev-list', '--abbrev-commit', 'HEAD', '--branches', '--not', '--remotes', ...held.flat()));
 };
 
+/** The object of each local branch and each tag of the repository at `dir`: a commit, or the tag object of an annotated tag. */
+export const branchAndTagTips = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'for-each-ref', '--format=%(objectname)', 'refs/heads/', 'refs/tags/'));
+
+/**
+ * The short hashes of the commits of `HEAD`, of the local branches and of the tags of the repository at `dir` that no remote branch and no
+ * commit of `held` holds. A commit of `held` that the repository at `dir` does not have does not count.
+ */
+export const unpushedCommitsBeyond = async (dir: string, held: readonly string[]): Promise<string[]> =>
+  lines(await gitMust(dir, 'rev-list', '--abbrev-commit', '--ignore-missing', 'HEAD', '--branches', '--tags', '--not', '--remotes', ...held));
+
+/** The short hash of the commit of each stash entry of the repository at `dir`, newest first. */
+export const stashCommits = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'stash', 'list', '--format=%h'));
+
 /** The entries of the folder at `folder`, or null when it cannot be read. */
 const readFolder = (folder: string): Dirent[] | null => {
   try {
