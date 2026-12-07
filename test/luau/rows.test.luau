@@ -166,6 +166,23 @@ test("an answer for one repository keeps the worktree rows of another repository
 	eq(shown(plugin, libCx), "lib: main", "rows of lib after the app answer")
 end)
 
+test("the worktree rows decide where they show from tables, with no pane record and no agent list", function()
+	local plugin, cx = window(0)
+	trigger(plugin, cx)
+	plugin:answer("branches", BRANCHES, 0, cx)
+	local calls: { string } = {}
+	cx.session.pane = function(_self: any, _id: number): any
+		table.insert(calls, "session:pane")
+		error("session:pane called")
+	end
+	cx.agents.list = function(_self: any): { any }
+		table.insert(calls, "agents:list")
+		error("agents:list called")
+	end
+	eq(shown(plugin, cx), "app: #7 Fix login; app: main; app: x · worktree", "rows for a pane in /r/app")
+	eq(table.concat(calls, "; "), "", "calls of session:pane and agents:list")
+end)
+
 test("the row of a branch with a worktree sends create with --branch=<name>", function()
 	local plugin, cx = window(0)
 	trigger(plugin, cx)

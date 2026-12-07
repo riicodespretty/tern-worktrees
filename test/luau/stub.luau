@@ -78,7 +78,7 @@ type Record = { id: number, name: string, tabs: { number } }
 -- Returns a fake WindowCx for the panes in `panes`. Each `pick` and `prompt` request goes into `cx.asked`. A
 -- request keeps its options in `opts` and its `:next` callback in `next`. To answer a request, the test calls
 -- `next` with `(result, err, cx)`. Each `cx:run(pane, text)` goes into `cx.typed`. `cx.settings:get(key)` returns
--- `opts.settings[key]`, else nil.
+-- `opts.settings[key]`, else nil. `cx.agents:list()` returns `cx.agentBlocks`, else `{}`.
 --
 -- The fake window keeps its state over `panes`, which holds the panes and their tabs:
 -- - `cx.records`: the sessions from `opts.sessions` (default one session `{ id = 1, name = "main" }`), each with its
@@ -247,6 +247,11 @@ function Stub.cx(panes: { Pane }, focused: number?, opts: CxOptions?): any
 		settings = {
 			get = function(_self: any, key: string): any
 				return settings[key]
+			end,
+		},
+		agents = {
+			list = function(_self: any): { any }
+				return cx.agentBlocks or {}
 			end,
 		},
 		session = {

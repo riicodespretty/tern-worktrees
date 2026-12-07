@@ -21,6 +21,7 @@
 - Let a worktree go when `HEAD` of the main checkout records the commit of its submodule, or a commit after it. An example is a release tag that no remote branch holds. Before, `remove` and Relocate stopped with `dirty_worktree`. The check fetches nothing, and a tag alone does not keep a commit. `tern-wt` needs git 2.36 or a newer version (#103)
 - Stop `remove` and Relocate on files in a submodule folder that is not initialized, at each depth. Before, git did not list these files, so a teardown deleted them and Relocate left them behind. A copy with the same bytes in the main checkout does not stop a teardown
 - Refuse `tern-wt remove` with `busy_tabs` when a pane in the worktree runs a program other than its idle shell, or a job in the background, also with `--force`. Pass `--close-busy-tabs` after the user agrees. The pane that runs this `tern-wt remove` passes only when it is a shell that runs nothing else, and it stays open with a warning. The Carly `remove` export gets `closeBusyTabs` as its third argument. Before, `remove` closed a running agent without a warning (#105)
+- Open the branch picker for the repository of the pane with the focus, from the hotkey and the worktree segment. A pane with no working directory uses its agent's directory, then a different pane of its tab. Before, the picker opened for the first repository of the session, so `New branch…` could make a worktree in a different repository
 
 ### Config
 
