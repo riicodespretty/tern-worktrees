@@ -26,6 +26,9 @@ export const gitSucceeds = async (dir: string, ...args: string[]): Promise<boole
   return result.status === 0;
 };
 
+/** Tells if `ref` names an object in the repository at `dir`. */
+export const hasRef = async (dir: string, ref: string): Promise<boolean> => await gitSucceeds(dir, 'rev-parse', '--verify', '--quiet', ref);
+
 /** Tells if `commit` is an ancestor of `of` in the repository at `dir`, or the same commit. */
 export const isAncestor = async (dir: string, commit: string, of: string): Promise<boolean> => await gitSucceeds(dir, 'merge-base', '--is-ancestor', commit, of);
 
