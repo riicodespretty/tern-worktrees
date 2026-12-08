@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, rebuildableSegments, setupCommands } from '../config.ts';
 import type { Config } from '../config.ts';
-import { fetchOrigin, gitMust, gitRun, gitSucceeds, requireBranchName, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
+import { fetchOrigin, gitMust, gitRun, hasRef, requireBranchName, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
@@ -202,11 +202,9 @@ const startPoint = async (ctx: Context): Promise<string> => {
   return ctx.origin.present ? `origin/${name}` : name;
 };
 
-const hasRef = async (ctx: Context, ref: string): Promise<boolean> => await gitSucceeds(ctx.root, 'rev-parse', '--verify', '--quiet', ref);
-
 const checkBranch = async (ctx: Context, target: Target): Promise<void> => {
   await requireBranchName(ctx.root, target.branch);
-  if (target.isNew && ((await hasRef(ctx, `refs/heads/${target.branch}`)) || (await hasRef(ctx, `refs/remotes/origin/${target.branch}`)))) {
+  if (target.isNew && ((await hasRef(ctx.root, `refs/heads/${target.branch}`)) || (await hasRef(ctx.root, `refs/remotes/origin/${target.branch}`)))) {
     throw badArgs(`branch ${target.branch} already exists`);
   }
 };
@@ -218,10 +216,10 @@ const addSpec = async (ctx: Context, target: Target): Promise<AddSpec> => {
   if (target.isNew) {
     return { detach: false, newBranch: target.branch, start: await startPoint(ctx), track: false };
   }
-  if (await hasRef(ctx, `refs/heads/${target.branch}`)) {
+  if (await hasRef(ctx.root, `refs/heads/${target.branch}`)) {
     return { detach: false, newBranch: null, start: target.branch, track: false };
   }
-  if (await hasRef(ctx, `refs/remotes/origin/${target.branch}`)) {
+  if (await hasRef(ctx.root, `refs/remotes/origin/${target.branch}`)) {
     return { detach: false, newBranch: target.branch, start: `origin/${target.branch}`, track: true };
   }
   if (target.pr === null) {

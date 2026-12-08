@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { commitOf, currentBranch, gitMust, gitRun, gitSucceeds, isAncestor } from './git.ts';
+import { commitOf, currentBranch, gitMust, gitRun, hasRef, isAncestor } from './git.ts';
 import { inspectItems } from './inspection-pool.ts';
 import { isJsonObject, isString } from './json.ts';
 import { findExecutable } from './omp.ts';
@@ -291,7 +291,7 @@ const finishLeft = async (site: CheckoutSite, place: CheckoutPlace, dir: string,
     return;
   }
   await copyStartRef(dir, site.root, place.start);
-  const hasOwn = await gitSucceeds(dir, 'rev-parse', '--verify', '--quiet', `refs/heads/${place.branch}`);
+  const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
   if (hasOwn && place.isNew) {
     await gitMust(dir, 'branch', '-D', '--', place.branch);
   }
