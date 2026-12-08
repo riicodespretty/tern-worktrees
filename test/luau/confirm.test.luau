@@ -279,7 +279,7 @@ test(
 			cx
 		)
 		eq(#cx.asked, 2, "pickers and prompts opened")
-		local title = "Teardown failed: 1 file with work to lose: unpushed abc1234"
+		local title = "Teardown failed: 1 commit with work to lose: unpushed abc1234"
 		eq(cx.toasts[#cx.toasts].title, title, "toast title")
 		eq(cx.asked[2].opts.placeholder, title, "placeholder")
 		eq(cx.asked[2].opts.items[2].detail, "discards uncommitted work and unpushed commits", "items[2].detail")
@@ -462,6 +462,16 @@ test("a failed teardown reads changes and hardToRebuild, not files", function()
 	end)
 	local _, cx = fail_teardown(answer)
 	local title = "Teardown failed: 2 files with work to lose: ?? junk.txt; ignored, hard to rebuild: .env"
+	eq(cx.toasts[#cx.toasts].title, title, "toast title")
+end)
+
+test("a failed teardown counts unpushed and stash entries as commits, not files", function()
+	local _, cx = fail_teardown(
+		'{"error":{"code":"dirty_worktree","message":"x","existing":"'
+			.. WORKTREE
+			.. '","files":[],"changes":["M a.txt","unpushed 1a2b3c4","stash 5d6e7f8"],"hardToRebuild":[]}}'
+	)
+	local title = "Teardown failed: 1 file and 2 commits with work to lose: M a.txt, unpushed 1a2b3c4, stash 5d6e7f8"
 	eq(cx.toasts[#cx.toasts].title, title, "toast title")
 end)
 

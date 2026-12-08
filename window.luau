@@ -652,17 +652,28 @@ local function replace_plain(text: string, old: string, new: string): string
 	return table.concat(parts)
 end
 
-type DirtyListing = { changes: { string }, ignored: { string }, omitted: number }
+type DirtyListing = { changes: { string }, ignored: { string }, omitted: number, commits: number }
 
--- The files of a `dirty_worktree` error `err` that a toast shows: its `changes`, its `hardToRebuild` files as
--- `ignored`, and how many of them the cap leaves out.
+-- True for an entry of `changes` that names a commit: `unpushed <commit>`, `stash <commit>` or `<sub>: unpushed <commit>`.
+local function is_commit(entry: string): boolean
+	return string.find(entry, "^unpushed ") ~= nil
+		or string.find(entry, "^stash ") ~= nil
+		or string.find(entry, ": unpushed ") ~= nil
+end
+
+-- The entries of a `dirty_worktree` error `err` that a toast shows: its `changes`, its `hardToRebuild` files as
+-- `ignored`, how many of them the cap leaves out, and how many of all `changes` name a commit.
 local function list_dirty_files(err: CliError): DirtyListing
-	local shown: DirtyListing = { changes = {}, ignored = {}, omitted = 0 }
+	local shown: DirtyListing = { changes = {}, ignored = {}, omitted = 0, commits = 0 }
 	local changes: { string } = {}
 	local ignored: { string } = {}
 	if type(err.changes) == "table" then
 		for _, entry in ipairs(err.changes) do
-			table.insert(changes, tostring(entry))
+			local text = tostring(entry)
+			table.insert(changes, text)
+			if is_commit(text) then
+				shown.commits += 1
+			end
 		end
 	end
 	if type(err.hardToRebuild) == "table" then
@@ -693,8 +704,15 @@ local function dirty_summary(shown: DirtyListing): string
 	if total == 0 then
 		return ""
 	end
-	local noun = if total == 1 then " file" else " files"
-	return total .. noun .. " with work to lose: " .. table.concat(parts, "; ")
+	local counts: { string } = {}
+	local files = total - shown.commits
+	if files > 0 then
+		table.insert(counts, files .. (if files == 1 then " file" else " files"))
+	end
+	if shown.commits > 0 then
+		table.insert(counts, shown.commits .. (if shown.commits == 1 then " commit" else " commits"))
+	end
+	return table.concat(counts, " and ") .. " with work to lose: " .. table.concat(parts, "; ")
 end
 
 -- The cause of a failed `remove` of the worktree at `path`: the files with work to lose of a `dirty_worktree`, else
@@ -1413,8 +1431,12 @@ local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: Is
 	end)
 end
 
+-- The longest clipboard text that the issue prompt reads as an issue reference.
+local MAX_ISSUE_TEXT = 200
+
 -- Opens the issue prompt from `root`. It reads the clipboard with `pbpaste`, and prefills the prompt only when the
--- clipboard holds the URL of an issue.
+-- clipboard holds the URL of an issue. A clipboard text of more than one line or more than `MAX_ISSUE_TEXT` bytes, or
+-- one that `issue-ref` fails to parse, opens the prompt with no value.
 local function from_issue(cx: WindowCx, root: string?)
 	local function ask(cx2: WindowCx, value: string?)
 		prompt_text(
@@ -1434,11 +1456,14 @@ local function from_issue(cx: WindowCx, root: string?)
 			return
 		end
 		local text = (string.gsub(res.stdout, "^%s*(.-)%s*$", "%1"))
-		if res.status ~= 0 or text == "" then
+		if res.status ~= 0 or text == "" or #text > MAX_ISSUE_TEXT or string.find(text, "\n", 1, true) ~= nil then
 			ask(cx2, nil)
 			return
 		end
-		issue_ref(text, function(ref, cx3)
+		cli_or_else({ "issue-ref", "--", text }, function(cx3)
+			ask(cx3, nil)
+		end, function(res2: { ref: IssueRef? }, cx3)
+			local ref = res2.ref
 			ask(cx3, if ref ~= nil and ref.repo ~= nil and ref.kind == "issue" then text else nil)
 		end)
 	end)

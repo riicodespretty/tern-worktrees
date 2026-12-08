@@ -502,6 +502,24 @@ test("an empty or failed clipboard read opens the issue prompt with no issue-ref
 	end
 end)
 
+test("a long or multi-line clipboard opens the issue prompt with no issue-ref", function()
+	for _, text in { string.rep("x", 300), ISSUE .. "\n" .. ISSUE } do
+		local plugin, cx = paste_issue(text)
+		eq(#plugin:pending("issue-ref"), 0, "issue-ref runs")
+		eq(cx.asked[2].kind, "prompt", "issue prompt")
+		eq(cx.asked[2].opts.value, nil, "issue prefill")
+	end
+end)
+
+test("a failed issue-ref of the clipboard opens the issue prompt with no toast", function()
+	local plugin, cx = paste_issue("private clipboard text")
+	local toasts = #cx.toasts
+	plugin:answer("issue-ref", '{"error":{"code":"bad_args","message":"spawn failed"}}', 1, cx)
+	eq(#cx.toasts, toasts, "toasts")
+	eq(cx.asked[2].kind, "prompt", "issue prompt")
+	eq(cx.asked[2].opts.value, nil, "issue prefill")
+end)
+
 for _, clipboard in { "- item", "--secret" } do
 	test("From issue safely parses option-like clipboard text " .. clipboard, function()
 		local plugin, cx = paste_issue(clipboard)
