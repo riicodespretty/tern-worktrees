@@ -42,19 +42,21 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Where a process runs and the env vars it gets on top of `process.env`. */
+/** Where a process runs, the env vars it gets on top of `process.env`, and the text it reads on its standard input. */
 export interface RunOptions {
   cwd?: string;
   env?: Record<string, string>;
+  input?: string;
 }
 
 /**
- * Runs `argv`, waits for it to exit, and returns its output.
+ * Runs `argv`, waits for it to exit, and returns its output. The process reads `opts.input` on its standard input, then end of file. A process that exits
+ * before it reads all of `opts.input` gives its exit status, not the error of the write.
  * A command that fails to start gives status 127 with the spawn error in `stderr`. A command that a signal stops gives status 1.
  */
 export const run = async (argv: string[], opts: RunOptions = {}): Promise<RunResult> => {
   const [command, ...args] = argv;
-  const child = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env } });
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
   child.stdout.on('data', (chunk: Buffer) => {
@@ -63,6 +65,9 @@ export const run = async (argv: string[], opts: RunOptions = {}): Promise<RunRes
   child.stderr.on('data', (chunk: Buffer) => {
     stderr.push(chunk);
   });
+  // oxlint-disable-next-line no-empty-function -- The exit status of the process tells the result, not a write to a process that exited.
+  child.stdin.on('error', () => {});
+  child.stdin.end(opts.input);
   try {
     await once(child, 'close');
   } catch (error) {

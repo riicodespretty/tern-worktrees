@@ -340,18 +340,19 @@ export const stashCommits = async (dir: string): Promise<CommitId[]> => commitId
 
 /**
  * The full hashes of `commits` that the repository at `dir` holds. It holds a commit when its object store has the commit, also with no ref
- * on it, unless only the remote-tracking refs of the ovnfs remotes (`refs/remotes/ovnfs/*`) hold it: `ovnfs rm` removes those refs.
+ * on it, unless only the remote-tracking refs of the ovnfs remotes (`refs/remotes/ovnfs/*`) hold it: `ovnfs rm` removes those refs. git reads
+ * `commits` on its standard input, so the length of the list does not change the command line.
  */
 export const heldCommits = async (dir: string, commits: readonly string[]): Promise<Set<string>> => {
-  if (commits.length === 0) {
-    return new Set();
-  }
   const [present, onlyOvnfs] = await Promise.all([
-    gitMust(dir, 'rev-list', '--no-walk', '--ignore-missing', ...commits),
+    must(['git', '-C', dir, 'cat-file', '--batch-check=%(objecttype) %(objectname)'], 'git_failed', { input: commits.map(commit => `${commit}\n`).join('') }),
     gitMust(dir, 'rev-list', '--glob=refs/remotes/ovnfs', '--not', '--exclude=refs/remotes/ovnfs/*', '--all'),
   ]);
   const leaving = new Set(lines(onlyOvnfs));
-  return new Set(lines(present).filter(commit => !leaving.has(commit)));
+  const found = lines(present)
+    .filter(line => line.startsWith('commit '))
+    .map(line => line.slice('commit '.length));
+  return new Set(found.filter(commit => !leaving.has(commit)));
 };
 
 /** The entries of the folder at `folder`, or null when it cannot be read. */

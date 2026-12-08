@@ -1,63 +1,95 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { commitOf, gitMust, gitRun, hasRef, heldCommits, isAncestor } from './git.ts';
 import { openCheckout, removeCheckout } from './ovnfs.ts';
 import type { OvnfsCheckout } from './ovnfs.ts';
-import { CliError } from './proc.ts';
+import { CliError, run } from './proc.ts';
 import { guardCheckoutToFinish } from './work-to-lose.ts';
 
-/** The process id that the lock file `file` names when that process runs, else null: a file that names no process id above 0, or a process that stopped. */
-const liveHolder = (file: string): number | null => {
-  let pid = 0;
-  try {
-    pid = Number(String(readFileSync(file)));
-    if (pid <= 0) {
-      return null;
-    }
-    process.kill(pid, 0);
-    return pid;
-  } catch (error) {
-    // SAFETY: `readFileSync` and `process.kill` throw a Node.js system error, which has a `code`.
-    return (error as NodeJS.ErrnoException).code === 'EPERM' ? pid : null;
-  }
+/** The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id. */
+const startOf = async (pid: string): Promise<string | null> => {
+  const result = await run(['ps', '-o', 'lstart=', '-p', pid]);
+  return result.status === 0 ? result.stdout.trim() : null;
 };
 
 /**
- * Makes the lock file `file` with the process id of this process. When `file` is on disk, it throws `path_conflict` with `file` as `path` while
- * the process that the file names runs. Else that lock is stale: it removes the file and tries again.
+ * The process id that the lock text `text` names when that process runs with the start time that the text records, else null. A process of
+ * a different user counts too. A different start time, or none, is a process that got the id of a holder that stopped.
  */
-const takeLock = (file: string, name: string): void => {
+const liveHolder = async (text: string): Promise<string | null> => {
+  const [pid, start] = text.split('\n');
+  return (await startOf(pid)) === start ? pid : null;
+};
+
+/**
+ * Takes away the lock file `file` when it is stale, one time. It reads the lock, moves it to `aside`, and removes it there when it still holds
+ * the text it read. A different text is the lock of a second `create` that got the stale lock first, so it puts that lock back. Throws
+ * `path_conflict` with `file` as `path` when the process that the lock names runs.
+ */
+const takeOver = async (file: string, aside: string, name: string): Promise<void> => {
+  const seen = readFileSync(file, 'utf-8');
+  const holder = await liveHolder(seen);
+  if (holder !== null) {
+    throw new CliError('path_conflict', `${file} holds the checkout ${name} for the tern-wt process ${holder}`, { path: file });
+  }
+  renameSync(file, aside);
+  if (readFileSync(aside, 'utf-8') !== seen) {
+    linkSync(aside, file);
+  }
+  rmSync(aside);
+};
+
+/**
+ * Links the lock file `file` to `draft`, which holds the text of the lock of this process, so no reader sees the lock without its text. A
+ * lock on disk that is stale goes first ({@link takeOver}). A lock that goes away while this process reads or moves it lets it try again.
+ */
+const takeLock = async (file: string, draft: string, name: string): Promise<void> => {
   try {
-    writeFileSync(file, String(process.pid), { flag: 'wx' });
+    linkSync(draft, file);
+    return;
   } catch (error) {
-    // SAFETY: `writeFileSync` throws a Node.js system error, which has a `code`.
+    // SAFETY: `linkSync` throws a Node.js system error, which has a `code`.
     if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
       throw error;
     }
-    const holder = liveHolder(file);
-    if (holder !== null) {
-      throw new CliError('path_conflict', `${file} holds the checkout ${name} for the tern-wt process ${holder}`, { path: file });
-    }
-    rmSync(file, { force: true });
-    takeLock(file, name);
   }
+  try {
+    await takeOver(file, `${draft}.stale`, name);
+  } catch (error) {
+    // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  await takeLock(file, draft, name);
 };
 
 /**
  * Runs `work` while this process holds the lock of the checkout `name`: the file `<system temp folder>/tern-wt-locks/<name>.lock`, which holds
- * the process id of the `create`. Throws `path_conflict` with the lock file as `path` when a running process holds the lock. A lock of a process
- * that stopped is stale, and this process gets it. Removes the lock when `work` stops. `create` holds it from the lookup of the checkout to the
- * end of its branch step, so a second `create` does not finish a checkout that this one opens.
+ * the process id of the `create` and the start time of that process. Throws `path_conflict` with the lock file as `path` when a running process
+ * holds the lock. A lock of a process that stopped is stale, and this process gets it. When `work` stops, it removes the lock if the lock still
+ * holds its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does not finish a
+ * checkout that this one opens.
  */
 export const holdCheckout = async <T>(name: string, work: (name: string) => Promise<T>): Promise<T> => {
   const file = path.join(tmpdir(), 'tern-wt-locks', `${name}.lock`);
   mkdirSync(path.dirname(file), { recursive: true });
-  takeLock(file, name);
+  const own = `${process.pid}\n${await startOf(String(process.pid))}`;
+  const draft = `${file}.${randomUUID()}`;
+  writeFileSync(draft, own);
+  try {
+    await takeLock(file, draft, name);
+  } finally {
+    rmSync(draft);
+  }
   try {
     return await work(name);
   } finally {
-    rmSync(file, { force: true });
+    if (existsSync(file) && readFileSync(file, 'utf-8') === own) {
+      rmSync(file, { force: true });
+    }
   }
 };
 
