@@ -32,7 +32,7 @@ Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your age
   </tr>
   <tr>
     <td width="33%" valign="top">🛡️ <b>Teardown that keeps your work</b><br>Close a worktree tab to keep or tear down the worktree, and work to lose, for example an ignored <code>.env</code>, stops the teardown.</td>
-    <td width="33%" valign="top">📍 <b>Worktree widget</b><br>Put the Worktree widget in the widget bar to see the branch and the number of changed files of the worktree that has the focus.</td>
+    <td width="33%" valign="top">📍 <b>Worktree widget</b><br>Put the worktree widget in the widget bar to see the branch and the number of changed files of the worktree that has the focus.</td>
     <td width="33%" valign="top">🤖 <b>Same CLI for agents</b><br>A worktree that an agent makes with <code>tern-wt create</code> opens as a tab that you see, unless the agent passes <code>--no-tab</code>.</td>
   </tr>
 </table>
@@ -67,7 +67,7 @@ rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 
 An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. When that link is there, the plugin offers to remove it. `tern plugin remove` keeps the plugin data folder with the options file.
 
-`bin/tern-wt` runs the `bun` of `PATH`. When Tern starts from the Dock, with no shell `PATH`, it looks for `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
+`bin/tern-wt` runs the `bun` of `PATH`. Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of your login shell. When that `PATH` has no `bun`, `bin/tern-wt` looks for `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
 
 </details>
 
@@ -80,10 +80,10 @@ An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. Whe
 The branch picker shows `New branch…`, `From issue…`, `Other repo…` and `Refresh list` first, then the open pull requests and the branches.
 
 <p align="center">
-  <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the Worktree widget showing feat/checkout-flow · 2" width="800">
+  <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the worktree widget showing feat/checkout-flow · 2" width="800">
 </p>
 
-The Worktree widget shows the branch of the worktree that has the focus, with its 2 changed files.
+The worktree widget shows the branch of the worktree that has the focus, with its 2 changed files.
 
 <p align="center">
   <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="800">
@@ -132,7 +132,7 @@ Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy w
 
 ## 📚 Docs
 
-- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment and the Worktree widget.
+- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment and the worktree widget.
 - [Options file](docs/Options-file.md): the keys of `config.json` and the `cmd+shift+w` binding.
 - [Worktree variables](docs/Worktree-variables.md): the environment variables that a shell in a worktree gets.
 - [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md): the worktree root and clone mode of omp, and the ovnfs checkouts.
