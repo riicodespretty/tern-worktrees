@@ -8,7 +8,7 @@
 
 The first open of the branch picker for a repository in a Tern window waits for its branches and pull requests, with a `Loading branches…` toast. When the list is ready, a `Branches loaded` toast replaces it. Each subsequent open shows the last list at once and gets a new list in the background, with a `Refreshing branches…` toast. When the new list has changes, a `Branches changed: select Refresh list` toast shows, else `Branches refreshed: no changes`.
 
-Select `Refresh list` to see a new list. Its icon is `repeat`. When the background refresh found changes before, the picker opens again with them at once. Else the picker closes, a `Refreshing branches…` toast shows, and the picker opens again with the new list and a `Branches refreshed` or `Branches refreshed: no changes` toast. When the refresh fails, an error toast gives the cause, and the picker opens again with the last list. The filter text that you typed does not stay.
+Select `Refresh list` to see a new list. Its icon is `repeat`. When the background refresh found changes before, the picker opens again with them at once. Else the picker closes, and the plugin gets a new list. A `Refreshing branches…` toast shows when the refresh starts a run, or joins a background run with no toasts. When the refresh joins the run of an open that shows that toast, no second toast shows. The picker then opens again with the new list and a `Branches refreshed` or `Branches refreshed: no changes` toast. When the refresh fails, an error toast gives the cause, and the picker opens again with the last list. The filter text that you typed does not stay.
 
 While `tern-wt` makes the worktree, a `Creating worktree <branch>…` toast shows, or `Reusing worktree <branch>…` when the branch has a worktree. When it is done, a `Created worktree` or `Reused worktree` toast replaces it. The worktree tab opens with the name of the branch, in the session of its repository, else in a new session named after the repository. When the worktree has a tab, the plugin focuses that tab. The `Created worktree` or `Reused worktree` toast shows when the tab opens, before the plugin types the setup line. When the setup line cannot run, a `Setup not run: …` toast then replaces it and stays.
 
@@ -47,11 +47,11 @@ A branch can have a worktree that is not in the worktree root, for example from 
 
 When git refuses the move, `tern-wt` makes the worktree again in the root with plain `git worktree add`, also in omp clone mode. Four types of work to lose in the first worktree stop the rebuild: a change, a new file that git does not track, a submodule commit that is work to lose, and a file in a submodule folder that is not initialized. Then the worktree stays where it is, and a message lists that work.
 
-The submodule check is local. A submodule commit that no remote branch holds is work to lose, with one exception: `HEAD` of the main checkout records that commit, or a commit after it, for that submodule, at each depth, and the submodule folders of the main checkout and of the worktree hold the recorded commit. `tern-wt` does not need to fetch a release tag. A release tag does not count as holding a commit.
+The submodule check is local. A submodule commit that no remote branch holds is work to lose, with one exception: `HEAD` of the main checkout records that commit, or a commit after it, for that submodule, at each depth, and the history of a ref or of `HEAD` in the submodule folder of the main checkout holds the recorded commit. The submodule folder of the worktree must hold that commit too. `tern-wt` does not need to fetch a release tag. A release tag does not count as holding a commit.
 
 An omp-owned worktree of the branch needs no relocation: `tern-wt` opens its tab where it is.
 
-Ignored files that are hard to rebuild, for example `.env` or `*.pem`, do not stop the rebuild. `tern-wt` copies them into the new worktree, in the submodules too, and lists them in `carried`. When a step after the copy fails, the error names the temporary folder that keeps the copies. Ignored build, install and tool output stays behind. An ignored file is such output in each of these cases:
+Ignored files that are hard to rebuild, for example `.env` or `*.pem`, do not stop the rebuild. `tern-wt` copies them into the new worktree, in the submodules too, and lists them in `carried`. An ignored folder with a repository of its own goes whole, and its entry in `carried` ends with `/`. When a step after the copy fails, the error names the temporary folder that keeps the copies. Ignored build, install and tool output stays behind. An ignored file is such output in each of these cases:
 
 - A part of its path is `node_modules`, `dist`, `build`, `coverage`, `.DS_Store`, `.cache`, `.next`, `.nuxt`, `.output`, `.turbo`, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `__pycache__` or `.venv`.
 - A part of its path is a segment that the `rebuildable` key of the options file lists for the repository.
@@ -82,26 +82,26 @@ When the teardown fails, for example because of uncommitted changes, a new file 
 
 Escape keeps the tab and the worktree.
 
-## Worktree segment and Worktree widget
+## Worktree segment and worktree widget
 
 When the pane with the focus is in a worktree in the worktree root or in a managed checkout, or in a folder of one, the worktree segment shows in the Plugin segments widget of the Tern widget bar. This holds for a managed worktree and for an omp-owned worktree. The segment shows the branch icon and the branch. When the worktree has `n` changed files, the segment adds `· <n>` and shows in the warning color, for example `⎇ feat · 2`. Without changed files, the segment shows the branch alone, in the muted color. A worktree with a detached `HEAD` shows `detached`.
 
-The plugin also offers the Worktree widget, with the same text and the branch icon. Tern shows a widget only when you put it in the widget bar: run `Edit widgets…` from the command palette and add `tern-worktrees/worktree`. The segment shows only while the bar holds the Plugin segments widget.
+The plugin also offers the worktree widget, with the same text and the branch icon. Tern shows a widget only when you put it in the widget bar. To add it, run `Edit widgets…` from the command palette and add `tern-worktrees/worktree`. The segment shows only while the bar holds the Plugin segments widget.
 
-A pane in a folder that is not in the worktree root and not in a managed checkout shows no segment, and the Worktree widget shows nothing. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](Worktree-variables.md) gives.
+A pane in a folder that is not in the worktree root and not in a managed checkout shows no segment, and the worktree widget shows nothing. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](Worktree-variables.md) gives.
 
 Click the segment or the widget to open the branch picker, as `cmd+shift+w` does.
 
 ## Start work from an issue
 
-Select `From issue…` in the branch picker, or `New worktree from issue` in the command palette. Bind `plugin.tern-worktrees.from-issue` in Tern settings for a direct shortcut. The issue prompt starts with the clipboard text when it holds a GitHub issue URL. Paste the URL and press Enter, then edit or accept the suggested branch name in the second prompt.
+Select `From issue…` in the branch picker, or `New worktree from issue` in the command palette. Bind `plugin.tern-worktrees.from-issue` in Tern settings for a direct shortcut. The plugin reads the clipboard with `pbpaste`, a macOS command. The issue prompt starts with the clipboard text when it holds a GitHub issue URL. Paste the URL and press Enter, then edit or accept the suggested branch name in the second prompt.
 
-For an issue in a different repository, the plugin uses an open repository session with a matching `origin`. When no checkout is available, it offers `Clone <owner>/<repo>` through the clone flow. It clones only after you select that action. A pull request URL opens the pull request worktree.
+For an issue in a different repository, the plugin uses an open repository session with a matching `origin`. When no session of that repository is open and the clone root has no clone of it, the plugin offers `Clone <owner>/<repo>` through the clone flow. It clones only after you select that action. A pull request URL opens the pull request worktree.
 
 `tern-wt create --issue <url> [--repo <dir>]` makes or reuses the branch of a GitHub issue and opens its worktree tab. An issue number, `'#342'` or `342`, is an issue of the repository of `--repo`. Quote `#342` in a shell. Without a `--repo` of that repository, `create` uses `<cloneRoot>/<owner>/<repo>`. With no clone there, `create` fails with `not_cloned` and clones nothing.
 
 The name is `fix/<n>-<words>` when the issue type is `Bug` or a label is in `issueBranch.fixLabels`, else `feat/<n>-<words>`. The words come from the title, in lowercase and without accents. The CLI drops a leading `[tag]`, issue numbers and the English words a, an, and, for, in, of, on, the, to. It keeps at most five words and 40 characters.
 
-`create` reuses a related branch: a local or `origin` branch `fix/<n>` or `feat/<n>`, with or without words after `-`, or the branch of a managed checkout with the checkout name of that branch. `create` first reuses a related branch with a `ternIssue` that names this issue, then a related branch with no `ternIssue`. It does not reuse a related branch with a `ternIssue` that names a different issue, or that is not an issue reference. When a branch that `create` does not reuse has the name, the name gets `-2`, `-3` and so on.
+`create` reuses a related branch: a local or `origin` branch `fix/<n>` or `feat/<n>`, with or without words after `-`, or the branch that the HEAD of a managed checkout is on, and the name of the checkout does not count. `create` first reuses a related branch with a `ternIssue` that names this issue, then a related branch with no `ternIssue`. It does not reuse a related branch with a `ternIssue` that names a different issue, or that is not an issue reference. When a branch that `create` does not reuse has the name, the name gets `-2`, `-3` and so on.
 
 `--branch` sets the name. `--suggest` prints the name and changes nothing. A pull request URL opens the pull request. `create` records the issue URL in the git setting `branch.<branch>.ternIssue` and writes nothing on GitHub. For a checkout, the setting is in the git folder of the checkout. A closed issue adds an `issue closed:` warning.

@@ -19,7 +19,7 @@ A git worktree that `git worktree add` or `omp worktree add` makes. Git keeps it
 _Avoid_: Plain worktree
 
 **Checkout**:
-A copy-on-write copy of a folder that ovnfs opens and mounts, by default at `~/checkouts/<name>`. Git works in it with a git folder of its own in the state folder of ovnfs. Its local branches and its `origin` refs are those of the folder at the time ovnfs opened it. When the ovnfs binary is found and the options file does not set `checkout` to `linked`, `create` opens a checkout of the main checkout for each new managed worktree. The name of that checkout is `<repo>-<slug>`. `tern-wt` lists and tears down only these checkouts. A checkout is not a managed worktree when its name has a different form, or when ovnfs opened it on a different folder. An example is the checkout of an agent. The main checkout is a different term. It is the working tree of the repository that is not a linked worktree and not a checkout, for example a clone in the clone root.
+A copy-on-write copy of a folder that ovnfs opens and mounts, by default at `~/checkouts/<name>`. Git works in it with a git folder of its own in the state folder of ovnfs. Its local branches and its `origin` refs are those of the folder at the time ovnfs opened it. A checkout is a managed worktree only in the form that **Managed worktree** gives, so the checkout of an agent is not one. The main checkout is a different term. It is the working tree of the repository that is not a linked worktree and not a checkout, for example a clone in the clone root.
 _Avoid_: ovnfs worktree, copy-on-write worktree
 
 **omp-owned worktree**:
@@ -51,11 +51,11 @@ The part of the Plugin segments widget of the Tern widget bar that shows the bra
 _Avoid_: Status badge, branch indicator
 
 **Worktree widget**:
-The `Worktree` widget that the plugin adds to the widgets of the Tern widget bar. The user puts it in the bar. It shows the branch and the number of changed files of the worktree of the pane with the focus, as the worktree segment does, and a click on it opens the same branch picker. The worktree segment stays.
+The `Worktree` widget that the plugin adds to the widgets of the Tern widget bar. The user puts it in the bar. It shows the branch and the number of changed files of the worktree of the pane with the focus, as the worktree segment does, and a click on it opens the same branch picker.
 _Avoid_: Branch widget, worktree status
 
 **Worktree index**:
-The list of each worktree in the worktree root and each managed checkout. Each entry holds the main checkout, the branch, the number of changed files, the owner and the type of one worktree: linked worktree or checkout. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the Worktree widget.
+The list of each worktree in the worktree root and each managed checkout. Each entry holds the main checkout, the branch, the number of changed files, the owner and the type of one worktree: linked worktree or checkout. The plugin keeps the list in Tern for the worktree variables, the worktree segment and the worktree widget.
 _Avoid_: Worktree cache, worktree map
 
 **Relocate**:
@@ -67,7 +67,7 @@ A file that a delete of the worktree loses for good. It is one of two types. The
 _Avoid_: Secret file, precious file
 
 **Work to lose**:
-The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. For a checkout, work to lose also includes the stash entries and the commits of its `HEAD`, branches and tags that no remote-tracking branch of the checkout holds and that the main checkout does not hold. The main checkout holds a commit while its git objects have it, unless only its `refs/remotes/ovnfs/` refs hold it. A submodule commit is not work to lose when `HEAD` of the main checkout records it or a commit after it, and the submodule folders of the main checkout and of the worktree hold the recorded commit.
+The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. For a checkout, work to lose also includes the stash entries and the commits of its `HEAD`, branches and tags that no remote-tracking branch of the checkout holds and that the main checkout does not hold. The main checkout holds a commit while its git objects have it, unless only its `refs/remotes/ovnfs/` refs hold it. A submodule commit is not work to lose when `HEAD` of the main checkout records it or a commit after it, and the history of a ref or of `HEAD` in the submodule folder of the main checkout holds the recorded commit. The submodule folder of the worktree must hold that commit too.
 _Avoid_: Dirty files, losses
 
 ### Teardown

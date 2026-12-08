@@ -1,6 +1,6 @@
 # `ovnfs` and Tern facts
 
-This page records what `ovnfs`, Tern, omp, git and gh printed for the facts that the checkout, busy-tab and setup tickets read. Each section gives the command, its exit status, the lines of its output that matter and one `Outcome:` line. A new version of one of these tools can make a fact false, so run the command again before you trust an outcome from this page. In the commands and outputs, `$HOME` replaces the home folder of the user who ran them, and nothing else changed.
+This page records what `ovnfs`, Tern, omp, git and gh printed for the behaviors that `tern-wt` and the plugin depend on: ovnfs checkouts, the processes of a pane, and the wait before the setup line. Each section gives the command, its exit status, the lines of its output that matter and one `Outcome:` line. The id in the heading of a section is the name that the other docs use for its fact. A new version of one of these tools can make a fact false, so run the command again before you trust an outcome from this page. In the commands and outputs, `~` replaces the home folder of the user who ran them, `<user>@<host>` replaces the user name and the host name, and `<repository>` replaces the working tree of this repository.
 
 The facts come from 2026-12-01, with these versions:
 
@@ -17,11 +17,11 @@ $ gh --version
 gh version 2.96.0 (2026-07-02)
 ```
 
-The `ovnfs` on `PATH` was `$HOME/Library/Application Support/Tern/ovnfs/bin/ovnfs`.
+The `ovnfs` on `PATH` was `~/Library/Application Support/Tern/ovnfs/bin/ovnfs`.
 
 ## Setup
 
-Each command ran in a scratch folder. In the outputs below, `$S` stands for that folder, `/var/folders/vc/wxs9646s4wq_57bmb6crsfjc0000gn/T/t1facts`. On macOS `/var` is a symbolic link to `/private/var`, so some outputs show `/private$S`. A `…` marks a part of a long output that is left out, and some JSON objects that Tern printed on more than one line are shown on one line.
+Each command ran in a scratch folder in `$TMPDIR`. In the outputs below, `$S` stands for that folder. On macOS `$TMPDIR` is in `/var`, a symbolic link to `/private/var`, so some outputs show `/private$S`. A `…` marks a part of a long output that is left out, and some JSON objects that Tern printed on more than one line are shown on one line.
 
 The scratch repository `$S/app` is a clone of the bare repository `$S/origin.git`. It has the branches `main` and `feature/x`, an ignored `.env` file, and the submodule `sub`, which holds the nested submodule `inner`. The two submodules are initialized.
 
@@ -39,11 +39,11 @@ export TERN_CONFIG_DIR=$S/tern/config TERN_DAEMON_SOCKET=$S/tern/d.sock TERN_PLU
 /Applications/Tern.app/Contents/MacOS/tern --control $S/tern/ctl.sock
 ```
 
-The plugin processes of that window got the scratch `HOME`. The shells of its tabs got `HOME=$HOME` and read the user's `~/.zshrc`, which sets the oh-my-zsh theme `robbyrussell`.
+The plugin processes of that window got the scratch `HOME`. The shells of its tabs got the home folder of the user as `HOME` and read the user's `~/.zshrc`, which sets the oh-my-zsh theme `robbyrussell`.
 
 ## `ovnfs` facts
 
-### `ovnfs-ls-no-daemon`
+### `ovnfs ls` with no daemon (`ovnfs-ls-no-daemon`)
 
 ```text
 $ ovnfs stop
@@ -60,7 +60,7 @@ seconds=.111858000
 
 Outcome: with no daemon, `ovnfs ls --json` starts the daemon, exits 0 in about 0.1 s and prints the list. It does not hang and does not fail.
 
-### `ovnfs-rev-commit`
+### `ovnfs new --rev` with a full commit id (`ovnfs-rev-commit`)
 
 ```text
 $ ovnfs new $S/app --name app-feature-x --rev 2525263a2e532855ab0222fbc8f8a9bba935dbda
@@ -82,7 +82,7 @@ $ git -C $S/mnt/app-feature-x branch -a
 
 Outcome: `ovnfs new` accepts a full commit id for `--rev`, prints the checkout path last, and the checkout starts with a detached HEAD at that commit. The local branches and the `origin` refs of the source are in the checkout.
 
-### `ovnfs-name-collision`
+### `ovnfs new` with a name in use (`ovnfs-name-collision`)
 
 ```text
 $ ovnfs new $S/app --name app-feature-x
@@ -92,9 +92,9 @@ exit=1
 
 Outcome: when a checkout with that name is open, `ovnfs new` gives exit 1 and the error `exists: checkout <name> already exists`.
 
-### `ovnfs-submodules`
+### Submodules in a checkout (`ovnfs-submodules`)
 
-The tickets also name this fact `F-submodules` and `checkout-submodules`. In the checkout `app-feature-x`, opened with `--rev`:
+In the checkout `app-feature-x`, opened with `--rev`:
 
 ```text
 $ cat $S/mnt/app-feature-x/sub/.git
@@ -183,7 +183,7 @@ exit=0
 
 Outcome: a checkout opened with `--rev` has empty submodule folders that are not initialized: no `.git` file, and git in such a folder works on the checkout root. The checkout status is clean, `rev-list` prints no commit, and `git submodule update --init --recursive` in the checkout initializes each depth with exit 0. After that update, git writes a `.git` file with a relative path into the `ovnfs` state folder. A checkout opened with no `--rev` has working submodules. In that checkout, `ovnfs` writes a `.git` file with an absolute path into its state folder for each submodule.
 
-### `ovnfs-gh-pr-checkout`
+### `gh pr checkout` in a checkout (`ovnfs-gh-pr-checkout`)
 
 The source is a clone of the public repository `octocat/Hello-World`. Pull request 11827 comes from the fork `kazan1921/Hello-World`.
 
@@ -211,7 +211,7 @@ exit=0
 
 Outcome: `gh pr checkout <n> --branch pr-<n>` works in a checkout. It makes the branch `pr-<n>` in the checkout only, and the source gets no such branch.
 
-### `checkout-realpath`
+### The path and the real path of a checkout (`checkout-realpath`)
 
 ```text
 $ realpath $S/mnt/app-feature-x
@@ -224,7 +224,7 @@ exit=0
 
 Outcome: the `path` of `ovnfs ls --json` is the mount path as given, with no symbolic link resolved. It is not equal to the `realpath` output when the mount path goes through a symbolic link. The `source` is a real path.
 
-### `rm-no-force`
+### `ovnfs rm` without `--force` (`rm-no-force`)
 
 ```text
 $ git -C $S/app remote -v   (before each removal)
@@ -249,7 +249,7 @@ ovnfs/app-now
 
 Outcome: `ovnfs rm` without `--force` refuses with exit 1 and a `conflict:` message when the checkout holds a commit that is on no branch of the source. When the source holds each commit of the checkout, `ovnfs rm` removes the checkout. That removal also deletes the `ovnfs/<name>` remote of the source.
 
-### `rm-force-folder`
+### What `ovnfs rm --force` removes (`rm-force-folder`)
 
 ```text
 $ ovnfs rm --force app-now
@@ -268,7 +268,7 @@ origin
 
 Outcome: `ovnfs rm --force` removes the checkout folder and its `ls --json` entry, and deletes the `ovnfs/<name>` remote of the source. No remote stays.
 
-### `ovnfs-mount`
+### The mount folder before the first checkout (`ovnfs-mount`)
 
 These commands ran with `HOME` set to a scratch folder and no `OVNFS_STATE` or `OVNFS_MOUNT`, so no setting names the mount:
 
@@ -289,9 +289,9 @@ exit=1
 
 With the daemon stopped, `ovnfs status` printed `not running` and exited 1.
 
-Outcome: `ovnfs status --json` prints the mount folder at `.mount` when the mount is not set, also with no checkout. `ovnfs config get mount` prints nothing and exits 1.
+Outcome: while the daemon runs, `ovnfs status --json` prints the mount folder at `.mount` when the mount is not set, also with no checkout. With the daemon stopped, `ovnfs status` prints `not running` and exits 1. `ovnfs config get mount` prints nothing and exits 1.
 
-### `ovnfs-layout`
+### The git layout of a checkout (`ovnfs-layout`)
 
 ```text
 $ git -C $S/mnt/app-feature-x rev-parse --path-format=absolute --git-common-dir --git-dir --is-bare-repository --show-toplevel
@@ -309,7 +309,7 @@ gitdir: $S/ostate/git/app-feature-x
 
 Outcome: a checkout is not bare, `--show-toplevel` gives the checkout path, `--show-superproject-working-tree` prints nothing, and the common git folder and the git folder are the same folder in the `ovnfs` state folder, not `<checkout>/.git`.
 
-### `ternissue-config-isolation`
+### The git config of a checkout (`ternissue-config-isolation`)
 
 ```text
 $ git -C $S/mnt/app-feature-x config t.k v
@@ -328,7 +328,7 @@ Regular File 175862966
 
 Outcome: a key written in the checkout stays in the checkout. The config file of the checkout is a regular file of its own, not a link to the config file of the main checkout.
 
-### `omp-worktree-list`
+### `omp worktree list` and a checkout (`omp-worktree-list`)
 
 While the checkout `app-feature-x` was open on `$S/app`:
 
@@ -344,9 +344,9 @@ $ grep -c t1facts omp-worktree-list.json
 
 Outcome: `omp worktree list --json` does not list the checkout. Its 34 entries are omp-owned worktrees of other repositories.
 
-## Tern facts for the busy check
+## Tern facts for the processes of a pane
 
-### `P1`
+### The `tern process` verb (`P1`)
 
 ```text
 $ tern process --help
@@ -356,7 +356,7 @@ exit=0
 
 Outcome: Tern 0.9.40 has the `tern process` verb, with `--json`.
 
-### `P2`
+### `tern process` for an idle shell (`P2`)
 
 A new tab with an idle shell:
 
@@ -373,7 +373,7 @@ exit=0
 
 Outcome: for an idle shell, `child` and `foreground` are the same shell process, with no wrapper program between Tern and the shell.
 
-### `P3`
+### `tern process` for a running command (`P3`)
 
 The shell of a new tab runs `sleep 300`:
 
@@ -403,7 +403,7 @@ exit=0
 
 Outcome: while a shell runs a command, `child` is the shell and `foreground` is the command. When the program of the tab is the command, `child` and `foreground` are that one command.
 
-### `P4`
+### `tern process` for omp (`P4`)
 
 The shell of a new tab runs `omp`:
 
@@ -420,7 +420,7 @@ exit=0
 
 Outcome: `foreground` is omp, with `argv` `["omp"]`. Its `name` is `19.4.0`, the version, not `omp`.
 
-### `P5`
+### `tern process` for a block that is not a terminal (`P5`)
 
 A browser block, opened over block 5 with `tern browser '{"op":"open","owner":5,"url":"file://$S/p5.html"}'`, then docked with `tern dock 7 right`:
 
@@ -455,7 +455,7 @@ After the dock, the entry kept `"program": ""` and `"live": false`, and `tern pr
 
 Outcome: for a block that is not a terminal, `tern process` exits 1 with `no such pane in this session daemon`. Its `tern ls --json` entry has an empty `program`, `live` false and a `browser` field.
 
-### `P6`
+### The name of a tab with no name (`P6`)
 
 ```text
 $ tern ls --json
@@ -465,7 +465,7 @@ exit=0
 
 Outcome: a tab with no name has `"name": null`.
 
-### `P7`
+### A parked pane in `tern ls` (`P7`)
 
 Block 25769803777 was split from tab 2, given the focus with `tern focus`, then parked with the `park_pane` action (`tern ctl --control $S/tern/ctl.sock plugins run park_pane`):
 
@@ -475,7 +475,7 @@ $ tern ls --json
 "detached": [
   {
     "id": 25769803777,
-    "title": "pc@MacBook-Air:/private/tmp",
+    "title": "<user>@<host>:/private/tmp",
     "cwd": "/private/tmp",
     "program": "/bin/zsh",
     "args": [],
@@ -501,7 +501,7 @@ exit=0
 $ tern ls --json
 exit=0
 [5,7,4294967298,8589934594,12884901890,17179869186,34359738370,47244640258,137438953474,9,150323855362]   (the block ids of each tab)
-[…,{"id":154618822657,"title":"pc@MacBook-Air:/private/tmp","cwd":"/private/tmp","program":"/bin/zsh","args":[],"command":null,"cols":80,"rows":24,"exited":null,"keep_open":false,"focused":false,"live":true}]   (.detached)
+[…,{"id":154618822657,"title":"<user>@<host>:/private/tmp","cwd":"/private/tmp","program":"/bin/zsh","args":[],"command":null,"cols":80,"rows":24,"exited":null,"keep_open":false,"focused":false,"live":true}]   (.detached)
 $ tern ctl --control $S/tern/ctl.sock state
 exit=0
 […,{"pane":154618822657,"label":"tmp","stack":"quiet","group":"idle","suit":"idle","face":true}]   (.park.cards)
@@ -509,9 +509,9 @@ exit=0
 
 Outcome: a parked pane is in no tab of `tern ls --json`. It is in the top-level `detached` array, with no tab id and no session id.
 
-## Tern facts for the setup line
+## Tern facts for the wait before the setup line
 
-### `W0`
+### The conditions of `tern wait` (`W0`)
 
 ```text
 $ tern wait --help
@@ -522,7 +522,7 @@ exit=0
 
 Outcome: Tern 0.9.40 has the `idle=MS` condition.
 
-### `W1`
+### The prompt wait (`W1`)
 
 Each run opened a new tab, then ran `tern wait <block> --until prompt --timeout 30` at once. The settings went into `settings.json`, then the `reload_config` action ran. The native prompt is on by default in Tern 0.9.40. The default prompt is the macOS prompt of `zsh`, from a `shell` setting that starts `zsh` with an empty `.zshrc`. One run, with the `robbyrussell` theme and `native_prompt` true:
 
@@ -535,16 +535,16 @@ exit=0
 The table sums up the five runs, one row for each setup, with the seconds of each wait and the last line on the screen:
 
 ```text
-default prompt, native_prompt=true                   exit=0  seconds=0.03  screen: pc@MacBook-Air tmp %
-default prompt, native_prompt=false                  exit=0  seconds=0.02  screen: pc@MacBook-Air tmp %
+default prompt, native_prompt=true                   exit=0  seconds=0.03  screen: <user>@<host> tmp %
+default prompt, native_prompt=false                  exit=0  seconds=0.02  screen: <user>@<host> tmp %
 robbyrussell, native_prompt=true                     exit=0  seconds=0.08  screen: ➜  tmp
 robbyrussell, native_prompt=false                    exit=0  seconds=0.08  screen: ➜  tmp
 robbyrussell, native_prompt=true, prompt_style=tern  exit=0  seconds=0.07  screen: (blank, Tern draws the prompt)
 ```
 
-Outcome: the prompt wait ends with exit 0 in less than 0.1 s in each setup, with a prompt theme and the native prompt on too. The hang did not occur on Tern 0.9.40.
+Outcome: the prompt wait ends with exit 0 in less than 0.1 s in each setup, with a prompt theme and the native prompt on too. The hang of the prompt wait that the fork `flosrn/tern-worktrees` saw on Tern 0.9.16 did not occur on Tern 0.9.40.
 
-### `W2`
+### The idle wait (`W2`)
 
 The same setups, with `tern wait <block> --until idle=1000 --timeout 30`. One run, with the `robbyrussell` theme and `native_prompt` true:
 
@@ -566,7 +566,7 @@ robbyrussell, native_prompt=true, prompt_style=tern  exit=0  seconds=1.07
 
 Outcome: the idle wait ends with exit 0 after about 1 s in each setup.
 
-### `W3`
+### The setup line from the plugin (`W3`)
 
 The plugin in the working tree of this repository, at `origin/develop`, was linked into the isolated window with `tern plugin link`. Its options file held `{"setup":{"t1facts/app":["touch .setup-ran"]}}`. The scratch clone `$S/w3app` had the `origin` URL `https://github.com/t1facts/app.git` and a local branch `feature/w3`. The settings were `native_prompt` true and `prompt_style` `tern`. A tab in `$S/w3app` had the focus. The `plugin.tern-worktrees.new` action opened the branch picker for that tab, and `feature/w3` was picked from it.
 
@@ -589,8 +589,8 @@ $ tern capture 9
 The first run did not record the exit statuses, so a second isolated Tern window ran the steps again with a new local branch `feature/w3b`:
 
 ```text
-$ tern plugin link $HOME/Developer/riicodespretty/tern-worktrees
-linked tern-worktrees 0.3.2 → $HOME/Developer/riicodespretty/tern-worktrees
+$ tern plugin link <repository>
+linked tern-worktrees 0.3.2 → <repository>
 exit=0
 $ tern ctl --control $S/tern/ctl.sock plugins run plugin.tern-worktrees.new
 {"ok":true}
