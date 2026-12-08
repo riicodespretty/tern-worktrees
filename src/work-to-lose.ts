@@ -7,7 +7,7 @@ import { CliError } from './proc.ts';
 /**
  * The operation to stop when the worktree has work to lose. It is `'recreating'` for relocate, or `{ removing, kind }` for teardown, where
  * `kind` is the type of the worktree. At teardown, a file at the same path in the folder `removing` keeps a copy. Production passes the main
- * checkout. The folder need not hold git objects, but a checkout counts its commits against the local branches and the tags of `removing`.
+ * checkout. The folder need not hold git objects. For a checkout, a commit that a local branch or a tag of `removing` holds is not work to lose.
  */
 export type Guarded = 'recreating' | { removing: string; kind: WorktreeKind };
 
@@ -137,7 +137,7 @@ const retainedCommits = (subs: string[], main: string): Map<string, Promise<stri
 
 /**
  * The entries of the work that only the git folder of a checkout holds: `unpushed <commit>` for each commit of its `HEAD`, branches and tags
- * that no remote and no local branch or tag of the main checkout `checkout` holds, then `stash <commit>` for each stash entry. None when
+ * that no remote branch and no local branch or tag of the main checkout `checkout` holds, then `stash <commit>` for each stash entry. None when
  * `checkout` is null: for a linked worktree, because its commits and stash stay in the repository, and for relocate.
  */
 const ownCommitsIn = async (dir: string, checkout: string | null): Promise<string[]> => {
@@ -149,9 +149,9 @@ const ownCommitsIn = async (dir: string, checkout: string | null): Promise<strin
 };
 
 /**
- * The changes of the worktree at `dir`, the own commits of a checkout ({@link ownCommitsIn}) when `checkout` names its main checkout, and for
- * each submodule in `subs`, its changes and the commits that no remote branch holds. A commit in the history of the commit that `main` records
- * does not count when the submodule folders of `main` and of `dir` hold that recorded commit.
+ * The changes of the worktree at `dir`, the commits and stash entries that only a checkout holds ({@link ownCommitsIn}) when `checkout` names
+ * its main checkout, and for each submodule in `subs`, its changes and the commits that no remote branch holds. A commit in the history of the
+ * commit that `main` records does not count when the submodule folders of `main` and of `dir` hold that recorded commit.
  */
 const changesIn = async (dir: string, subs: string[], main: string, checkout: string | null): Promise<string[]> => {
   const [own, commits, nested] = await Promise.all([
@@ -160,8 +160,8 @@ const changesIn = async (dir: string, subs: string[], main: string, checkout: st
     Promise.all(
       [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
         const subDir = path.join(dir, sub);
-        const kept = await retained;
-        const [files, subCommits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir, kept === null ? [] : [kept])]);
+        const kept = [await retained].filter((commit): commit is string => commit !== null);
+        const [files, subCommits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir, kept)]);
         return [...files.map(file => `${sub}: ${file}`), ...subCommits.map(commit => `${sub}: unpushed ${commit}`)];
       }),
     ),
