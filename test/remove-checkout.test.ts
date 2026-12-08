@@ -106,7 +106,7 @@ describe('remove a checkout', () => {
       expect(ovnfsLog()).toContain(`rm --force ${NAME}`);
       expect(existsSync(dir)).toBeFalsy();
       await expect(mainSnapshot()).resolves.toStrictEqual(before);
-      expect({ fetches: readLog(log).filter(line => line.includes(' fetch')), gh: ghLog() }).toStrictEqual({ fetches: [`-C ${dir} fetch origin`], gh: [] });
+      expect({ fetches: readLog(log).filter(line => line.includes(' fetch')), gh: ghLog() }).toStrictEqual({ fetches: [`-C ${dir} fetch --prune origin`], gh: [] });
     });
 
     it('deletes the branch of the main checkout that the checkout holds, with branch -D as its one write there, and fetches in the checkout', async () => {
@@ -120,7 +120,7 @@ describe('remove a checkout', () => {
       expect(mainWrites(log)).toStrictEqual(['branch -D -- feature/x']);
       await expect(git(repo.dir, 'config', '--get-regexp', String.raw`^branch\.feature/x\.`)).rejects.toMatchObject({ code: 'git_failed' });
       const fetches = readLog(log).filter(line => line.includes(' fetch'));
-      expect(fetches).toStrictEqual([`-C ${dir} fetch origin`, `-C ${dir} fetch origin`]);
+      expect(fetches).toStrictEqual([`-C ${dir} fetch --prune origin`, `-C ${dir} fetch origin`]);
     });
 
     it('deletes the branch of the main checkout under worktree+branch, also when it is not merged, with branch -D as its one write there and no fetch in it', async () => {
@@ -144,7 +144,7 @@ describe('remove a checkout', () => {
       await expect(cliJson(['remove', dir])).resolves.toStrictEqual(contract('remove-kept-policy', { repo: repo.dir, worktree: dir }));
       await expect(hasBranch('feature/x')).resolves.toBeTruthy();
       expect(ghLog()).toStrictEqual([]);
-      expect(readLog(log).filter(line => line.includes(' fetch'))).toStrictEqual([`-C ${dir} fetch origin`]);
+      expect(readLog(log).filter(line => line.includes(' fetch'))).toStrictEqual([`-C ${dir} fetch --prune origin`]);
     });
 
     it('keeps a branch whose checkout HEAD is not merged', async () => {
@@ -355,6 +355,20 @@ describe('remove a checkout', () => {
       await expect(run([dir])).rejects.toMatchObject({ code: 'busy_tabs' });
       expect(rmLogged()).toBeFalsy();
       expect(existsSync(dir)).toBeTruthy();
+    });
+  });
+
+  describe('work to lose on a branch that origin deleted', () => {
+    it('stops on a commit of a squash-merged branch that origin deleted, until --force', async () => {
+      const dir = await openCheckout(['-c', 'feature/y']);
+      const commit = await commitIn(dir);
+      await git(dir, 'push', '--quiet', 'origin', 'feature/y');
+      await git(dir, 'switch', '--quiet', '--detach', 'origin/main');
+      await git(dir, 'branch', '--quiet', '-D', 'feature/y');
+      await git(dir, 'push', '--quiet', 'origin', ':feature/y');
+      await git(dir, 'update-ref', 'refs/remotes/origin/feature/y', commit);
+      await expect(rejection(run([dir]))).resolves.toMatchObject({ code: 'dirty_worktree', extra: { changes: [`unpushed ${commit}`] } });
+      await expect(run([dir, '--force'])).resolves.toMatchObject({ removed: dir });
     });
   });
 

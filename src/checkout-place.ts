@@ -172,8 +172,12 @@ const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Pro
  * Copies the ref `start` of `main` into the checkout at `dir`, with its full ref name. A local branch of that name that the checkout has is set
  * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref of the checkout gets the same copy when the main checkout
  * holds its commit, for example after a force push of the branch. A remote-tracking ref of the checkout that holds a commit that the main
- * checkout does not hold moves only by a fast-forward, so the copy keeps that commit, which the guard of work to lose does not count. Git then
- * refuses the copy.
+ * checkout does not hold moves only by a fast-forward, so the copy keeps that commit. Git then refuses the copy.
+ *
+ * The guard of work to lose runs before this copy ({@link guardCheckoutToFinish}). It fetches `origin` in the checkout, and it counts a commit
+ * that no remote branch of the checkout holds after that fetch and that the main checkout does not hold. A remote-tracking ref of the checkout
+ * can still hold a commit that the main checkout does not hold in two cases: the fetch failed, so the ref stayed as it was, or `origin` holds the
+ * commit and the ref of the main checkout is behind it. Git refuses the copy only in these two cases.
  *
  * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
  * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.

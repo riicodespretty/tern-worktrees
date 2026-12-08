@@ -154,13 +154,14 @@ const retainedCommits = (subs: string[], main: string): Map<string, Promise<stri
 /**
  * The entries of the work that only the git folder of the checkout at `dir` holds: `unpushed <commit>` for each commit that no remote branch holds,
  * then `stash <commit>` for each stash entry, less each commit that the main checkout `main` holds ({@link heldCommits}). The commits are those of
- * its `HEAD`, branches and tags, and of its remote branches before it fetches `origin`: a commit that only a remote branch of the checkout held, and
- * that `origin` does not hold after that fetch, counts. When the fetch fails, the remote branches stay as they are. The checkout opened as a copy
- * of the main checkout, so it starts with the commits and stash entries of the main checkout, and none of them counts.
+ * its `HEAD`, branches and tags, and of its remote branches before it fetches `origin` with `--prune`: a commit that only a remote branch of the
+ * checkout held, and that `origin` does not hold after that fetch, counts, also when `origin` deleted the branch. When the fetch fails, the remote
+ * branches stay as they are. The checkout opened as a copy of the main checkout, so it starts with the commits and stash entries of the main
+ * checkout, and none of them counts.
  */
 const ownCommitsIn = async (dir: string, main: string): Promise<string[]> => {
   const tips = await remoteTips(dir);
-  await fetchOrigin(dir, false);
+  await fetchOrigin(dir, true);
   const [commits, stashes] = await Promise.all([commitsOffRemotes(dir, tips), stashCommits(dir)]);
   const held = await heldCommits(
     main,

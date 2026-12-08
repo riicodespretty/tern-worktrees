@@ -78,7 +78,7 @@ When the tab closes before the picker opens, for example from the tab bar, the p
 When the teardown fails, for example because of uncommitted changes, a new file that git does not track, or an ignored `.env` file, an error toast gives the cause, `Teardown failed: <cause>`. For a worktree with work to lose, the cause lists the files and the commits, at most 10. It counts an `unpushed <commit>` or `stash <commit>` entry as a commit, for example `1 file and 2 commits with work to lose`. The hard-to-rebuild files get the first positions in the 10. For the entries that it does not show, the cause adds `and <n> more`. A second picker then shows the same `Teardown failed: <cause>` in its placeholder, for example `Teardown failed: 1 file with work to lose: ?? .setup-ran`, and offers:
 
 - Retry: runs the teardown again.
-- Force delete: removes the worktree and discards its work to lose. For a checkout, that work includes each stash entry and each commit that only the checkout holds. Such a commit is in the history of the `HEAD`, a branch or a tag of the checkout, and not in the history of a remote-tracking branch of the checkout, and the main checkout does not hold it. Its dim text then reads `discards uncommitted work and unpushed commits`.
+- Force delete: removes the worktree and discards its work to lose. For a checkout, that work includes each stash entry and each commit that only the checkout holds. Such a commit is in the history of the `HEAD`, a branch or a tag of the checkout, and not in the history of a remote-tracking branch of the checkout after a `git fetch --prune origin` in the checkout, and the main checkout does not hold it. Its dim text then reads `discards uncommitted work and unpushed commits`.
 
 Escape keeps the tab and the worktree.
 
