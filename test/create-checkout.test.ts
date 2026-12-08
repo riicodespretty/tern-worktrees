@@ -2,6 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { run } from '../src/commands/create.ts';
+import { run as list } from '../src/commands/list.ts';
 import type { CreateResult } from '../src/commands/create.ts';
 import { gitRun } from '../src/git.ts';
 import { must } from '../src/proc.ts';
@@ -160,14 +161,20 @@ describe('create command with ovnfs', () => {
       expect(existsSync(checkoutPath('feature-x'))).toBeFalsy();
     });
 
-    it('reports the git switch failure, with the failed removal of the checkout, when ovnfs rm also fails', async () => {
+    it('names the recovery of a checkout that it could not remove, and a second create finishes that checkout', async () => {
+      const before = process.env.PATH;
       await gitShim('if [ "$3" = "switch" ]; then echo "fatal: refused" >&2; exit 1; fi');
       vi.stubEnv('FAKE_OVNFS_FAIL', 'rm');
+      const dir = checkoutPath('feature-x');
       await expect(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab'])).rejects.toMatchObject({
         code: 'git_failed',
-        message: 'fatal: refused; checkout aoyama-feature-x not removed: fake ovnfs: rm failed',
+        message: `fatal: refused; checkout aoyama-feature-x not removed: fake ovnfs: rm failed; run create again to finish it, or remove ${dir}`,
       });
       expect(ovnfsLog()).toContain('rm --force aoyama-feature-x');
+      await expect(list(['--repo', repo.dir])).resolves.toMatchObject({ worktrees: [{ kind: 'checkout', owner: 'tern', path: dir }] });
+      vi.stubEnv('PATH', before);
+      await expect(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab'])).resolves.toMatchObject({ path: dir, status: 'created' });
+      expect(ovnfsNews()).toHaveLength(1);
     });
 
     it('gives the setup line of a new checkout', async () => {
@@ -348,6 +355,18 @@ describe('create command with ovnfs', () => {
       await expect(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab'])).rejects.toMatchObject({ code: 'git_failed', message: 'fatal: refused' });
       expect(existsSync(dir)).toBeTruthy();
       expect(ovnfsLog().filter(line => line.startsWith('rm '))).toStrictEqual([]);
+    });
+
+    it('tells the user to push a commit that only the remote-tracking start ref of the left checkout holds, then to remove the checkout', async () => {
+      const [dir, ref] = [await leaveCheckout('feature-x'), 'refs/remotes/origin/feature/x'];
+      const printed = await git(dir, 'commit-tree', 'HEAD^{tree}', '-p', ref, '-m', 'only in the checkout');
+      const only = printed.trim();
+      await git(dir, 'update-ref', ref, only);
+      const error = await rejection(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab']));
+      expect([error.code, existsSync(dir), await commit(dir, ref)]).toStrictEqual(['git_failed', true, only]);
+      const [gitText, ...hint] = error.message.split('; ');
+      expect(gitText).toMatch(/^From .*\n ! \[rejected\] .*\(non-fast-forward\)$/u);
+      expect(hint).toStrictEqual([`${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`]);
     });
 
     it('finishes at the origin branch that create fetched, not at the older copy in the checkout', async () => {

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { loadConfig } from '../src/config.ts';
 import type { CheckoutMode } from '../src/config.ts';
+import { CliError } from '../src/proc.ts';
 import {
   checkoutBackend,
   checkoutThen,
@@ -19,7 +20,7 @@ import {
   sourceDirOf,
 } from '../src/ovnfs.ts';
 import type { OvnfsCheckout } from '../src/ovnfs.ts';
-import { FIXTURE_BIN, git, ignoreGlobally, ovnfsLog, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
+import { FIXTURE_BIN, git, gitShim, ignoreGlobally, ovnfsLog, rejection, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
 
 const FAKE_OVNFS = path.join(FIXTURE_BIN, 'ovnfs');
 
@@ -39,6 +40,11 @@ const finishLeftCheckout = async (main: string, branch: string, start: string): 
   const [left] = await listCheckouts(FAKE_OVNFS);
   const place = { branch, isNew: false, left: left ?? null, name: `aoyama-${branch}`, ownFetch: false, start };
   return await checkoutThen(FAKE_OVNFS, { root: main, warnings: [] }, place, async () => {});
+};
+
+/** A branch step that fails with `gh_failed` and the field `path`. */
+const failingStep = async (): Promise<void> => {
+  await Promise.reject(new CliError('gh_failed', 'no pull request', { path: '/p' }));
 };
 
 describe('ovnfs', () => {
@@ -265,7 +271,7 @@ describe('ovnfs', () => {
   });
 
   describe(checkoutThen, () => {
-    it('refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds', async () => {
+    it('refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds, and tells the user to push that commit', async () => {
       useOvnfs();
       const repo = await tmpRepo('aoyama');
       await repo.pushBranch('feature/x');
@@ -274,8 +280,24 @@ describe('ovnfs', () => {
       const only = await git(dir, 'rev-parse', 'HEAD');
       await git(dir, 'update-ref', 'refs/remotes/origin/feature/x', only.trim());
       await git(dir, 'switch', '--quiet', '--detach', 'origin/main');
-      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).rejects.toMatchObject({ code: 'git_failed' });
+      const error = await rejection(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x'));
+      const hint = `; refs/remotes/origin/feature/x of the checkout holds ${only.trim()}, which refs/remotes/origin/feature/x of the main checkout does not hold: push that commit, then remove ${dir}`;
+      expect([error.code, error.message.endsWith(hint), error.message.startsWith(';')]).toStrictEqual(['git_failed', true, false]);
       await expect(git(dir, 'rev-parse', 'refs/remotes/origin/feature/x')).resolves.toBe(only);
+    });
+
+    it.each([
+      ['holds the ref of the main checkout', 'feature/x'],
+      ['has no copy of the ref', 'feature/n'],
+    ])('keeps a failed copy of the start ref as it is when the checkout %s', async (_name, branch) => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await repo.pushBranch('feature/x');
+      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await repo.pushBranch('feature/n');
+      await gitShim('if [ "$3" = "fetch" ]; then echo "fatal: no fetch" >&2; exit 1; fi');
+      await expect(finishLeftCheckout(repo.dir, branch, `origin/${branch}`)).rejects.toMatchObject({ code: 'git_failed', message: 'fatal: no fetch' });
+      expect(existsSync(dir)).toBeTruthy();
     });
 
     it('sets the local branch of the checkout to the local branch of the main checkout, also when the two are apart', async () => {
@@ -292,6 +314,18 @@ describe('ovnfs', () => {
       await git(repo.dir, 'switch', '--quiet', 'main');
       await expect(finishLeftCheckout(repo.dir, 'feature/l', 'feature/l')).resolves.toBe(dir);
       await expect(git(dir, 'rev-parse', 'HEAD')).resolves.toBe(await git(repo.dir, 'rev-parse', 'refs/heads/feature/l'));
+    });
+
+    it('keeps the code and the fields of a failed step, and names the recovery of a checkout that it could not remove', async () => {
+      const mount = useOvnfs();
+      vi.stubEnv('FAKE_OVNFS_FAIL', 'rm');
+      const repo = await tmpRepo('aoyama');
+      const place = { branch: 'feature/x', isNew: false, left: null, name: 'aoyama-feature-x', ownFetch: false, start: 'HEAD' };
+      await expect(checkoutThen(FAKE_OVNFS, { root: repo.dir, warnings: [] }, place, failingStep)).rejects.toMatchObject({
+        code: 'gh_failed',
+        extra: { path: '/p' },
+        message: `no pull request; checkout aoyama-feature-x not removed: fake ovnfs: rm failed; run create again to finish it, or remove ${path.join(mount, 'aoyama-feature-x')}`,
+      });
     });
   });
 

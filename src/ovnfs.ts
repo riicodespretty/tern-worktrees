@@ -197,8 +197,8 @@ export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: stri
 
 /**
  * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it. When `step` throws, it removes the checkout
- * with {@link removeCheckout} and throws the error of `step`. When the removal fails too, the error of `step` keeps its code, and its message
- * gets `; checkout <name> not removed: <ovnfs message>`. Gives the path of the checkout.
+ * with {@link removeCheckout} and throws the error of `step`. When the removal fails too, the error of `step` keeps its code and its fields, and
+ * its message gets `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. Gives the path of the checkout.
  */
 const openCheckoutThen = async (bin: string, main: string, name: string, commit: string, step: (dir: string) => Promise<void>): Promise<string> => {
   const dir = await openCheckout(bin, main, name, commit);
@@ -210,8 +210,9 @@ const openCheckoutThen = async (bin: string, main: string, name: string, commit:
     try {
       await removeCheckout(bin, name);
     } catch (removalError) {
+      const recovery = `run create again to finish it, or remove ${dir}`;
       // SAFETY: `removeCheckout` throws a CliError only.
-      throw new CliError(failed.code, `${failed.message}; checkout ${name} not removed: ${(removalError as CliError).message}`, failed.extra);
+      throw new CliError(failed.code, `${failed.message}; checkout ${name} not removed: ${(removalError as CliError).message}; ${recovery}`, failed.extra);
     }
     throw failed;
   }
@@ -234,16 +235,39 @@ export interface CheckoutPlace {
   start: string;
 }
 
+/** The commit of the ref `ref` of the checkout at `dir` when the ref `ref` of the main checkout `main` does not hold it. Null when it holds it, or when the checkout has no such ref. */
+const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Promise<string | null> => {
+  const own = await gitRun(dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  if (own.status !== 0) {
+    return null;
+  }
+  const commit = own.stdout.trim();
+  return (await isAncestor(main, commit, ref)) ? null : commit;
+};
+
 /**
  * Copies the ref `start` of `main` into the checkout at `dir`, with its full ref name. A local branch of that name that the checkout has is set
  * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref moves only by a fast-forward, because a commit that only
- * that ref of the checkout holds passes the guard of work to lose. When it is not a fast-forward, git fails, and the error is `git_failed`.
+ * that ref of the checkout holds passes the guard of work to lose. When that ref of the checkout holds a commit that the ref of `main` does not
+ * hold, git refuses the copy. The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit,
+ * then to remove the checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
  */
 const copyStartRef = async (dir: string, main: string, start: string): Promise<void> => {
   const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
   const ref = printed.trim();
   const force = ref.startsWith('refs/heads/') ? '+' : '';
-  await gitMust(dir, 'fetch', '--quiet', '--no-tags', main, `${force}${ref}:${ref}`);
+  try {
+    await gitMust(dir, 'fetch', '--no-tags', main, `${force}${ref}:${ref}`);
+  } catch (error) {
+    // SAFETY: `gitMust` throws a CliError only.
+    const failed = error as CliError;
+    const only = await commitOnlyInCheckout(dir, main, ref);
+    if (only === null) {
+      throw failed;
+    }
+    const hint = `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`;
+    throw new CliError('git_failed', `${failed.message}; ${hint}`);
+  }
 };
 
 /** The main checkout `root` that `create` works on, and `warnings`, the list of warnings of `create`. A finish adds its warnings to that list. */
