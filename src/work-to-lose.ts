@@ -223,3 +223,15 @@ export const guardWorkToLose = async (dir: string, operation: Guarded, main: str
   }
   return carried;
 };
+
+/**
+ * Throws `dirty_worktree` when the checkout at `dir` has work to lose: changes, commits or stash entries that only the checkout holds, or
+ * submodule changes. `main` is the main checkout of `dir`. Ignored files do not count, because the checkout keeps them. The error has the fields
+ * that teardown gives, with an empty `hardToRebuild`.
+ */
+export const guardCheckoutToFinish = async (dir: string, main: string): Promise<void> => {
+  const changes = await changesIn(dir, await submodules(dir), main, main);
+  if (changes.length > 0) {
+    throw new CliError('dirty_worktree', `${dir} has work that finishing it would lose`, { changes, existing: dir, files: changes, hardToRebuild: [] });
+  }
+};

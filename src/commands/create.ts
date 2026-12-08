@@ -4,14 +4,14 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, rebuildableSegments, setupCommands } from '../config.ts';
 import type { Config } from '../config.ts';
-import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireBranchName, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
+import { fetchOrigin, gitMust, gitRun, gitSucceeds, requireBranchName, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
 import { chooseIssueBranch, issueStart, recordIssue } from '../issue.ts';
 import type { CreatedIssue, IssueSource, SuggestedIssue } from '../issue.ts';
 import { ompSettings, ompWorktreeAdd } from '../omp.ts';
-import { checkoutBackend, checkoutName, knownCheckouts, openCheckoutThen, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
+import { checkoutBackend, checkoutName, checkoutThen, knownCheckouts, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
 import { isUnder, pathConflict, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
 import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from '../paths.ts';
@@ -400,19 +400,23 @@ const reuseOmpPrCheckout = async (ctx: Context, target: Target, listed: Worktree
 /** The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. They pass `<start>`, so `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives. */
 const switchArgs = (spec: AddSpec): string[] => (spec.newBranch === null ? [spec.start] : [...(spec.track ? ['--track'] : []), '-c', spec.newBranch, spec.start]);
 
-/** Reuses the checkout of `target`, or opens a checkout of the main checkout at the start commit and puts it on the branch. Writes nothing to the main checkout. */
+/**
+ * Gives the checkout for `target`. It reuses the checkout that is on the branch, finishes the detached checkout with the name of `target` that an
+ * earlier `create` left, or opens a checkout of the main checkout at the start commit and puts it on the branch. It writes nothing to the main
+ * checkout.
+ */
 const placeCheckout = async (ctx: Context, bin: string, target: Target): Promise<Placed> => {
   const name = checkoutName(ctx.root, target.branch);
-  const reused = await reusableCheckout(ctx.checkouts, ctx.root, name, target.branch);
-  if (reused) {
+  const found = await reusableCheckout(ctx.checkouts, ctx.root, name, target.branch);
+  if (found?.finish === false) {
     if (target.isNew) {
       throw badArgs(`branch ${target.branch} already exists`);
     }
-    return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: reused.path, status: 'reused' };
+    return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: found.checkout.path, status: 'reused' };
   }
   const spec = await addSpec(ctx, target);
-  const { forkPr } = target;
-  const dir = await openCheckoutThen(bin, ctx.root, name, await commitOf(ctx.root, spec.start), async at => {
+  const { forkPr, isNew } = target;
+  const dir = await checkoutThen(bin, ctx, { branch: target.branch, isNew, left: found?.checkout ?? null, name, ownFetch: forkPr !== null, start: spec.start }, async at => {
     await (forkPr === null ? gitMust(at, 'switch', ...switchArgs(spec)) : ghMustWith({ cwd: at }, 'pr', 'checkout', forkPr, '--branch', target.branch));
   });
   await updateWorktreeSubmodules(ctx, dir);
