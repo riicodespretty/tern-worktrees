@@ -33,7 +33,7 @@ let mount: string;
 const NAME = 'aoyama-feature-x';
 
 /** The git calls that read the main checkout. Each other call in the main checkout writes to it. */
-const READS = ['rev-parse', 'for-each-ref', 'remote get-url', 'symbolic-ref', 'branch --show-current', 'cat-file', 'ls-tree'];
+const READS = ['rev-parse', 'rev-list', 'for-each-ref', 'remote get-url', 'symbolic-ref', 'branch --show-current', 'cat-file', 'ls-tree'];
 
 const hasBranch = async (branch: string): Promise<boolean> => await gitSucceeds(repo.dir, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}`);
 
@@ -281,6 +281,37 @@ describe('remove a checkout', () => {
       const dir = await openCheckout(['-c', 'feature/x', '--track', 'origin/feature/x']);
       await expect(run([dir])).resolves.toMatchObject({ removed: dir });
       expect(existsSync(dir)).toBeFalsy();
+    });
+
+    it('lets an untouched checkout go while the main checkout has a stash entry', async () => {
+      writeFileSync(path.join(repo.dir, 'README.md'), 'stashed in the main checkout\n');
+      await git(repo.dir, 'stash', 'push', '--quiet');
+      const dir = await openCheckout(['-c', 'feature/x', '--track', 'origin/feature/x']);
+      await expect(run([dir])).resolves.toMatchObject({ removed: dir });
+    });
+
+    it('stops on a stash entry that the checkout got from the main checkout once the main checkout drops it and prunes its objects', async () => {
+      writeFileSync(path.join(repo.dir, 'README.md'), 'stashed in the main checkout\n');
+      await git(repo.dir, 'stash', 'push', '--quiet');
+      const stash = await git(repo.dir, 'rev-parse', '--short', 'refs/stash');
+      const dir = await openCheckout(['-c', 'feature/x', '--track', 'origin/feature/x']);
+      await git(repo.dir, 'stash', 'drop', '--quiet');
+      await git(repo.dir, 'gc', '--quiet', '--prune=now');
+      await expect(rejection(run([dir]))).resolves.toMatchObject({ code: 'dirty_worktree', extra: { changes: [`stash ${stash.trim()}`] } });
+    });
+
+    it.each([
+      ['amended', ['--amend', '-m', 'wip amended']],
+      ['advanced', ['-m', 'more wip']],
+    ])('lets an untouched checkout go after the main checkout %s a branch that it did not push', async (_name, commitArgs) => {
+      await git(repo.dir, 'switch', '--quiet', '-c', 'wip');
+      await git(repo.dir, 'commit', '--quiet', '--allow-empty', '-m', 'wip');
+      await git(repo.dir, 'switch', '--quiet', 'main');
+      const dir = await openCheckout(['-c', 'feature/x', '--track', 'origin/feature/x']);
+      await git(repo.dir, 'switch', '--quiet', 'wip');
+      await git(repo.dir, 'commit', '--quiet', '--allow-empty', ...commitArgs);
+      await git(repo.dir, 'switch', '--quiet', 'main');
+      await expect(run([dir])).resolves.toMatchObject({ removed: dir });
     });
 
     it('refuses a checkout with a busy block, with no ovnfs rm', async () => {

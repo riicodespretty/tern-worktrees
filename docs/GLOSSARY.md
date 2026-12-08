@@ -67,7 +67,7 @@ A file that a delete of the worktree loses for good. It is one of two types. The
 _Avoid_: Secret file, precious file
 
 **Work to lose**:
-The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. For a checkout, work to lose also includes its stash entries and the commits of its `HEAD`, branches and tags that no remote-tracking branch and no local branch or tag of the main checkout holds. A submodule commit is not work to lose when `HEAD` of the main checkout records it or a commit after it, and the submodule folders of the main checkout and of the worktree hold the recorded commit.
+The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. For a checkout, work to lose also includes the stash entries and the commits of its `HEAD`, branches and tags that no remote-tracking branch of the checkout holds and that the main checkout does not hold. The main checkout holds a commit while its git objects have it, unless only its `refs/remotes/ovnfs/` refs hold it. A submodule commit is not work to lose when `HEAD` of the main checkout records it or a commit after it, and the submodule folders of the main checkout and of the worktree hold the recorded commit.
 _Avoid_: Dirty files, losses
 
 ### Teardown

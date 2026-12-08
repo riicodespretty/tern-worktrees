@@ -11,7 +11,8 @@ import type { GhPullRequest, Origin } from '../github.ts';
 import { chooseIssueBranch, issueStart, recordIssue } from '../issue.ts';
 import type { CreatedIssue, IssueSource, SuggestedIssue } from '../issue.ts';
 import { ompSettings, ompWorktreeAdd } from '../omp.ts';
-import { checkoutBackend, checkoutName, checkoutThen, knownCheckouts, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
+import { checkoutThen, holdCheckout } from '../checkout-place.ts';
+import { checkoutBackend, checkoutName, knownCheckouts, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
 import { isUnder, pathConflict, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
 import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from '../paths.ts';
@@ -401,25 +402,25 @@ const switchArgs = (spec: AddSpec): string[] => (spec.newBranch === null ? [spec
 /**
  * Gives the checkout for `target`, and writes nothing to the main checkout. It reuses the checkout that is on the branch. Else it finishes the
  * detached checkout with the name of `target` that an earlier `create` left. Else it opens a checkout of the main checkout at the start commit
- * and puts it on the branch.
+ * and puts it on the branch. It holds the lock of the checkout name from the lookup to the end of the branch step.
  */
-const placeCheckout = async (ctx: Context, bin: string, target: Target): Promise<Placed> => {
-  const name = checkoutName(ctx.root, target.branch);
-  const found = await reusableCheckout(ctx.checkouts, ctx.root, name, target.branch);
-  if (found?.finish === false) {
-    if (target.isNew) {
-      throw badArgs(`branch ${target.branch} already exists`);
+const placeCheckout = async (ctx: Context, bin: string, target: Target): Promise<Placed> =>
+  await holdCheckout<Placed>(checkoutName(ctx.root, target.branch), async name => {
+    const found = await reusableCheckout(ctx.checkouts, ctx.root, name, target.branch);
+    if (found?.finish === false) {
+      if (target.isNew) {
+        throw badArgs(`branch ${target.branch} already exists`);
+      }
+      return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: found.checkout.path, status: 'reused' };
     }
-    return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: found.checkout.path, status: 'reused' };
-  }
-  const spec = await addSpec(ctx, target);
-  const { forkPr, isNew } = target;
-  const dir = await checkoutThen(bin, ctx, { branch: target.branch, isNew, left: found?.checkout ?? null, name, ownFetch: forkPr !== null, start: spec.start }, async at => {
-    await (forkPr === null ? gitMust(at, 'switch', ...switchArgs(spec)) : ghMustWith({ cwd: at }, 'pr', 'checkout', forkPr, '--branch', target.branch));
+    const spec = await addSpec(ctx, target);
+    const { forkPr, isNew } = target;
+    const dir = await checkoutThen(bin, ctx, { branch: target.branch, isNew, left: found?.checkout ?? null, name, ownFetch: forkPr !== null, start: spec.start }, async at => {
+      await (forkPr === null ? gitMust(at, 'switch', ...switchArgs(spec)) : ghMustWith({ cwd: at }, 'pr', 'checkout', forkPr, '--branch', target.branch));
+    });
+    await updateWorktreeSubmodules(ctx, dir);
+    return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: dir, status: 'created' };
   });
-  await updateWorktreeSubmodules(ctx, dir);
-  return { branch: target.branch, carried: [], kind: 'checkout', owner: 'tern', path: dir, status: 'created' };
-};
 
 /** Makes the new worktree of `target`: a checkout when ovnfs makes the worktrees, else a linked worktree, through omp in clone mode. */
 const placeNew = async (ctx: Context, target: Target): Promise<Placed> => {

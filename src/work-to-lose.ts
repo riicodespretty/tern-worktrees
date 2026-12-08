@@ -1,13 +1,14 @@
 import { closeSync, lstatSync, openSync, readSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { branchAndTagTips, dirtyFiles, gitlinks, ignoredFiles, recordedSubmoduleCommit, stashCommits, submodules, unpushedCommits, unpushedCommitsBeyond } from './git.ts';
+import { commitsOffRemotes, dirtyFiles, gitlinks, heldCommits, ignoredFiles, recordedSubmoduleCommit, stashCommits, submodules, unpushedCommits } from './git.ts';
+import type { CommitId } from './git.ts';
 import type { WorktreeKind } from './paths.ts';
 import { CliError } from './proc.ts';
 
 /**
  * The operation to stop when the worktree has work to lose. It is `'recreating'` for relocate, or `{ removing, kind }` for teardown, where
  * `kind` is the type of the worktree. At teardown, a file at the same path in the folder `removing` keeps a copy. Production passes the main
- * checkout. The folder need not hold git objects. For a checkout, a commit that a local branch or a tag of `removing` holds is not work to lose.
+ * checkout. The folder need not hold git objects. For a checkout, a commit that `removing` holds ({@link heldCommits}) is not work to lose.
  */
 export type Guarded = 'recreating' | { removing: string; kind: WorktreeKind };
 
@@ -137,15 +138,22 @@ const retainedCommits = (subs: string[], main: string): Map<string, Promise<stri
 
 /**
  * The entries of the work that only the git folder of a checkout holds: `unpushed <commit>` for each commit of its `HEAD`, branches and tags
- * that no remote branch and no local branch or tag of the main checkout `checkout` holds, then `stash <commit>` for each stash entry. None when
- * `checkout` is null: for a linked worktree, because its commits and stash stay in the repository, and for relocate.
+ * that no remote branch holds, then `stash <commit>` for each stash entry, less each commit that the main checkout `checkout` holds
+ * ({@link heldCommits}). The checkout opened as a copy of the main checkout, so it starts with the commits and stash entries of the main
+ * checkout, and none of them counts. None when `checkout` is null: for a linked worktree, because its commits and stash stay in the repository,
+ * and for relocate.
  */
 const ownCommitsIn = async (dir: string, checkout: string | null): Promise<string[]> => {
   if (checkout === null) {
     return [];
   }
-  const [commits, stashes] = await Promise.all([unpushedCommitsBeyond(dir, await branchAndTagTips(checkout)), stashCommits(dir)]);
-  return [...commits.map(commit => `unpushed ${commit}`), ...stashes.map(commit => `stash ${commit}`)];
+  const [commits, stashes] = await Promise.all([commitsOffRemotes(dir), stashCommits(dir)]);
+  const held = await heldCommits(
+    checkout,
+    [...commits, ...stashes].map(commit => commit.hash),
+  );
+  const own = (label: string, list: CommitId[]): string[] => list.filter(commit => !held.has(commit.hash)).map(commit => `${label} ${commit.short}`);
+  return [...own('unpushed', commits), ...own('stash', stashes)];
 };
 
 /**
@@ -194,13 +202,13 @@ const hardToRebuildIn = async (dir: string, subs: string[], segments: readonly s
  * carries none of them.
  *
  * `main` is the main checkout: the commit that its `HEAD` records for a submodule, and each ancestor of it, is not work to lose when the two
- * submodule folders hold that commit. The guard only reads `main`, with `git ls-tree` and `git cat-file -e`, and for a checkout `git for-each-ref`.
+ * submodule folders hold that commit. The guard only reads `main`, with `git ls-tree` and `git cat-file -e`, and for a checkout `git rev-list`.
  *
  * `rebuildable` holds the path segments that the options file adds to {@link REBUILDABLE} for the repository. They apply to ignored files only.
  *
  * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then for a checkout an
- * `unpushed <commit>` entry for each commit that no remote and no local branch or tag of the main checkout holds and a `stash <commit>` entry
- * for each stash entry, then for each submodule its `<sub>: <line>` and `<sub>: unpushed <commit>` entries. `hardToRebuild` holds the blocking
+ * `unpushed <commit>` entry for each commit that no remote branch and not the main checkout holds and a `stash <commit>` entry for each stash
+ * entry that the main checkout does not hold, then for each submodule its `<sub>: <line>` and `<sub>: unpushed <commit>` entries. `hardToRebuild` holds the blocking
  * hard-to-rebuild files, relative to `dir`.
  * `files` holds the changes, then a `!! <path>` entry for each blocking hard-to-rebuild file.
  */

@@ -291,6 +291,18 @@ describe('work to lose', () => {
       await expect(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, [])).resolves.toStrictEqual([]);
     });
 
+    it('does not count a commit or a stash entry of a checkout whose object the main checkout holds, also when no ref of the main checkout holds it', async () => {
+      const { dir } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'switch', '--quiet', '-c', 'side');
+      await commitIn(dir);
+      writeFileSync(path.join(dir, 'README.md'), 'stashed\n');
+      await git(dir, 'stash', 'push', '--quiet');
+      await git(main, 'fetch', '--quiet', dir, 'side:refs/heads/copied', 'refs/stash:refs/heads/stashed');
+      await git(main, 'branch', '--quiet', '-D', 'copied', 'stashed');
+      await expect(guardWorkToLose(dir, { kind: 'checkout', removing: main }, main, [])).resolves.toStrictEqual([]);
+    });
+
     it('lists the stash entries of a checkout after its commits and before the submodule entries, and none for a linked worktree', async () => {
       const dir = await nestedSubmodules();
       const { dir: main } = await tmpRepo('main');
