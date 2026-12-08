@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import path from 'node:path';
 import { commitOf, gitMust, gitRun, hasRef, heldCommits, isAncestor } from './git.ts';
 import { openCheckout, removeCheckout } from './ovnfs.ts';
+import { ternWtHome } from './paths.ts';
 import { CliError, run } from './proc.ts';
 import { guardCheckoutToFinish } from './work-to-lose.ts';
 
@@ -93,15 +94,29 @@ const releaseLock = (file: string, own: string): void => {
 };
 
 /**
- * Runs `work` while this process holds the lock of the checkout `name`: the file `<system temp folder>/tern-wt-locks/<name>.lock`, which holds
+ * The folder of the checkout locks, `<tern-wt folder>/locks` ({@link ternWtHome}). It makes the folder with mode 700 when it is not there. Throws
+ * `path_conflict` with the folder as `path` when it is not a folder that this user owns, or when the group or other users can write to it.
+ * A different user could then make, move or remove a lock there.
+ */
+const lockFolder = (): string => {
+  const folder = path.join(ternWtHome(), 'locks');
+  mkdirSync(folder, { mode: 0o700, recursive: true });
+  const stat = lstatSync(folder);
+  if (!stat.isDirectory() || stat.uid !== userInfo().uid || /[2367]/u.test(stat.mode.toString(8).slice(-2))) {
+    throw new CliError('path_conflict', `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`, { path: folder });
+  }
+  return folder;
+};
+
+/**
+ * Runs `work` while this process holds the lock of the checkout `name`: the file `<name>.lock` of the lock folder ({@link lockFolder}), which holds
  * the process id of the `create` and the start time of that process. Throws `path_conflict` with the lock file as `path` when a running process
  * holds the lock. A lock of a process that stopped is stale, and this process gets it. When `work` stops, it removes the lock if the lock still
  * holds its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does not finish a
  * checkout that this one opens.
  */
 export const holdCheckout = async <T>(name: string, work: (name: string) => Promise<T>): Promise<T> => {
-  const file = path.join(tmpdir(), 'tern-wt-locks', `${name}.lock`);
-  mkdirSync(path.dirname(file), { recursive: true });
+  const file = path.join(lockFolder(), `${name}.lock`);
   const own = `${process.pid}\n${await startOf(String(process.pid))}`;
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, own);
@@ -175,17 +190,21 @@ const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Pro
  * checkout does not hold moves only by a fast-forward, so the copy keeps that commit. Git then refuses the copy.
  *
  * The guard of work to lose runs before this copy ({@link guardCheckoutToFinish}). It fetches `origin` in the checkout, and it counts a commit
- * that no remote branch of the checkout holds after that fetch and that the main checkout does not hold. A remote-tracking ref of the checkout
- * can still hold a commit that the main checkout does not hold in two cases: the fetch failed, so the ref stayed as it was, or `origin` holds the
- * commit and the ref of the main checkout is behind it. Git refuses the copy only in these two cases.
+ * that no remote branch of the checkout holds after that fetch and that the main checkout does not hold. `fetched` is true when that fetch did not fail.
+ * Then each remote-tracking ref of `origin` in the checkout holds what `origin` holds, so its commit is not work to lose, and it gets the copy too.
+ * An example is a branch that `origin` moved after the fetch of the main checkout, or a fetch of the main checkout that failed. The branch then
+ * starts at the commit that a new checkout gets, and `origin` keeps the newer commit. A remote-tracking ref of the checkout can still hold a commit
+ * that the main checkout does not hold when the fetch failed, so the ref stayed as it was, or when the ref is not one of `origin`. Git refuses the
+ * copy only in these cases.
  *
  * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
  * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
  */
-const copyStartRef = async (dir: string, main: string, start: string): Promise<void> => {
+const copyStartRef = async (dir: string, main: string, start: string, fetched: boolean): Promise<void> => {
   const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
   const ref = printed.trim();
-  const only = ref.startsWith('refs/heads/') ? null : await commitOnlyInCheckout(dir, main, ref);
+  const copied = ref.startsWith('refs/heads/') || (fetched && ref.startsWith('refs/remotes/origin/'));
+  const only = copied ? null : await commitOnlyInCheckout(dir, main, ref);
   const force = only === null ? '+' : '';
   try {
     await gitMust(dir, 'fetch', '--no-tags', main, `${force}${ref}:${ref}`);
@@ -211,13 +230,13 @@ const copyStartRef = async (dir: string, main: string, start: string): Promise<v
  *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
  */
 export const finishLeft = async (main: string, dir: string, place: LeftPlace, step: (dir: string) => Promise<void>): Promise<string[]> => {
-  await guardCheckoutToFinish(dir, main);
+  const fetched = await guardCheckoutToFinish(dir, main);
   if (place.ownFetch) {
     await step(dir);
     return [];
   }
   const commit = await commitOf(main, place.start);
-  await copyStartRef(dir, main, place.start);
+  await copyStartRef(dir, main, place.start, fetched);
   const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
   if (hasOwn && place.isNew) {
     await gitMust(dir, 'branch', '-D', '--', place.branch);
