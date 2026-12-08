@@ -1,5 +1,5 @@
 import { loadConfig } from './config.ts';
-import { gitMust, gitRun, gitSucceeds, requireRepoRoot } from './git.ts';
+import { gitMust, gitRun, requireBranchName, requireRepoRoot } from './git.ts';
 import { clonePath, ghMust, readOrigin } from './github.ts';
 import { checkoutHeads, checkoutName, managedCheckouts, sourceDirOf } from './ovnfs.ts';
 import type { OvnfsCheckout } from './ovnfs.ts';
@@ -126,12 +126,6 @@ const readIssue = async (input: IssueInput): Promise<{ created: CreatedIssue; vi
   return { created: { number: view.number, title: view.title, url: `https://github.com/${nameWithOwner(input.repo)}/issues/${input.number}` }, view };
 };
 
-const checkBranchName = async (root: string, branch: string): Promise<void> => {
-  if (!(await gitSucceeds(root, 'check-ref-format', '--branch', branch))) {
-    throw badArgs(`bad branch name ${branch}`);
-  }
-};
-
 /**
  * Each branch name of the repository, with the folder that holds its git settings: the local and `origin` branches of the main checkout `root`,
  * then the branch of each managed checkout with the {@link checkoutName} of that branch as its name.
@@ -170,7 +164,7 @@ export const chooseIssueBranch = async (source: IssueSource, checkouts: readonly
   const { input, override, view } = source.issue;
   const folders = await issueBranches(input.root, checkouts);
   if (override !== undefined) {
-    await checkBranchName(input.root, override);
+    await requireBranchName(input.root, override);
     return { branch: override, isNew: !folders.has(override) };
   }
   const reused = await relatedBranch(input, folders);
@@ -184,7 +178,7 @@ export const chooseIssueBranch = async (source: IssueSource, checkouts: readonly
     branch = `${base}-${suffix}`;
     suffix += 1;
   }
-  await checkBranchName(input.root, branch);
+  await requireBranchName(input.root, branch);
   return { branch, isNew: true };
 };
 

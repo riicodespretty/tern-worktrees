@@ -123,6 +123,13 @@ export const requireLinkable = async (root: string): Promise<void> => {
   }
 };
 
+/** Throws `bad_args` when `branch` is not a valid branch name for the repository at `dir`. */
+export const requireBranchName = async (dir: string, branch: string): Promise<void> => {
+  if (!(await gitSucceeds(dir, 'check-ref-format', '--branch', branch))) {
+    throw new CliError('bad_args', `bad branch name ${branch}`);
+  }
+};
+
 /** The branch checked out at `dir`, or null when `dir` has a detached `HEAD`. A tag of the same name does not change it. */
 export const currentBranch = async (dir: string): Promise<string | null> => {
   const result = await gitRun(dir, 'symbolic-ref', '-q', 'HEAD');

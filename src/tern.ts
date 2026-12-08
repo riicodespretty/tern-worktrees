@@ -91,7 +91,7 @@ interface RawProcess {
   pid?: unknown;
 }
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- The JSON of Tern is checked before the code trusts its shape.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters
 const parseProcess = (value: unknown): TernProcess | null => {
   if (value === null) {
     return null;
@@ -102,7 +102,7 @@ const parseProcess = (value: unknown): TernProcess | null => {
   // SAFETY: the object can be without some fields. The code checks each value before it uses it.
   const raw = value as RawProcess;
   if (
-    // oxlint-disable-next-line sonarjs/expression-complexity -- One check holds the whole contract of a process.
+    // oxlint-disable-next-line sonarjs/expression-complexity
     !Number.isSafeInteger(raw.pid) ||
     !isString(raw.name) ||
     !Array.isArray(raw.argv) ||
@@ -115,7 +115,7 @@ const parseProcess = (value: unknown): TernProcess | null => {
   return { argv: raw.argv, cwd: raw.cwd, name: raw.name, pid: raw.pid as number };
 };
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters -- The JSON of Tern is checked before the code trusts its shape.
+// oxlint-disable-next-line anti-slop/no-unknown-parameters
 const parseSnapshot = (value: unknown): TernProcessSnapshot => {
   if (!isJsonObject(value)) {
     throw new Error('Tern process snapshot must be an object');

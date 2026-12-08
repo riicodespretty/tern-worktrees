@@ -133,7 +133,7 @@ const ompDataRoot = ({ env, exists, home, platform }: OmpDirsEnv): string => {
 };
 
 /**
- * The omp worktree root, as omp 18.8.6 resolves it: `$OMP_WORKTREE_DIR`, else `base`, the omp setting `worktree.base`, else `<omp data root>/wt`.
+ * The omp worktree root, as omp resolves it (last examined on omp 19.4.0): `$OMP_WORKTREE_DIR`, else `base`, the omp setting `worktree.base`, else `<omp data root>/wt`.
  * An override that is empty or relative after `~` expansion does not count.
  */
 export const ompRootDir = (base: string | null, from: OmpDirsEnv): string =>
