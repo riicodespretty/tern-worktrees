@@ -9,7 +9,7 @@ describe('the main checkout of a directory', () => {
     useSandbox();
   });
 
-  it('finds a main checkout that keeps its git folder elsewhere, but not its linked worktree or its git folder', async () => {
+  it('finds a main checkout that keeps its git folder elsewhere, and gives null for its linked worktree and its git folder', async () => {
     const root = tempDir('separate-git');
     const checkout = path.join(root, 'checkout');
     const sub = path.join(checkout, 'sub');
@@ -28,7 +28,7 @@ describe('the main checkout of a directory', () => {
     ]);
   });
 
-  it('finds a main checkout whose git folder elsewhere has the name .git', async () => {
+  it('finds a main checkout whose external git folder has the name .git', async () => {
     const root = tempDir('separate-dot-git');
     const checkout = path.join(root, 'checkout');
     mkdirSync(path.join(root, 'store'));
@@ -51,7 +51,7 @@ describe('the main checkout of a directory', () => {
     await expect(Promise.all([repoRoot(sub), checkoutAt(sub)])).resolves.toStrictEqual([null, null]);
   });
 
-  it('finds the main checkout of a common repository with one git call', async () => {
+  it('finds the main checkout of a repository with its git folder at .git in one git call', async () => {
     const repo = await tmpRepo('aoyama');
     const log = await logGitCalls();
     await expect(repoRoot(repo.dir)).resolves.toBe(repo.dir);

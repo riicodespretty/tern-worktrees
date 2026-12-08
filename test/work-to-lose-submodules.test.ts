@@ -123,7 +123,7 @@ describe('work to lose with submodules', () => {
       expect(calls.join('\n')).not.toMatch(/ls-remote|fetch/u);
     });
 
-    it('reads the commit of a submodule below an ordinary folder of its parent submodule from the commit that the main checkout records for that parent', async () => {
+    it('reads the commit of a submodule in an ordinary folder of its parent submodule from the commit that the main checkout records for that parent', async () => {
       const inner = await tmpRepo('inner');
       const outer = await tmpRepo('outer');
       await git(outer.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', inner.origin, 'libs/inner');

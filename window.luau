@@ -50,9 +50,9 @@ local function learn_root(root: any)
 	end
 end
 
--- Sets the checkout root to `checkoutRoot` without a trailing `/` and writes it to kv. A value that is not a string,
--- or is empty or `/`, deletes it: `list` gives null when ovnfs checkouts are off, or when `ovnfs status` fails before
--- the first checkout.
+-- Sets the checkout root to `checkoutRoot` without a trailing `/` and writes it to kv. For a value that is not a
+-- string, or is empty or `/`, it deletes the checkout root: `list` gives null when ovnfs checkouts are off, or when
+-- `ovnfs status` fails before the first checkout.
 local function learn_checkout_root(checkoutRoot: any)
 	local learned = if type(checkoutRoot) == "string" then without_trailing_slash(checkoutRoot) else nil
 	if learned == "" then
@@ -70,8 +70,8 @@ local POLICY = {
 	["worktree+merged-branch"] = "removes worktree, deletes branch if merged",
 	["worktree+branch"] = "removes worktree, deletes branch",
 }
--- The text of each teardown policy for a checkout: the branch of a checkout goes with the checkout, so only a branch
--- of that name in the main checkout can stay.
+-- The text of each teardown policy for a checkout: `ovnfs rm` removes the branch of a checkout with the checkout, so
+-- only a branch of that name in the main checkout can stay.
 local CHECKOUT_POLICY = {
 	worktree = "removes worktree, keeps branch in main checkout",
 	["worktree+merged-branch"] = "removes worktree, deletes branch in main checkout if merged",

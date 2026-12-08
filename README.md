@@ -19,16 +19,16 @@ Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your age
 </div>
 
 <p align="center">
-  <img src="docs/assets/hero.gif" alt="cmd+shift+w opens the branch picker, a branch is selected, and its worktree opens as a new Tern tab" width="800">
+  <img src="docs/assets/hero.gif" alt="cmd+shift+w opens the branch picker, the user selects a branch, and its worktree opens as a new Tern tab" width="800">
 </p>
 
 ## ✨ Features
 
 <table>
   <tr>
-    <td width="33%" valign="top">🌿 <b>Branch picker</b><br>Press <code>cmd+shift+w</code> to list the branches and open pull requests of a repository, and the one you pick opens as a worktree tab.</td>
+    <td width="33%" valign="top">🌿 <b>Branch picker</b><br>Press <code>cmd+shift+w</code> to see the branches of a repository and its pull requests that are still open. The one you pick opens as a worktree tab.</td>
     <td width="33%" valign="top">🎫 <b>From an issue</b><br>Select <code>From issue…</code> to turn a GitHub issue into a <code>fix/</code> or <code>feat/</code> branch with its worktree tab.</td>
-    <td width="33%" valign="top">⚡ <b>ovnfs checkouts</b><br>With ovnfs installed and <code>checkout</code> not set to <code>linked</code> in the options file, each new worktree is a checkout that starts with the ignored files of the main checkout, for example <code>.env</code>.</td>
+    <td width="33%" valign="top">⚡ <b>ovnfs checkouts</b><br>With ovnfs installed, each new worktree is a checkout that starts with the ignored files of the main checkout, for example <code>.env</code>. Set <code>checkout</code> to <code>linked</code> in the options file to turn this off.</td>
   </tr>
   <tr>
     <td width="33%" valign="top">🛡️ <b>Teardown that keeps your work</b><br>Close a worktree tab to keep or tear down the worktree, and work to lose, for example an ignored <code>.env</code>, stops the teardown.</td>
@@ -39,13 +39,13 @@ Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your age
 
 ## 🚀 Quick start
 
-You need Tern 0.9.40 or a newer version, [Bun](https://bun.sh), git 2.36 or a newer version, and [gh](https://cli.github.com) 2.94.0 or a newer version. Run `gh auth login` once. omp and ovnfs are optional.
+Install Tern 0.9.40, [Bun](https://bun.sh), git 2.36 and [gh](https://cli.github.com) 2.94.0, or a newer version of each. Run `gh auth login` one time. omp and ovnfs are optional.
 
 ```sh
 tern plugin install github.com/riicodespretty/tern-worktrees
 ```
 
-1. When Tern loads the plugin, it links `~/.local/bin/tern-wt` and the agent skill, and the toast `Linked tern-wt and the tern-worktrees skill` shows. Put `~/.local/bin` on your `PATH`, so that your shell and your agents find `tern-wt`.
+1. When Tern loads the plugin, it links `~/.local/bin/tern-wt` and the agent skill. The toast `Linked tern-wt and the tern-worktrees skill` then shows. Put `~/.local/bin` on your `PATH`. Then your shell and your agents find `tern-wt`.
 2. In a Tern pane of a git repository, press `cmd+shift+w` to open the branch picker.
 3. Select a branch or a pull request and press Enter. Its worktree opens as a tab in the session of the repository.
 
@@ -77,7 +77,7 @@ An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. Whe
   <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="800">
 </p>
 
-The branch picker lists `New branch…`, `From issue…`, `Other repo…` and `Refresh list`, then the open pull requests and the branches.
+The branch picker shows `New branch…`, `From issue…`, `Other repo…` and `Refresh list` first, then the open pull requests and the branches.
 
 <p align="center">
   <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the Worktree widget showing feat/checkout-flow · 2" width="800">
@@ -89,7 +89,7 @@ The Worktree widget shows the branch of the worktree that has the focus, with it
   <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="800">
 </p>
 
-Closing a worktree tab opens the teardown picker. Keep worktree is the first item, so Enter keeps the worktree.
+When you close a worktree tab, the teardown picker opens. Keep worktree is the first item, so Enter keeps the worktree.
 
 <p align="center">
   <img src="docs/assets/teardown.gif" alt="A worktree tab closes, the teardown picker opens, and a toast reports the deleted worktree" width="800">
@@ -97,7 +97,7 @@ Closing a worktree tab opens the teardown picker. Keep worktree is the first ite
 
 ## 🤖 For agents
 
-The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-worktrees`, where omp finds it. Agents run the same `tern-wt` CLI as the plugin, and each command prints one JSON object. `tern-wt --help` lists the commands.
+The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-worktrees`, where omp finds it. Agents and the plugin run one `tern-wt` CLI. Each command prints one JSON object, and `tern-wt --help` shows the commands.
 
 ```sh
 tern-wt create --repo . --branch feat/checkout-flow --no-tab
@@ -127,7 +127,7 @@ Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy w
 |                                | tern-worktrees                                                                | `git worktree` by hand                                 | A worktree app apart from Tern                        |
 | ------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
 | Where a worktree opens         | As a tab in the Tern session of its repository                                | In a folder, where you open a shell yourself           | In its own app, apart from the terminal               |
-| Lists of open work             | One: the tabs of Tern                                                         | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
+| Where you see your worktrees   | One: the tabs of Tern                                                         | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
 | A worktree that an agent makes | With `tern-wt create`, a tab that you see, unless the agent passes `--no-tab` | A folder with no tab                                   | An entry in the app, with no Tern tab                 |
 
 ## 📚 Docs

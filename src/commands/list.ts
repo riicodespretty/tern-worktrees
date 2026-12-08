@@ -11,9 +11,9 @@ import type { WorktreeKind, WorktreeRoot } from '../paths.ts';
 import type { CliError } from '../proc.ts';
 
 /**
- * A managed worktree, with its path, repository and branch. `dirty` is true when the worktree has uncommitted changes.
- * `changed` is the number of its changed files. `owner` is `tern` for a managed worktree, also a managed checkout, and `omp` for an omp-owned one.
- * `kind` is `linked` for a linked worktree and `checkout` for a managed checkout.
+ * A worktree that `list` gives, with its path, repository and branch. `dirty` is true when the worktree has uncommitted changes.
+ * `changed` is the number of its changed files. `owner` is `tern` for a managed worktree (a linked worktree or a managed checkout), and `omp`
+ * for an omp-owned worktree. `kind` is `linked` for a linked worktree and `checkout` for a managed checkout.
  */
 export interface ListedWorktree {
   path: string;

@@ -23,7 +23,7 @@ export type BranchKept = 'not_deleted' | 'not_merged' | 'policy';
 
 /**
  * The output of `remove`. `repo` is the main checkout of the removed worktree. `branchKept` is null when `remove` deleted the branch, and for a detached `HEAD`.
- * `branchDeleted` is also true for a checkout when the main checkout does not have its branch: that branch went with the checkout.
+ * `branchDeleted` is also true for a checkout when the main checkout does not have its branch: that branch was only in the checkout, and `ovnfs rm` removed it.
  */
 export interface RemoveResult {
   removed: string;
@@ -210,7 +210,10 @@ const hasMergedPullRequest = async (ctx: Context, branch: string, site: MergeSit
   return held.includes(true);
 };
 
-/** Tells if `site` is merged. It fetches in `site.dir`, and reads the default branch in the main checkout, whose current branch is the fallback. */
+/**
+ * Tells if the tip of `site` is merged. It fetches in `site.dir`, and reads the default branch in the main checkout. The fallback of that read
+ * is the current branch of the main checkout.
+ */
 const isMerged = async (ctx: Context, branch: string, site: MergeSite): Promise<boolean> => {
   const fetchWarning = await fetchOrigin(site.dir, false);
   if (fetchWarning !== null) {
@@ -245,13 +248,17 @@ const deleteBranch = async (ctx: Context, branch: string): Promise<BranchKept | 
 const applyPolicy = async (ctx: Context, teardown: Teardown, branch: string): Promise<BranchKept | null> =>
   (await keptByPolicy(ctx, teardown, branch, { dir: ctx.root, tip: `refs/heads/${branch}` })) ?? (await deleteBranch(ctx, branch));
 
-/** What the teardown of a checkout does to the local branch of the main checkout: keep it (why), `delete` it, or `gone` when the main checkout has no local branch of that name. */
+/**
+ * What the teardown of a checkout does to the local branch of the main checkout: a {@link BranchKept} value that tells why it keeps the branch, `delete` to delete it,
+ * or `gone` when the main checkout has no local branch of that name.
+ */
 type CheckoutStep = BranchKept | 'delete' | 'gone';
 
 /**
- * The {@link CheckoutStep} for `branch`, read before the checkout goes. It gives `delete` only when the HEAD commit of the checkout holds the tip of
- * the branch of the main checkout, so a commit that the main checkout added to the branch after the open keeps its branch. With `worktree+branch`
- * the delete then runs also when the branch holds a commit that no other ref holds. The merge check tests the HEAD commit of the checkout, in the checkout.
+ * The {@link CheckoutStep} for `branch`, read before `ovnfs rm` removes the checkout. It gives `delete` only when the HEAD commit of the checkout
+ * holds the tip of the branch of the main checkout. Thus a commit that the main checkout added to the branch after the open keeps the branch.
+ * With `worktree+branch`, the delete then runs also when the branch holds a commit that no other ref holds. The merge check tests the HEAD
+ * commit of the checkout, in the checkout.
  */
 const checkoutStep = async (ctx: Context, teardown: Teardown, branch: string): Promise<CheckoutStep> => {
   const tip = await gitRun(ctx.root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`);
@@ -316,8 +323,8 @@ const linkedMain = async (wtRoot: WorktreeRoot, target: string): Promise<string>
 };
 
 /**
- * The managed checkout at `target`. Null when no checkout holds `target`. Throws `not_managed` for a folder in a checkout that is not at its top,
- * for a checkout opened on a folder in a checkout, or for a checkout that tern-wt did not open.
+ * The managed checkout at `target`. Null when no checkout holds `target`. Throws `not_managed` in three cases: `target` is a folder in a checkout
+ * but not its top folder, ovnfs opened the checkout on a folder in a checkout, or the checkout is not a managed checkout.
  */
 const managedCheckoutAt = async (bin: string, target: string): Promise<ManagedCheckout | null> => {
   const all = await listCheckouts(bin);
@@ -362,7 +369,7 @@ const tearDownLinked = async (options: Options, config: Config, main: string): P
 /**
  * Tears down a managed checkout. In order: it reads the tabs and runs the busy check, runs the guard unless `--force`, selects the branch step,
  * runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main checkout when the step says so. A failed `ovnfs rm` is
- * `ovnfs_failed`, and then no tab closes and no branch goes.
+ * `ovnfs_failed`, and then no tab closes and no branch is deleted.
  */
 const tearDownCheckout = async (options: Options, config: Config, { bin, checkout, main }: ManagedCheckout): Promise<RemoveResult> => {
   const branch = await currentBranch(options.target);
@@ -379,11 +386,11 @@ const tearDownCheckout = async (options: Options, config: Config, { bin, checkou
 };
 
 /**
- * `remove <path> [--force] [--close-busy-tabs] [--keep-tab]`: removes a tern-managed worktree, a linked worktree with `git worktree remove`
- * or a checkout with `ovnfs rm`, closes the Tern blocks in the worktree, then deletes its branch if the teardown policy tells it to.
- * Ignored files that are hard to rebuild stop it like uncommitted changes do. For a checkout it also stops on the commits and the stash entries that
- * only the checkout holds. `tern-wt` writes nothing to the main checkout but the delete of its local branch of the same name, and `ovnfs rm` removes
- * its own `ovnfs/<name>` remote there.
+ * `remove <path> [--force] [--close-busy-tabs] [--keep-tab]`: removes a managed worktree and closes the Tern blocks in it. It removes a linked
+ * worktree with `git worktree remove` and a checkout with `ovnfs rm`. Then it deletes the branch when the teardown policy says so.
+ * Ignored files that are hard to rebuild stop it as uncommitted changes do. For a checkout, it also stops on the commits and the stash entries
+ * that only the checkout holds. The only write of `tern-wt` to the main checkout is the delete of its local branch of the same name, and
+ * `ovnfs rm` removes its own `ovnfs/<name>` remote there.
  * A block that runs a program or a job other than its idle shell stops it with `busy_tabs`, also with `--force`. `--close-busy-tabs` skips that check.
  * The block of this `tern-wt remove` (`$TERN_PANE`) is idle when it is a shell that runs only this `tern-wt remove`. It stays open with a warning in each mode.
  */
