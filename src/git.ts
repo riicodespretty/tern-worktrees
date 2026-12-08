@@ -345,13 +345,14 @@ export const stashCommits = async (dir: string): Promise<CommitId[]> => commitId
  */
 export const heldCommits = async (dir: string, commits: readonly string[]): Promise<Set<string>> => {
   const [present, onlyOvnfs] = await Promise.all([
-    must(['git', '-C', dir, 'cat-file', '--batch-check=%(objecttype) %(objectname)'], 'git_failed', { input: commits.map(commit => `${commit}\n`).join('') }),
+    must(['git', '-C', dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], 'git_failed', { input: commits.map(commit => `${commit}\n`).join('') }),
     gitMust(dir, 'rev-list', '--glob=refs/remotes/ovnfs', '--not', '--exclude=refs/remotes/ovnfs/*', '--all'),
   ]);
   const leaving = new Set(lines(onlyOvnfs));
   const found = lines(present)
-    .filter(line => line.startsWith('commit '))
-    .map(line => line.slice('commit '.length));
+    .map(line => line.split(' '))
+    .filter(([, type]) => type === 'commit')
+    .map(([name]) => name);
   return new Set(found.filter(commit => !leaving.has(commit)));
 };
 

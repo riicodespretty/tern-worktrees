@@ -160,6 +160,15 @@ describe('checkout place', () => {
       await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).resolves.toBe(dir);
     });
 
+    it('finishes a left checkout of a repository with no origin after the main checkout commits on', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await git(repo.dir, 'remote', 'remove', 'origin');
+      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await git(repo.dir, 'commit', '--quiet', '--allow-empty', '-m', 'later');
+      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'main')).resolves.toBe(dir);
+    });
+
     it('moves the remote-tracking ref of the checkout off a commit that the main checkout holds, after a force push of the branch', async () => {
       useOvnfs();
       const repo = await tmpRepo('aoyama');

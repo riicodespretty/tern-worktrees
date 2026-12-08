@@ -316,13 +316,30 @@ describe('remove a checkout', () => {
       await expect(run([dir])).resolves.toMatchObject({ removed: dir });
     });
 
-    it('lets an untouched checkout go when the main checkout has more commits that no remote holds than fit on one command line', async () => {
+    it('lets an untouched checkout go in a repository with no origin after the main checkout commits on', async () => {
+      await git(repo.dir, 'remote', 'remove', 'origin');
+      const dir = await openCheckout(['-c', 'feature/x']);
+      await commitIn(repo.dir, 'later');
+      await expect(run([dir])).resolves.toMatchObject({ removed: dir });
+      expect(existsSync(dir)).toBeFalsy();
+    });
+
+    it.each([
+      ['keeps its origin', async (): Promise<void> => {}],
+      [
+        'has no origin',
+        async (): Promise<void> => {
+          await git(repo.dir, 'remote', 'remove', 'origin');
+        },
+      ],
+    ])('lets an untouched checkout go when the main checkout %s and has more commits that no remote holds than fit on one command line', async (_name, setup) => {
+      await setup();
       const commits = Array.from(
         { length: 600 },
         (_, index) => `commit refs/heads/bulk\ncommitter T <t@example.com> ${index + 1} +0000\ndata 0\n${index === 0 ? 'from refs/heads/main\n' : ''}\n`,
       );
       await expect(runProcess(['git', '-C', repo.dir, 'fast-import', '--quiet'], { input: commits.join('') })).resolves.toMatchObject({ status: 0 });
-      const dir = await openCheckout(['-c', 'feature/x', '--track', 'origin/feature/x']);
+      const dir = await openCheckout(['-c', 'feature/x']);
       await gitShim('if [ $# -gt 500 ]; then echo "git: Argument list too long" >&2; exit 126; fi');
       await expect(run([dir])).resolves.toMatchObject({ removed: dir });
     });
