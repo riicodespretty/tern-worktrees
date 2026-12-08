@@ -370,5 +370,32 @@ describe(setup, () => {
       expect([isAbsent(oldLink), readFileSync(path.join(oldTarget, 'SKILL.md'), 'utf-8')]).toStrictEqual([true, '# old\n']);
       expect(setup(['--remove-old-skill-link'])).toStrictEqual({ links: expectedLinks('kept') });
     });
+
+    const SHARED_FOLDERS: [string, () => void][] = [
+      [
+        '~/.omp/agent/skills links to ~/.agents/skills',
+        (): void => {
+          rmSync(path.dirname(oldLink), { recursive: true });
+          mkdirSync(path.dirname(skillLink), { recursive: true });
+          symlinkSync(path.dirname(skillLink), path.dirname(oldLink));
+        },
+      ],
+      [
+        '~/.agents/skills links to ~/.omp/agent/skills',
+        (): void => {
+          mkdirSync(path.dirname(path.dirname(skillLink)));
+          symlinkSync(path.dirname(oldLink), path.dirname(skillLink));
+        },
+      ],
+    ];
+
+    it.each(SHARED_FOLDERS)('keeps the new skill link and reports no old link when %s', (_label, share) => {
+      share();
+      symlinkSync(skillFolder('old', true), skillLink);
+      expect(setup(['--remove-old-skill-link'])).toStrictEqual({ links: expectedLinks('created', 'replaced') });
+      expect(readlinkSync(oldLink)).toBe(skillTarget);
+      expect(setup(['--remove-old-skill-link'])).toStrictEqual({ links: expectedLinks('kept') });
+      expect(readlinkSync(skillLink)).toBe(skillTarget);
+    });
   });
 });

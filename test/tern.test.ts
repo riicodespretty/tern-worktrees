@@ -15,12 +15,22 @@ describe('tern', () => {
 
   describe(ternBin, () => {
     it('prefers TERN_BIN, then TERN_EXE, then the app bundle, then PATH', () => {
+      const exe = path.join(FIXTURE_BIN, 'omp');
       expect(ternBin()).toBe(path.join(FIXTURE_BIN, 'tern'));
-      vi.stubEnv('TERN_EXE', '/opt/tern/bin/tern');
+      vi.stubEnv('TERN_EXE', exe);
       expect(ternBin()).toBe(path.join(FIXTURE_BIN, 'tern'));
       vi.stubEnv('TERN_BIN', '');
-      expect(ternBin(path.join(FIXTURE_BIN, 'gh'))).toBe('/opt/tern/bin/tern');
+      expect(ternBin(path.join(FIXTURE_BIN, 'gh'))).toBe(exe);
       vi.stubEnv('TERN_EXE', '');
+      expect([ternBin(path.join(FIXTURE_BIN, 'gh')), ternBin('/nonexistent/tern')]).toStrictEqual([path.join(FIXTURE_BIN, 'gh'), 'tern']);
+    });
+
+    it.each([
+      ['a missing file', '/nonexistent/tern'],
+      ['a directory', FIXTURE_BIN],
+    ])('skips a TERN_EXE that names %s', (_name, exe) => {
+      vi.stubEnv('TERN_BIN', '');
+      vi.stubEnv('TERN_EXE', exe);
       expect([ternBin(path.join(FIXTURE_BIN, 'gh')), ternBin('/nonexistent/tern')]).toStrictEqual([path.join(FIXTURE_BIN, 'gh'), 'tern']);
     });
 

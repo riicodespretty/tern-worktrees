@@ -435,8 +435,11 @@ test("a create answer with kind checkout writes kind checkout to the worktree in
 	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
 	local plugin = Stub.load({ env = Stub.ENV, files = { [X .. "/.git"] = "" }, kv = { worktreeRoot = ROOT } })
 	plugin:pick_branch(cx, "b:x", BRANCHES)
-	plugin:answer_create(cx, Stub.answer("create-created", CREATE_X_VARS, { kind = "checkout" }))
-	eq(plugin.kv.worktreeIndex[X].kind, "checkout", "kind of the created entry")
+	plugin:answer_create(cx, Stub.fixture("create-checkout", CREATE_X_VARS))
+	local entry = plugin.kv.worktreeIndex[X]
+	eq(entry.kind, "checkout", "kind of the created entry")
+	eq(entry.owner, "tern", "owner of the created entry")
+	eq(entry.branch, "x", "branch of the created entry")
 end)
 
 -- Picks `main` in the branch picker of a window with pane 1 in `cwd`, a dir of /r/app, then answers the `create` with
