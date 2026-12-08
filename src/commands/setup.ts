@@ -1,7 +1,7 @@
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { userHome } from '../paths.ts';
+import { realpathOfExistingPart, userHome } from '../paths.ts';
 import { CliError } from '../proc.ts';
 
 /** What `setup` did to a symbolic link. */
@@ -121,17 +121,17 @@ const oldSkillTarget = (link: string): string | null => {
  * `setup`: links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill of the package that it runs from.
  * It reports the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`, and `--remove-old-skill-link` removes that link, not its target.
  * It checks each link and its parent directories before it changes anything, so a `path_conflict` keeps the machine as it was. A second run changes nothing.
+ * When the two skills folders are one folder, that path is the new skill link, and `setup` reports no skill link of earlier versions.
  */
 export const run = (args: string[]): SetupResult => {
   const { values } = parseArgs({ args, options: { 'remove-old-skill-link': { type: 'boolean' } } });
   const pkg = realpathSync(path.join(import.meta.dirname, '..', '..'));
   const home = userHome();
-  const links = [
-    planLink(path.join(home, '.local', 'bin', 'tern-wt'), path.join(pkg, 'bin', 'tern-wt')),
-    planLink(path.join(home, '.agents', 'skills', SKILL), path.join(pkg, 'skills', SKILL)),
-  ];
+  const skillLink = path.join(home, '.agents', 'skills', SKILL);
+  const links = [planLink(path.join(home, '.local', 'bin', 'tern-wt'), path.join(pkg, 'bin', 'tern-wt')), planLink(skillLink, path.join(pkg, 'skills', SKILL))];
   const oldLink = path.join(home, '.omp', 'agent', 'skills', SKILL);
-  const oldTarget = oldSkillTarget(oldLink);
+  const sharedFolder = realpathOfExistingPart(path.dirname(oldLink)) === realpathOfExistingPart(path.dirname(skillLink));
+  const oldTarget = sharedFolder ? null : oldSkillTarget(oldLink);
   const result: SetupResult = { links: links.map(applyLink) };
   if (oldTarget === null) {
     return result;

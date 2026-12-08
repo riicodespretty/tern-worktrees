@@ -245,13 +245,24 @@ do
 	end)
 end
 
-test("the failed teardown picker of a checkout says that Force delete discards unpushed commits", function()
-	local plugin, cx = close_checkout_tab()
-	cx.asked[1].next(Stub.item(cx.asked[1], "teardown"), nil, cx)
-	plugin:answer("remove", DIRTY, 1, cx)
-	eq(#cx.asked, 2, "pickers and prompts opened")
-	eq(cx.asked[2].opts.items[2].detail, "discards uncommitted work and unpushed commits", "items[2].detail")
-end)
+test(
+	"the failed teardown picker of a checkout names its unpushed commit and says that Force delete discards it",
+	function()
+		local plugin, cx = close_checkout_tab()
+		cx.asked[1].next(Stub.item(cx.asked[1], "teardown"), nil, cx)
+		plugin:answer(
+			"remove",
+			Stub.fixture("remove-checkout-dirty", { worktree = WORKTREE, commit = "abc1234" }),
+			1,
+			cx
+		)
+		eq(#cx.asked, 2, "pickers and prompts opened")
+		local title = "Teardown failed: 1 file with work to lose: unpushed abc1234"
+		eq(cx.toasts[#cx.toasts].title, title, "toast title")
+		eq(cx.asked[2].opts.placeholder, title, "placeholder")
+		eq(cx.asked[2].opts.items[2].detail, "discards uncommitted work and unpushed commits", "items[2].detail")
+	end
+)
 
 test("a teardown whose answer gives the real path of a checkout deletes the entry of the asked path", function()
 	local plugin, cx = close_checkout_tab()
