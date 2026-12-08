@@ -318,18 +318,41 @@ export const unpushedCommits = async (dir: string, retained: readonly string[]):
   return lines(await gitMust(dir, 'rev-list', '--abbrev-commit', 'HEAD', '--branches', '--not', '--remotes', ...held.flat()));
 };
 
-/** The object of each local branch and each tag of the repository at `dir`: a commit, or the tag object of an annotated tag. */
-export const branchAndTagTips = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'for-each-ref', '--format=%(objectname)', 'refs/heads/', 'refs/tags/'));
+/** A commit as its full hash and its short hash. */
+export interface CommitId {
+  hash: string;
+  short: string;
+}
+
+/** The commits of `output`, one `<hash> <short hash>` line each. */
+const commitIds = (output: string): CommitId[] =>
+  lines(output).map(line => {
+    const [hash, short] = line.split(' ');
+    return { hash, short };
+  });
+
+/** Each commit of `HEAD`, of the local branches and of the tags of the repository at `dir` that no remote branch holds. */
+export const commitsOffRemotes = async (dir: string): Promise<CommitId[]> =>
+  commitIds(await gitMust(dir, 'rev-list', '--no-commit-header', '--format=%H %h', 'HEAD', '--branches', '--tags', '--not', '--remotes'));
+
+/** The commit of each stash entry of the repository at `dir`, newest first. */
+export const stashCommits = async (dir: string): Promise<CommitId[]> => commitIds(await gitMust(dir, 'stash', 'list', '--format=%H %h'));
 
 /**
- * The short hashes of the commits of `HEAD`, of the local branches and of the tags of the repository at `dir` that no remote branch holds and
- * no commit of `held` holds. It skips each commit of `held` that the repository at `dir` does not hold.
+ * The full hashes of `commits` that the repository at `dir` holds. It holds a commit when its object store has the commit, also with no ref
+ * on it, unless only the remote-tracking refs of the ovnfs remotes (`refs/remotes/ovnfs/*`) hold it: `ovnfs rm` removes those refs.
  */
-export const unpushedCommitsBeyond = async (dir: string, held: readonly string[]): Promise<string[]> =>
-  lines(await gitMust(dir, 'rev-list', '--abbrev-commit', '--ignore-missing', 'HEAD', '--branches', '--tags', '--not', '--remotes', ...held));
-
-/** The short hash of the commit of each stash entry of the repository at `dir`, newest first. */
-export const stashCommits = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'stash', 'list', '--format=%h'));
+export const heldCommits = async (dir: string, commits: readonly string[]): Promise<Set<string>> => {
+  if (commits.length === 0) {
+    return new Set();
+  }
+  const [present, onlyOvnfs] = await Promise.all([
+    gitMust(dir, 'rev-list', '--no-walk', '--ignore-missing', ...commits),
+    gitMust(dir, 'rev-list', '--glob=refs/remotes/ovnfs', '--not', '--exclude=refs/remotes/ovnfs/*', '--all'),
+  ]);
+  const leaving = new Set(lines(onlyOvnfs));
+  return new Set(lines(present).filter(commit => !leaving.has(commit)));
+};
 
 /** The entries of the folder at `folder`, or null when it cannot be read. */
 const readFolder = (folder: string): Dirent[] | null => {

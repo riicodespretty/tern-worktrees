@@ -1,12 +1,11 @@
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { commitOf, currentBranch, gitMust, gitRun, hasRef, isAncestor } from './git.ts';
+import { currentBranch, gitRun } from './git.ts';
 import { inspectItems } from './inspection-pool.ts';
 import { isJsonObject, isString } from './json.ts';
 import { findExecutable } from './omp.ts';
 import { isUnder, pathConflict, realpathOfExistingPart } from './paths.ts';
 import { CliError, must } from './proc.ts';
-import { guardCheckoutToFinish } from './work-to-lose.ts';
 
 /** A checkout that `ovnfs ls --json` lists: its name, its path in the ovnfs mount, `source`, the folder that it was opened on, and `git`, true for a git checkout. */
 export interface OvnfsCheckout {
@@ -193,136 +192,4 @@ export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: stri
     return { checkout: taken, finish: true };
   }
   throw pathConflict(taken.path, branch);
-};
-
-/**
- * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it. When `step` throws, it removes the checkout
- * with {@link removeCheckout} and throws the error of `step`. When the removal fails too, the error of `step` keeps its code and its fields, and
- * its message gets `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. Gives the path of the checkout.
- */
-const openCheckoutThen = async (bin: string, main: string, name: string, commit: string, step: (dir: string) => Promise<void>): Promise<string> => {
-  const dir = await openCheckout(bin, main, name, commit);
-  try {
-    await step(dir);
-  } catch (error) {
-    // SAFETY: the steps of `create` run git or gh through `must`, which throws a CliError only.
-    const failed = error as CliError;
-    try {
-      await removeCheckout(bin, name);
-    } catch (removalError) {
-      const recovery = `run create again to finish it, or remove ${dir}`;
-      // SAFETY: `removeCheckout` throws a CliError only.
-      throw new CliError(failed.code, `${failed.message}; checkout ${name} not removed: ${(removalError as CliError).message}; ${recovery}`, failed.extra);
-    }
-    throw failed;
-  }
-  return dir;
-};
-
-/** Where `create` puts a checkout of the main checkout. */
-export interface CheckoutPlace {
-  /** The branch of the checkout. */
-  branch: string;
-  /** True for `--new`: the branch is a new name. */
-  isNew: boolean;
-  /** The detached checkout with the name `name` that an earlier `create` left, from {@link reusableCheckout}, or null. */
-  left: OvnfsCheckout | null;
-  /** The name of the checkout. */
-  name: string;
-  /** True when the branch step gets its own commits, as `gh pr checkout` does. */
-  ownFetch: boolean;
-  /** The ref of the main checkout that the branch starts at. */
-  start: string;
-}
-
-/** The commit of the ref `ref` of the checkout at `dir` when the ref `ref` of the main checkout `main` does not hold it. Null when it holds it, or when the checkout has no such ref. */
-const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Promise<string | null> => {
-  const own = await gitRun(dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
-  if (own.status !== 0) {
-    return null;
-  }
-  const commit = own.stdout.trim();
-  return (await isAncestor(main, commit, ref)) ? null : commit;
-};
-
-/**
- * Copies the ref `start` of `main` into the checkout at `dir`, with its full ref name. A local branch of that name that the checkout has is set
- * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref moves only by a fast-forward. Thus the copy keeps each
- * commit that only that ref of the checkout holds, which the guard of work to lose does not count. When that ref of the checkout holds a commit
- * that the ref of `main` does not hold, git refuses the copy.
- *
- * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
- * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
- */
-const copyStartRef = async (dir: string, main: string, start: string): Promise<void> => {
-  const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
-  const ref = printed.trim();
-  const force = ref.startsWith('refs/heads/') ? '+' : '';
-  try {
-    await gitMust(dir, 'fetch', '--no-tags', main, `${force}${ref}:${ref}`);
-  } catch (error) {
-    // SAFETY: `gitMust` throws a CliError only.
-    const failed = error as CliError;
-    const only = await commitOnlyInCheckout(dir, main, ref);
-    if (only === null) {
-      throw failed;
-    }
-    const hint = `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`;
-    throw new CliError('git_failed', `${failed.message}; ${hint}`);
-  }
-};
-
-/** The main checkout `root` that `create` works on, and `warnings`, the list of warnings of `create`. A finish adds its warnings to that list. */
-export interface CheckoutSite {
-  root: string;
-  warnings: string[];
-}
-
-/**
- * Puts the checkout at `dir`, that an earlier `create` left, on `place.branch`. It first throws `dirty_worktree` when the checkout has work to
- * lose. Then:
- * - When `place.ownFetch` is true, it runs `step` and stops.
- * - Else it copies the start ref of the main checkout into the checkout, which has the refs of the time when ovnfs opened it. Then:
- *   - With `place.isNew`, it deletes a local branch of the name that the checkout has, then runs `step`.
- *   - With no local branch of the name, it runs `step`.
- *   - With a local branch of the name, it switches to that branch and does not run `step`. It fast-forwards the branch to `commit` when the
- *     branch is behind. Else it keeps the branch as it is and adds the warning
- *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
- */
-const finishLeft = async (site: CheckoutSite, place: CheckoutPlace, dir: string, commit: string, step: (dir: string) => Promise<void>): Promise<void> => {
-  await guardCheckoutToFinish(dir, site.root);
-  if (place.ownFetch) {
-    await step(dir);
-    return;
-  }
-  await copyStartRef(dir, site.root, place.start);
-  const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
-  if (hasOwn && place.isNew) {
-    await gitMust(dir, 'branch', '-D', '--', place.branch);
-  }
-  if (!hasOwn || place.isNew) {
-    await step(dir);
-    return;
-  }
-  await gitMust(dir, 'switch', '--quiet', place.branch);
-  if (await isAncestor(dir, 'HEAD', commit)) {
-    await gitMust(dir, 'merge', '--ff-only', '--quiet', commit);
-    return;
-  }
-  const tip = await commitOf(dir, 'HEAD');
-  site.warnings.push(`branch ${place.branch} not moved to ${place.start}: its tip ${tip} has commits that ${place.start} does not hold`);
-};
-
-/**
- * Puts a checkout of the main checkout `site.root` on its branch, and gives its path. When `place.left` is null, opens the checkout `place.name` at
- * the commit of `place.start` with {@link openCheckoutThen}, then runs `step` in that checkout. Else finishes `place.left` and opens no checkout.
- * Keeps `place.left` when the branch step throws, because it was on disk before this call.
- */
-export const checkoutThen = async (bin: string, site: CheckoutSite, place: CheckoutPlace, step: (dir: string) => Promise<void>): Promise<string> => {
-  const commit = await commitOf(site.root, place.start);
-  if (place.left === null) {
-    return await openCheckoutThen(bin, site.root, place.name, commit, step);
-  }
-  await finishLeft(site, place, place.left.path, commit, step);
-  return place.left.path;
 };
