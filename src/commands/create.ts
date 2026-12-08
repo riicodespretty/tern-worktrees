@@ -397,7 +397,7 @@ const reuseOmpPrCheckout = async (ctx: Context, target: Target, listed: Worktree
   return headRef.status !== 0 || headRef.stdout.trim() === target.branch ? { branch, carried: [], kind: 'linked', owner: 'omp', path: found.path, status: 'reused' } : null;
 };
 
-/** The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. `<start>` is passed so that `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives. */
+/** The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. They pass `<start>`, so `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives. */
 const switchArgs = (spec: AddSpec): string[] => (spec.newBranch === null ? [spec.start] : [...(spec.track ? ['--track'] : []), '-c', spec.newBranch, spec.start]);
 
 /** Reuses the checkout of `target`, or opens a checkout of the main checkout at the start commit and puts it on the branch. Writes nothing to the main checkout. */

@@ -134,7 +134,7 @@ describe('create --issue', () => {
       await expect(run(['--repo', repo.dir, '--issue', url, '--no-tab'])).resolves.toMatchObject({ branch: 'fix/342', path: managedPath('fix-342'), status: 'reused' });
     });
 
-    it('does not take a branch of a longer issue number', async () => {
+    it('does not reuse the branch of an issue with a longer number', async () => {
       await git(repo.dir, 'branch', 'fix/3420-unrelated');
       await expect(run(['--repo', repo.dir, '--issue', url, '--suggest'])).resolves.toMatchObject({ branch: 'fix/342-fix-broken-picker' });
     });
@@ -147,7 +147,7 @@ describe('create --issue', () => {
   });
 
   describe('branch names that are taken', () => {
-    it('adds -2 when the branch of the name records a different issue', async () => {
+    it('adds -2 when the branch with that name records a different issue', async () => {
       await git(repo.dir, 'branch', 'fix/342-fix-broken-picker');
       await git(repo.dir, 'config', 'branch.fix/342-fix-broken-picker.ternIssue', 'https://github.com/elsewhere/repo/issues/342');
       await expect(run(['--repo', repo.dir, '--issue', url, '--suggest'])).resolves.toMatchObject({ branch: 'fix/342-fix-broken-picker-2' });

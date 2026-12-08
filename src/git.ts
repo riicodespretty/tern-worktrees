@@ -44,9 +44,11 @@ const layoutAt = async (dir: string): Promise<Layout> => {
 };
 
 /**
- * The main checkout of a {@link Layout}, or null. In this order: a bare repository has none. When the common git folder of a folder is `<top>/.git`,
- * the folder is in the main checkout `<top>`. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that
- * folder has the name `.git`, else none. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
+ * The main checkout of a {@link Layout}, or null. The rules apply in this order:
+ * 1. A bare repository has none.
+ * 2. When the common git folder is `<top>/.git`, the main checkout is `<top>`.
+ * 3. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that folder has the name `.git`, else none.
+ * 4. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
  */
 const mainCheckoutOf = async ({ bare, commonDir, gitDir, topLevel }: Layout): Promise<string | null> => {
   if (bare === 'true') {
@@ -63,8 +65,8 @@ const mainCheckoutOf = async ({ bare, commonDir, gitDir, topLevel }: Layout): Pr
 };
 
 /**
- * The main checkout of the repository that holds `dir`, or null when `dir` is not in a repository with a checkout, is in a bare repository,
- * or is in a submodule folder.
+ * The main checkout of the repository that holds `dir`. Null in three cases: `dir` is not in a repository with a checkout, `dir` is in a bare
+ * repository, or `dir` is in a submodule folder.
  */
 export const repoRoot = async (dir: string): Promise<string | null> => await mainCheckoutOf(await layoutAt(dir));
 
@@ -87,8 +89,8 @@ export interface Checkout {
 }
 
 /**
- * The checkout at `dir`, or null when `dir` is not in a repository with a checkout, is in a bare repository, or is in a submodule folder.
- * It compares real paths.
+ * The checkout at `dir`. Null in three cases: `dir` is not in a repository with a checkout, `dir` is in a bare repository, or `dir` is in a
+ * submodule folder. It compares real paths.
  */
 export const checkoutAt = async (dir: string): Promise<Checkout | null> => {
   const layout = await layoutAt(dir);
@@ -113,8 +115,8 @@ export const requireCheckoutAt = async (dir: string): Promise<Checkout> => {
 };
 
 /**
- * Throws `not_managed` when the main checkout `root` keeps its git folder elsewhere than `<root>/.git`. Git then keeps no path from a
- * linked worktree back to `root`, so `list` and `remove` could not find the worktree.
+ * Throws `not_managed` when the main checkout `root` keeps its git folder elsewhere than `<root>/.git`. Git then records no path from a
+ * linked worktree to `root`, so `list` and `remove` could not find the worktree.
  */
 export const requireLinkable = async (root: string): Promise<void> => {
   const { commonDir } = await layoutAt(root);
@@ -173,8 +175,8 @@ const parseWorktree = (record: string, index: number, root: string): Worktree =>
 };
 
 /**
- * All worktrees of the repository at `root`, the main checkout first, at the path `root`. For a main checkout that keeps its git folder
- * elsewhere, git gives the path of the git folder, not `root`.
+ * All worktrees of the repository at `root`, with the main checkout first. The entry of the main checkout always has the path `root`, because
+ * git gives the path of the git folder for a main checkout that keeps its git folder elsewhere.
  */
 export const worktrees = async (root: string): Promise<Worktree[]> => {
   const output = await gitMust(root, 'worktree', 'list', '--porcelain', '-z');
@@ -317,8 +319,8 @@ export const unpushedCommits = async (dir: string, retained: readonly string[]):
 export const branchAndTagTips = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'for-each-ref', '--format=%(objectname)', 'refs/heads/', 'refs/tags/'));
 
 /**
- * The short hashes of the commits of `HEAD`, of the local branches and of the tags of the repository at `dir` that no remote branch and no
- * commit of `held` holds. A commit of `held` that the repository at `dir` does not have does not count.
+ * The short hashes of the commits of `HEAD`, of the local branches and of the tags of the repository at `dir` that no remote branch holds and
+ * no commit of `held` holds. It skips each commit of `held` that the repository at `dir` does not hold.
  */
 export const unpushedCommitsBeyond = async (dir: string, held: readonly string[]): Promise<string[]> =>
   lines(await gitMust(dir, 'rev-list', '--abbrev-commit', '--ignore-missing', 'HEAD', '--branches', '--tags', '--not', '--remotes', ...held));

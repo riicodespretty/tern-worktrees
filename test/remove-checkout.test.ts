@@ -75,7 +75,7 @@ const mainSnapshot = async (): Promise<string[]> => {
   ];
 };
 
-/** The git calls in the main checkout that write to it, less the `ovnfs/<name>` remote that ovnfs adds and removes. */
+/** The git calls in the main checkout that write to it, other than the calls for the `ovnfs/<name>` remote that ovnfs adds and removes. */
 const mainWrites = (log: string): string[] =>
   readLog(log)
     .filter(line => line.startsWith(`-C ${repo.dir} `))

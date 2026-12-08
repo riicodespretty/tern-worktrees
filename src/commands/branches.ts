@@ -20,9 +20,10 @@ export interface PullRequest {
 }
 
 /**
- * A worktree of the repository. `owner` tells who owns it: `tern` for a managed worktree, `<root>/<repo>/<slug>` or a managed checkout, `omp` for an
- * omp-owned one, elsewhere in the omp worktree root, and null for a worktree that is not in the worktree root. `managed` is true for a managed worktree.
- * `main` is true for the main checkout. `kind` is null for the main checkout, `linked` for each other git worktree and `checkout` for a managed checkout.
+ * A worktree of the repository. `owner` tells who owns it: `tern` for a managed worktree (a linked worktree at `<root>/<repo>/<slug>` or a
+ * managed checkout), `omp` for an omp-owned worktree (elsewhere in the omp worktree root), and null for a worktree that is not in the worktree
+ * root. `managed` is true for a managed worktree. `main` is true for the main checkout. `kind` is null for the main checkout, `linked` for each
+ * other git worktree and `checkout` for a managed checkout.
  */
 export interface BranchWorktree {
   branch: string | null;

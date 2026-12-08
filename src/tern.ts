@@ -197,7 +197,7 @@ export const parkedUnder = (listing: TernListing, dir: string): TernBlock[] => (
 
 /**
  * The first session of `listing` with a block that has its `cwd` in the repository at `root`, or null. A `cwd` in a checkout of `checkouts` counts for the repository
- * of the folder that the checkout was opened on. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time.
+ * of the folder that ovnfs opened the checkout on. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time.
  */
 export const sessionForRepo = async (listing: TernListing, root: string, checkouts: readonly OvnfsCheckout[]): Promise<TernSession | null> => {
   const placed = placedBlocks(listing);

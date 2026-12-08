@@ -15,7 +15,7 @@ const windowDefaultKeys = (): string[] => {
   return [...literal.matchAll(/"(?<key>[^"]*)"/gu)].map(match => match.groups?.key ?? '');
 };
 
-/** The keys of the `name` literal in `window.luau`, the teardown policy text that the window half shows before a teardown. */
+/** The keys of the Luau table that `name` names in `window.luau` (`POLICY` or `CHECKOUT_POLICY`): the teardown policy text that the window half shows before a teardown. */
 const windowPolicyKeys = (name: 'CHECKOUT_POLICY' | 'POLICY'): string[] => {
   const source = readFileSync(path.join(REPO_DIR, 'window.luau'), 'utf-8');
   const literal = new RegExp(`^local ${name} = \\{(?<entries>[^}]*)\\}$`, 'mu').exec(source)?.groups?.entries ?? '';

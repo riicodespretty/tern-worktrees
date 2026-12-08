@@ -90,8 +90,8 @@ export const knownCheckouts = async (config: Config): Promise<OvnfsCheckout[]> =
 export const managedPrefix = (main: string): string => checkoutPart(`${path.basename(main)}-`);
 
 /**
- * The managed checkouts of the main checkout `main`. A managed checkout is a git checkout with a name that starts with {@link managedPrefix} of `main`.
- * The real path of its `source` is the real path of `main`. A `source` that is not on disk does not throw.
+ * The managed checkouts of the main checkout `main`: each git checkout with a name that starts with {@link managedPrefix} of `main` and a
+ * `source` with the real path of `main`. A `source` that is not on disk does not make it throw.
  */
 export const managedCheckouts = (all: readonly OvnfsCheckout[], main: string): OvnfsCheckout[] => {
   const prefix = managedPrefix(main);
@@ -108,8 +108,10 @@ const sourceDirFrom = (all: readonly OvnfsCheckout[], dir: string, seen: Readonl
 };
 
 /**
- * The folder that gives the repository of `dir`: when a checkout of `all` holds `dir`, the folder it was opened on, followed through a checkout opened on a different checkout. Else `dir`.
- * When the path meets a checkout that it met before, for example in two records that name each other as source, it stops at the folder that it has, and git gives the result for it.
+ * The folder that gives the repository of `dir`. When a checkout of `all` holds `dir`, it is the folder that ovnfs opened that checkout on,
+ * and when that folder is in a checkout too, it follows that checkout the same way. Else it is `dir`.
+ * When the walk comes back to a checkout that it saw before, for example when two records name each other as source, it stops at the folder
+ * that it has, and git resolves that folder.
  */
 export const sourceDirOf = (all: readonly OvnfsCheckout[], dir: string): string => sourceDirFrom(all, dir, new Set());
 
@@ -158,13 +160,13 @@ export const openCheckout = async (bin: string, main: string, name: string, comm
   return printed;
 };
 
-/** Runs `ovnfs rm --force <name>`. `tern-wt` runs its own guard of work to lose first. Throws `ovnfs_failed` when ovnfs fails. */
+/** Runs `ovnfs rm --force <name>`. `--force` skips the check of ovnfs, so the caller checks for work to lose first. Throws `ovnfs_failed` when ovnfs fails. */
 export const removeCheckout = async (bin: string, name: string): Promise<void> => {
   await must([bin, 'rm', '--force', name], 'ovnfs_failed');
 };
 
 /**
- * The checkout of `branch` that `create` reuses: a managed checkout of `main` with its HEAD on `branch`, with the name it has. Null when there is none
+ * The checkout of `branch` that `create` reuses: a managed checkout of `main` that has its HEAD on `branch`. Its name can be different from `name`. Null when there is none
  * and no checkout has the name `name`. Throws `path_conflict` when a checkout that is not on `branch`, or that `tern-wt` does not manage for `main`, has that name.
  */
 export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: string, name: string, branch: string): Promise<OvnfsCheckout | null> => {

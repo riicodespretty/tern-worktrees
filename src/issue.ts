@@ -63,7 +63,8 @@ const badArgs = (message: string): CliError => new CliError('bad_args', message)
 
 /**
  * The branch name of an issue: `fix/<number>-<words>` when the issue type is `Bug` or a label is in `fixLabels`, else `feat/<number>-<words>`.
- * The words come from the title in lowercase and without accents, without a leading `[tag]`, issue numbers and English stop words: at most five words and 40 characters.
+ * It uses the words of the title in lowercase and without accents, and drops a leading `[tag]`, issue numbers and English stop words.
+ * It keeps at most five words and 40 characters.
  */
 export const issueBranchName = (number: number, title: string, issueType: { name: string } | null, labels: { name: string }[], fixLabels: string[]): string => {
   const prefix = issueType?.name === 'Bug' || labels.some(label => fixLabels.some(fixLabel => fixLabel.toLowerCase() === label.name.toLowerCase())) ? 'fix' : 'feat';
@@ -89,7 +90,10 @@ export const issueBranchName = (number: number, title: string, issueType: { name
   return `${prefix}/${number}${suffix}`;
 };
 
-/** Resolves an issue reference to the main checkout of its repository: the one of `dir` when its `origin` matches, else the clone in the clone root. Does not clone. */
+/**
+ * Resolves an issue reference to the main checkout of the repository of the issue: the main checkout of `dir` when its `origin` names that
+ * repository, else the clone in the clone root. It does not clone.
+ */
 const resolveIssue = async (text: string, dir: string | undefined, checkouts: readonly OvnfsCheckout[]): Promise<IssueInput> => {
   const ref = parseIssueRef(text);
   if (ref === null) {
@@ -127,8 +131,8 @@ const readIssue = async (input: IssueInput): Promise<{ created: CreatedIssue; vi
 };
 
 /**
- * Each branch name of the repository, with the folder that holds its git settings: the local and `origin` branches of the main checkout `root`,
- * then the branch of each managed checkout with the {@link checkoutName} of that branch as its name.
+ * Each branch name of the repository, mapped to the folder that holds its git settings. The names are the local and `origin` branches of the
+ * main checkout `root`, then the branch of each managed checkout that has the {@link checkoutName} of that branch as its name.
  */
 const issueBranches = async (root: string, checkouts: readonly OvnfsCheckout[]): Promise<Map<string, string>> => {
   const output = await gitMust(root, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin');
@@ -148,7 +152,10 @@ const namesIssue = (ternIssue: string, input: IssueInput): boolean => {
   return linked.number === input.number && repoKey(linked.repo) === repoKey(input.repo);
 };
 
-/** The branch `fix/<n>` or `feat/<n>` of the issue to reuse: one with a `ternIssue` that names the issue, else one with no `ternIssue`. Null when there is none. */
+/**
+ * The related branch `fix/<n>` or `feat/<n>` of the issue to reuse. A branch with a `ternIssue` that names the issue comes first, then a
+ * branch with no `ternIssue`. Null when there is no such branch.
+ */
 const relatedBranch = async (input: IssueInput, folders: Map<string, string>): Promise<string | null> => {
   const related = [...folders].filter(([branch]) => ['fix', 'feat'].some(prefix => branch === `${prefix}/${input.number}` || branch.startsWith(`${prefix}/${input.number}-`)));
   const links = await Promise.all(related.map(async ([branch, dir]) => ({ branch, result: await gitRun(dir, 'config', '--get', `branch.${branch}.ternIssue`) })));
@@ -157,8 +164,9 @@ const relatedBranch = async (input: IssueInput, folders: Map<string, string>): P
 };
 
 /**
- * The branch of the issue of `source`: the `--branch` name, else a related branch to reuse, else a new {@link issueBranchName}, with `-2`, `-3` and so on
- * when a branch has the name. `checkouts` is the list of `ovnfs ls`, so a branch that only a managed checkout holds counts.
+ * The branch of the issue of `source`: the `--branch` name, else a related branch to reuse, else a new {@link issueBranchName}. A new name
+ * gets `-2`, `-3` and so on while a branch has that name. `checkouts` is the list of `ovnfs ls`, so a branch that only a managed checkout
+ * holds also counts.
  */
 export const chooseIssueBranch = async (source: IssueSource, checkouts: readonly OvnfsCheckout[]): Promise<{ branch: string; isNew: boolean }> => {
   const { input, override, view } = source.issue;
@@ -191,7 +199,8 @@ export const recordIssue = async (source: IssueSource, dir: string, branch: stri
 
 /**
  * What `create` does for `options`: null without `--issue`. A pull request URL gives the `--pr` source. `--suggest` gives the suggestion and changes nothing.
- * `loadCheckouts` gives the list of `ovnfs ls`, and `issueStart` calls it only after the flag checks. Throws `bad_args` on flags that do not go together, and `not_cloned` when the repository of the issue has no clone.
+ * `loadCheckouts` gives the list of `ovnfs ls`, and `issueStart` calls it only after the flag checks. Throws `bad_args` on a combination of flags
+ * that is not valid, and `not_cloned` when the repository of the issue has no clone.
  */
 export const issueStart = async (options: IssueOptions, loadCheckouts: () => Promise<readonly OvnfsCheckout[]>): Promise<IssueStart | null> => {
   if (options.issue === undefined) {
