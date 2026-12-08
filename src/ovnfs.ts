@@ -173,10 +173,10 @@ export interface BranchCheckout {
 }
 
 /**
- * Gives the checkout that `create` uses for `branch`. This is a managed checkout of `main` that has its HEAD on `branch` (`finish` is false), else
- * the managed checkout of `main` with the name `name` and a detached HEAD (`finish` is true). The first one can have a different name. Gives null
- * when there is no such checkout. Throws `path_conflict` when a different checkout has the name `name`: one on a different branch, or one that
- * `tern-wt` does not manage for `main`.
+ * Gives the checkout that `create` uses for `branch`. That is a managed checkout of `main` that has its HEAD on `branch` (`finish` is false).
+ * Else it is the managed checkout of `main` with the name `name` and a detached HEAD (`finish` is true). The checkout on `branch` can have a
+ * different name. Gives null when there is no such checkout. Throws `path_conflict` when a different checkout has the name `name`: one on a
+ * different branch, or one that `tern-wt` does not manage for `main`.
  */
 export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: string, name: string, branch: string): Promise<BranchCheckout | null> => {
   const managed = managedCheckouts(all, main);
@@ -247,10 +247,12 @@ const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Pro
 
 /**
  * Copies the ref `start` of `main` into the checkout at `dir`, with its full ref name. A local branch of that name that the checkout has is set
- * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref moves only by a fast-forward, because a commit that only
- * that ref of the checkout holds passes the guard of work to lose. When that ref of the checkout holds a commit that the ref of `main` does not
- * hold, git refuses the copy. The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit,
- * then to remove the checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
+ * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref moves only by a fast-forward. Thus the copy keeps each
+ * commit that only that ref of the checkout holds, which the guard of work to lose does not count. When that ref of the checkout holds a commit
+ * that the ref of `main` does not hold, git refuses the copy.
+ *
+ * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
+ * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
  */
 const copyStartRef = async (dir: string, main: string, start: string): Promise<void> => {
   const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
@@ -277,12 +279,15 @@ export interface CheckoutSite {
 }
 
 /**
- * Puts the checkout at `dir`, that an earlier `create` left, on `place.branch`. Throws `dirty_worktree` first when the checkout has work to lose.
- * When `place.ownFetch` is true, runs `step` and stops. Else copies the start ref of the main checkout into the checkout, because the checkout has
- * the refs of the time when ovnfs opened it. With `place.isNew`, deletes a local branch of the name that the checkout has, then runs `step`. With
- * no local branch of the name, runs `step`. With one, switches to it and does not run `step`. It fast-forwards the branch to `commit` when the
- * branch is behind. Else it keeps the branch as it is and adds the warning
- * `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
+ * Puts the checkout at `dir`, that an earlier `create` left, on `place.branch`. It first throws `dirty_worktree` when the checkout has work to
+ * lose. Then:
+ * - When `place.ownFetch` is true, it runs `step` and stops.
+ * - Else it copies the start ref of the main checkout into the checkout, which has the refs of the time when ovnfs opened it. Then:
+ *   - With `place.isNew`, it deletes a local branch of the name that the checkout has, then runs `step`.
+ *   - With no local branch of the name, it runs `step`.
+ *   - With a local branch of the name, it switches to that branch and does not run `step`. It fast-forwards the branch to `commit` when the
+ *     branch is behind. Else it keeps the branch as it is and adds the warning
+ *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
  */
 const finishLeft = async (site: CheckoutSite, place: CheckoutPlace, dir: string, commit: string, step: (dir: string) => Promise<void>): Promise<void> => {
   await guardCheckoutToFinish(dir, site.root);

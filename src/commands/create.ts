@@ -399,9 +399,9 @@ const reuseOmpPrCheckout = async (ctx: Context, target: Target, listed: Worktree
 const switchArgs = (spec: AddSpec): string[] => (spec.newBranch === null ? [spec.start] : [...(spec.track ? ['--track'] : []), '-c', spec.newBranch, spec.start]);
 
 /**
- * Gives the checkout for `target`. It reuses the checkout that is on the branch, finishes the detached checkout with the name of `target` that an
- * earlier `create` left, or opens a checkout of the main checkout at the start commit and puts it on the branch. It writes nothing to the main
- * checkout.
+ * Gives the checkout for `target`, and writes nothing to the main checkout. It reuses the checkout that is on the branch. Else it finishes the
+ * detached checkout with the name of `target` that an earlier `create` left. Else it opens a checkout of the main checkout at the start commit
+ * and puts it on the branch.
  */
 const placeCheckout = async (ctx: Context, bin: string, target: Target): Promise<Placed> => {
   const name = checkoutName(ctx.root, target.branch);
