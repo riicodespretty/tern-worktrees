@@ -151,6 +151,12 @@ const retainedCommits = (subs: string[], main: string): Map<string, Promise<stri
   return retained;
 };
 
+/** The entries of {@link ownCommitsIn}, and `fetched`: true when the fetch of `origin` in the checkout did not fail. */
+interface OwnCommits {
+  entries: string[];
+  fetched: boolean;
+}
+
 /**
  * The entries of the work that only the git folder of the checkout at `dir` holds: `unpushed <commit>` for each commit that no remote branch holds,
  * then `stash <commit>` for each stash entry, less each commit that the main checkout `main` holds ({@link heldCommits}). The commits are those of
@@ -159,27 +165,28 @@ const retainedCommits = (subs: string[], main: string): Map<string, Promise<stri
  * branches stay as they are. The checkout opened as a copy of the main checkout, so it starts with the commits and stash entries of the main
  * checkout, and none of them counts.
  */
-const ownCommitsIn = async (dir: string, main: string): Promise<string[]> => {
+const ownCommitsIn = async (dir: string, main: string): Promise<OwnCommits> => {
   const tips = await remoteTips(dir);
-  await fetchOrigin(dir, true);
+  const fetchWarning = await fetchOrigin(dir, true);
   const [commits, stashes] = await Promise.all([commitsOffRemotes(dir, tips), stashCommits(dir)]);
   const held = await heldCommits(
     main,
     [...commits, ...stashes].map(commit => commit.hash),
   );
   const own = (label: string, list: CommitId[]): string[] => list.filter(commit => !held.has(commit.hash)).map(commit => `${label} ${commit.short}`);
-  return [...own('unpushed', commits), ...own('stash', stashes)];
+  return { entries: [...own('unpushed', commits), ...own('stash', stashes)], fetched: fetchWarning === null };
 };
 
 /**
- * The changes of the worktree at `dir`, then for a checkout ({@link ownCommitsIn}) its own commits and stash entries, then for each submodule in
- * `subs` its changes and the commits that no remote branch holds. A commit in the history of the commit that `main` records does not count when
- * the history of a ref of the submodule folder of `main` holds that recorded commit and the submodule folder of `dir` holds it.
+ * The changes of the worktree at `dir`, then the entries of `own`, the work of a checkout ({@link ownCommitsIn}) or null for a linked worktree,
+ * then for each submodule in `subs` its changes and the commits that no remote branch holds. A commit in the history of the commit that `main`
+ * records does not count when the history of a ref of the submodule folder of `main` holds that recorded commit and the submodule folder of `dir`
+ * holds it.
  */
-const changesIn = async (dir: string, subs: string[], main: string, kind: WorktreeKind | null): Promise<string[]> => {
-  const [own, commits, nested] = await Promise.all([
+const changesIn = async (dir: string, subs: string[], main: string, own: Promise<OwnCommits> | null): Promise<string[]> => {
+  const [changed, found, nested] = await Promise.all([
     dirtyFiles(dir),
-    kind === 'checkout' ? ownCommitsIn(dir, main) : [],
+    own ?? { entries: [] },
     Promise.all(
       [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
         const subDir = path.join(dir, sub);
@@ -189,7 +196,7 @@ const changesIn = async (dir: string, subs: string[], main: string, kind: Worktr
       }),
     ),
   ]);
-  return [...own, ...commits, ...nested.flat()];
+  return [...changed, ...found.entries, ...nested.flat()];
 };
 
 /**
@@ -226,7 +233,8 @@ const hardToRebuildIn = async (dir: string, subs: string[], segments: readonly s
 export const guardWorkToLose = async (dir: string, operation: Guarded, main: string, rebuildable: readonly string[]): Promise<string[]> => {
   const kind = operation === 'recreating' ? null : operation.removing;
   const subs = await submodules(dir);
-  const [changes, found] = await Promise.all([changesIn(dir, subs, main, kind), hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable])]);
+  const own = kind === 'checkout' ? ownCommitsIn(dir, main) : null;
+  const [changes, found] = await Promise.all([changesIn(dir, subs, main, own), hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable])]);
   const { blocking, carried, doing }: { blocking: string[]; carried: string[]; doing: string } =
     kind === null
       ? { blocking: found.uninitialized, carried: found.ignored, doing: 'recreating' }
@@ -245,11 +253,15 @@ export const guardWorkToLose = async (dir: string, operation: Guarded, main: str
 /**
  * Throws `dirty_worktree` when the checkout at `dir` has work to lose: changes, commits or stash entries that only the checkout holds, or
  * submodule changes. `main` is the main checkout of `dir`. Ignored files do not count, because the checkout keeps them. The error has the fields
- * that teardown gives, with an empty `hardToRebuild`.
+ * that teardown gives, with an empty `hardToRebuild`. Gives true when its fetch of `origin` in the checkout did not fail ({@link ownCommitsIn}).
  */
-export const guardCheckoutToFinish = async (dir: string, main: string): Promise<void> => {
-  const changes = await changesIn(dir, await submodules(dir), main, 'checkout');
+export const guardCheckoutToFinish = async (dir: string, main: string): Promise<boolean> => {
+  const subs = await submodules(dir);
+  const own = ownCommitsIn(dir, main);
+  const changes = await changesIn(dir, subs, main, own);
   if (changes.length > 0) {
     throw new CliError('dirty_worktree', `${dir} has work that finishing it would lose`, { changes, existing: dir, files: changes, hardToRebuild: [] });
   }
+  const { fetched } = await own;
+  return fetched;
 };

@@ -16,6 +16,9 @@ export const envVar = (name: string): string | undefined => {
 /** The home directory of the user: `$HOME`, else the one the OS reports. */
 export const userHome = (): string => envVar('HOME') ?? homedir();
 
+/** The folder of tern-wt: `$TERN_WT_HOME`, else `~/.tern-wt`. */
+export const ternWtHome = (): string => envVar('TERN_WT_HOME') ?? path.join(userHome(), '.tern-wt');
+
 const ternStateDir = (platform: NodeJS.Platform): string => {
   const configured = envVar('TERN_CONFIG_DIR');
   if (configured !== undefined) {
@@ -151,7 +154,7 @@ export const worktreeRoot = async (): Promise<WorktreeRoot> => {
   }
   const probe = await ompSettings('/');
   if (probe.omp === null) {
-    return { dir: path.join(userHome(), '.tern-wt', 'worktrees'), omp: false };
+    return { dir: path.join(ternWtHome(), 'worktrees'), omp: false };
   }
   if (probe.settings === null) {
     throw new CliError('omp_failed', `${probe.warning}; the omp worktree root is unknown`);
