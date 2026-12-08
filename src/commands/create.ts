@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, rebuildableSegments, setupCommands } from '../config.ts';
 import type { Config } from '../config.ts';
-import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
+import { commitOf, fetchOrigin, gitMust, gitRun, gitSucceeds, requireBranchName, requireLinkable, requireRepoRoot, updateSubmodules, worktrees } from '../git.ts';
 import type { Worktree } from '../git.ts';
 import { defaultBranch, ghMust, ghMustWith, readOrigin } from '../github.ts';
 import type { GhPullRequest, Origin } from '../github.ts';
@@ -205,9 +205,7 @@ const startPoint = async (ctx: Context): Promise<string> => {
 const hasRef = async (ctx: Context, ref: string): Promise<boolean> => await gitSucceeds(ctx.root, 'rev-parse', '--verify', '--quiet', ref);
 
 const checkBranch = async (ctx: Context, target: Target): Promise<void> => {
-  if (!(await gitSucceeds(ctx.root, 'check-ref-format', '--branch', target.branch))) {
-    throw badArgs(`bad branch name ${target.branch}`);
-  }
+  await requireBranchName(ctx.root, target.branch);
   if (target.isNew && ((await hasRef(ctx, `refs/heads/${target.branch}`)) || (await hasRef(ctx, `refs/remotes/origin/${target.branch}`)))) {
     throw badArgs(`branch ${target.branch} already exists`);
   }
