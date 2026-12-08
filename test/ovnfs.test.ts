@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config.ts';
 import type { CheckoutMode } from '../src/config.ts';
 import {
   checkoutBackend,
+  checkoutThen,
   checkoutContaining,
   checkoutMount,
   checkoutName,
@@ -14,6 +15,7 @@ import {
   managedCheckouts,
   openCheckout,
   removeCheckout,
+  reusableCheckout,
   sourceDirOf,
 } from '../src/ovnfs.ts';
 import type { OvnfsCheckout } from '../src/ovnfs.ts';
@@ -31,6 +33,13 @@ const scriptOvnfs = (body: string): string => {
 
 /** A checkout record as `ovnfs ls --json` gives it. `isGit` is its `git` field. */
 const entry = (name: string, source: string, isGit = true): OvnfsCheckout => ({ git: isGit, name, path: `/m/${name}`, source });
+
+/** Finishes the one checkout of the fake ovnfs, as a left checkout of `main`, on `branch` from `start`, with a branch step that does nothing. */
+const finishLeftCheckout = async (main: string, branch: string, start: string): Promise<string> => {
+  const [left] = await listCheckouts(FAKE_OVNFS);
+  const place = { branch, isNew: false, left: left ?? null, name: `aoyama-${branch}`, ownFetch: false, start };
+  return await checkoutThen(FAKE_OVNFS, { root: main, warnings: [] }, place, async () => {});
+};
 
 describe('ovnfs', () => {
   beforeEach(() => {
@@ -228,6 +237,61 @@ describe('ovnfs', () => {
 
     it('stops at the first checkout that it reaches again when two records name each other as source', () => {
       expect(sourceDirOf([entry('c1', '/m/c2'), entry('c2', '/m/c1')], '/m/c1/src')).toBe('/m/c1');
+    });
+  });
+
+  describe(reusableCheckout, () => {
+    it('gives a managed checkout on the branch to reuse, a detached managed checkout of the name to finish, else null', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      const mine = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-mine', 'HEAD');
+      await git(mine, 'switch', '--quiet', '-c', 'feature/mine');
+      const left = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      const all = await listCheckouts(FAKE_OVNFS);
+      const [reused, finished] = [all.find(c => c.path === mine), all.find(c => c.path === left)];
+      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-mine', 'feature/mine')).resolves.toStrictEqual({ checkout: reused, finish: false });
+      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-x', 'feature/x')).resolves.toStrictEqual({ checkout: finished, finish: true });
+      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-y', 'feature/y')).resolves.toBeNull();
+    });
+
+    it.each([
+      ['a checkout of a different folder', (main: string): OvnfsCheckout => entry('aoyama-feature-x', path.join(path.dirname(main), 'other'))],
+      ['a checkout that is not a git checkout', (main: string): OvnfsCheckout => entry('aoyama-feature-x', main, false)],
+    ])('refuses %s with the name, with path_conflict', async (_name, holder) => {
+      const repo = await tmpRepo('aoyama');
+      const taken = holder(repo.dir);
+      await expect(reusableCheckout([taken], repo.dir, 'aoyama-feature-x', 'feature/x')).rejects.toMatchObject({ code: 'path_conflict', extra: { path: taken.path } });
+    });
+  });
+
+  describe(checkoutThen, () => {
+    it('refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await repo.pushBranch('feature/x');
+      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'only in a remote-tracking ref');
+      const only = await git(dir, 'rev-parse', 'HEAD');
+      await git(dir, 'update-ref', 'refs/remotes/origin/feature/x', only.trim());
+      await git(dir, 'switch', '--quiet', '--detach', 'origin/main');
+      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).rejects.toMatchObject({ code: 'git_failed' });
+      await expect(git(dir, 'rev-parse', 'refs/remotes/origin/feature/x')).resolves.toBe(only);
+    });
+
+    it('sets the local branch of the checkout to the local branch of the main checkout, also when the two are apart', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      await git(repo.dir, 'branch', 'feature/l');
+      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-l', 'HEAD');
+      await git(dir, 'switch', '--quiet', 'feature/l');
+      await git(dir, 'commit', '--quiet', '--allow-empty', '-m', 'pushed elsewhere');
+      await git(dir, 'push', '--quiet', 'origin', 'HEAD:refs/heads/backup');
+      await git(dir, 'switch', '--quiet', '--detach');
+      await git(repo.dir, 'switch', '--quiet', 'feature/l');
+      await git(repo.dir, 'commit', '--quiet', '--allow-empty', '-m', 'main work');
+      await git(repo.dir, 'switch', '--quiet', 'main');
+      await expect(finishLeftCheckout(repo.dir, 'feature/l', 'feature/l')).resolves.toBe(dir);
+      await expect(git(dir, 'rev-parse', 'HEAD')).resolves.toBe(await git(repo.dir, 'rev-parse', 'refs/heads/feature/l'));
     });
   });
 

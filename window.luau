@@ -1203,7 +1203,10 @@ local function create(
 					end
 				end)
 			elseif err.code == "dirty_worktree" then
-				cx2:toast("error", "Cannot relocate: uncommitted changes", dirty_summary(list_dirty_files(err)))
+				local title = if kind == "relocate"
+					then "Cannot relocate: uncommitted changes"
+					else "Cannot finish the earlier worktree of " .. name .. ": it has work to lose"
+				cx2:toast("error", title, dirty_summary(list_dirty_files(err)))
 			else
 				toast_error(cx2, err)
 			end

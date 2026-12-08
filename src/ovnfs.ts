@@ -1,11 +1,12 @@
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { currentBranch, gitRun } from './git.ts';
+import { commitOf, currentBranch, gitMust, gitRun, gitSucceeds, isAncestor } from './git.ts';
 import { inspectItems } from './inspection-pool.ts';
 import { isJsonObject, isString } from './json.ts';
 import { findExecutable } from './omp.ts';
 import { isUnder, pathConflict, realpathOfExistingPart } from './paths.ts';
 import { CliError, must } from './proc.ts';
+import { guardCheckoutToFinish } from './work-to-lose.ts';
 
 /** A checkout that `ovnfs ls --json` lists: its name, its path in the ovnfs mount, `source`, the folder that it was opened on, and `git`, true for a git checkout. */
 export interface OvnfsCheckout {
@@ -165,22 +166,33 @@ export const removeCheckout = async (bin: string, name: string): Promise<void> =
   await must([bin, 'rm', '--force', name], 'ovnfs_failed');
 };
 
+/** A checkout that `create` uses for a branch: `finish` is false for a checkout on the branch, and true for a detached checkout that an earlier `create` left. */
+export interface BranchCheckout {
+  checkout: OvnfsCheckout;
+  finish: boolean;
+}
+
 /**
- * The checkout of `branch` that `create` reuses: a managed checkout of `main` that has its HEAD on `branch`. Its name can be different from `name`. Null when there is none
- * and no checkout has the name `name`. Throws `path_conflict` when a checkout that is not on `branch`, or that `tern-wt` does not manage for `main`, has that name.
+ * Gives the checkout that `create` uses for `branch`. This is a managed checkout of `main` that has its HEAD on `branch` (`finish` is false), else
+ * the managed checkout of `main` with the name `name` and a detached HEAD (`finish` is true). The first one can have a different name. Gives null
+ * when there is no such checkout. Throws `path_conflict` when a different checkout has the name `name`: one on a different branch, or one that
+ * `tern-wt` does not manage for `main`.
  */
-export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: string, name: string, branch: string): Promise<OvnfsCheckout | null> => {
+export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: string, name: string, branch: string): Promise<BranchCheckout | null> => {
   const managed = managedCheckouts(all, main);
   const heads = await inspectItems(managed, async checkout => await currentBranch(checkout.path));
   const onBranch = managed.find((_checkout, index) => heads[index] === branch);
   if (onBranch) {
-    return onBranch;
+    return { checkout: onBranch, finish: false };
   }
   const taken = all.find(checkout => checkout.name === name);
-  if (taken) {
-    throw pathConflict(taken.path, branch);
+  if (!taken) {
+    return null;
   }
-  return null;
+  if (heads[managed.indexOf(taken)] === null) {
+    return { checkout: taken, finish: true };
+  }
+  throw pathConflict(taken.path, branch);
 };
 
 /**
@@ -188,7 +200,7 @@ export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: stri
  * with {@link removeCheckout} and throws the error of `step`. When the removal fails too, the error of `step` keeps its code, and its message
  * gets `; checkout <name> not removed: <ovnfs message>`. Gives the path of the checkout.
  */
-export const openCheckoutThen = async (bin: string, main: string, name: string, commit: string, step: (dir: string) => Promise<void>): Promise<string> => {
+const openCheckoutThen = async (bin: string, main: string, name: string, commit: string, step: (dir: string) => Promise<void>): Promise<string> => {
   const dir = await openCheckout(bin, main, name, commit);
   try {
     await step(dir);
@@ -204,4 +216,84 @@ export const openCheckoutThen = async (bin: string, main: string, name: string, 
     throw failed;
   }
   return dir;
+};
+
+/** Where `create` puts a checkout of the main checkout. */
+export interface CheckoutPlace {
+  /** The branch of the checkout. */
+  branch: string;
+  /** True for `--new`: the branch is a new name. */
+  isNew: boolean;
+  /** The detached checkout with the name `name` that an earlier `create` left, from {@link reusableCheckout}, or null. */
+  left: OvnfsCheckout | null;
+  /** The name of the checkout. */
+  name: string;
+  /** True when the branch step gets its own commits, as `gh pr checkout` does. */
+  ownFetch: boolean;
+  /** The ref of the main checkout that the branch starts at. */
+  start: string;
+}
+
+/**
+ * Copies the ref `start` of `main` into the checkout at `dir`, with its full ref name. A local branch of that name that the checkout has is set
+ * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref moves only by a fast-forward, because a commit that only
+ * that ref of the checkout holds passes the guard of work to lose. When it is not a fast-forward, git fails, and the error is `git_failed`.
+ */
+const copyStartRef = async (dir: string, main: string, start: string): Promise<void> => {
+  const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
+  const ref = printed.trim();
+  const force = ref.startsWith('refs/heads/') ? '+' : '';
+  await gitMust(dir, 'fetch', '--quiet', '--no-tags', main, `${force}${ref}:${ref}`);
+};
+
+/** The main checkout `root` that `create` works on, and `warnings`, the list of warnings of `create`. A finish adds its warnings to that list. */
+export interface CheckoutSite {
+  root: string;
+  warnings: string[];
+}
+
+/**
+ * Puts the checkout at `dir`, that an earlier `create` left, on `place.branch`. Throws `dirty_worktree` first when the checkout has work to lose.
+ * When `place.ownFetch` is true, runs `step` and stops. Else copies the start ref of the main checkout into the checkout, because the checkout has
+ * the refs of the time when ovnfs opened it. With `place.isNew`, deletes a local branch of the name that the checkout has, then runs `step`. With
+ * no local branch of the name, runs `step`. With one, switches to it and does not run `step`. It fast-forwards the branch to `commit` when the
+ * branch is behind. Else it keeps the branch as it is and adds the warning
+ * `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
+ */
+const finishLeft = async (site: CheckoutSite, place: CheckoutPlace, dir: string, commit: string, step: (dir: string) => Promise<void>): Promise<void> => {
+  await guardCheckoutToFinish(dir, site.root);
+  if (place.ownFetch) {
+    await step(dir);
+    return;
+  }
+  await copyStartRef(dir, site.root, place.start);
+  const hasOwn = await gitSucceeds(dir, 'rev-parse', '--verify', '--quiet', `refs/heads/${place.branch}`);
+  if (hasOwn && place.isNew) {
+    await gitMust(dir, 'branch', '-D', '--', place.branch);
+  }
+  if (!hasOwn || place.isNew) {
+    await step(dir);
+    return;
+  }
+  await gitMust(dir, 'switch', '--quiet', place.branch);
+  if (await isAncestor(dir, 'HEAD', commit)) {
+    await gitMust(dir, 'merge', '--ff-only', '--quiet', commit);
+    return;
+  }
+  const tip = await commitOf(dir, 'HEAD');
+  site.warnings.push(`branch ${place.branch} not moved to ${place.start}: its tip ${tip} has commits that ${place.start} does not hold`);
+};
+
+/**
+ * Puts a checkout of the main checkout `site.root` on its branch, and gives its path. When `place.left` is null, opens the checkout `place.name` at
+ * the commit of `place.start` with {@link openCheckoutThen}, then runs `step` in that checkout. Else finishes `place.left` and opens no checkout.
+ * Keeps `place.left` when the branch step throws, because it was on disk before this call.
+ */
+export const checkoutThen = async (bin: string, site: CheckoutSite, place: CheckoutPlace, step: (dir: string) => Promise<void>): Promise<string> => {
+  const commit = await commitOf(site.root, place.start);
+  if (place.left === null) {
+    return await openCheckoutThen(bin, site.root, place.name, commit, step);
+  }
+  await finishLeft(site, place, place.left.path, commit, step);
+  return place.left.path;
 };
