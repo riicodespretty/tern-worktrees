@@ -31,9 +31,9 @@ const resolveDir = async (all: readonly OvnfsCheckout[], dir: string): Promise<R
 };
 
 /**
- * `resolve <dir>...`: the repository root, name, GitHub owner and GitHub origin of each directory. A leading `~` is the home
+ * `resolve <dir>...`: for each directory, the root and name of its repository, and the GitHub owner and origin. A leading `~` is the home
  * directory, and `dir` gives the directory as passed. Each distinct directory resolves once, at most 8 at the same time.
- * A dir in an ovnfs checkout gives the main checkout of the repository of the folder that ovnfs opened the checkout on.
+ * A dir in an ovnfs checkout gives the main checkout of the folder that ovnfs opened the checkout on.
  */
 export const run = async (args: string[]): Promise<{ repos: ResolvedDir[] }> => {
   const { positionals } = parseArgs({ allowPositionals: true, args, options: {} });

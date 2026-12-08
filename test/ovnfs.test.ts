@@ -5,11 +5,13 @@ import { loadConfig } from '../src/config.ts';
 import type { CheckoutMode } from '../src/config.ts';
 import {
   checkoutBackend,
+  checkoutHeads,
   checkoutContaining,
   checkoutMount,
   checkoutName,
   findOvnfs,
   knownCheckouts,
+  checkoutsByBranch,
   listCheckouts,
   managedCheckouts,
   openCheckout,
@@ -18,7 +20,7 @@ import {
   sourceDirOf,
 } from '../src/ovnfs.ts';
 import type { OvnfsCheckout } from '../src/ovnfs.ts';
-import { FIXTURE_BIN, git, ignoreGlobally, ovnfsLog, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
+import { FIXTURE_BIN, git, gitShim, ignoreGlobally, ovnfsLog, rejection, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
 
 const FAKE_OVNFS = path.join(FIXTURE_BIN, 'ovnfs');
 
@@ -144,9 +146,30 @@ describe('ovnfs', () => {
       await expect(listCheckouts(FAKE_OVNFS)).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'fake ovnfs: ls failed' });
     });
 
-    it.each(['not json', 'null', '[]', '{}', '{"checkouts":{}}'])('fails ovnfs_failed when ovnfs prints %s', async printed => {
+    it.each(['null', '[]', '{}', '{"checkouts":{}}'])('fails ovnfs_failed when ovnfs prints %s', async printed => {
       const bin = scriptOvnfs(`echo '${printed}'`);
       await expect(listCheckouts(bin)).rejects.toMatchObject({ code: 'ovnfs_failed', message: 'ovnfs ls --json printed no list of checkouts' });
+    });
+
+    it('fails ovnfs_failed with the message of the JSON parser when ovnfs prints no JSON', async () => {
+      const bin = scriptOvnfs("echo 'not json'");
+      const error = await rejection(listCheckouts(bin));
+      expect(error.code).toBe('ovnfs_failed');
+      expect(error.message).toMatch(/^ovnfs ls --json printed no list of checkouts: \S/u);
+    });
+  });
+
+  describe(checkoutHeads, () => {
+    it('gives the branch and the commit time of HEAD, and the time 0 when git cannot read it', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-mine', 'HEAD');
+      await git(dir, 'switch', '--quiet', '-c', 'feature/mine');
+      const [checkout] = await listCheckouts(FAKE_OVNFS);
+      const time = await git(dir, 'log', '-1', '--format=%ct', 'HEAD');
+      await expect(checkoutHeads([checkout])).resolves.toStrictEqual([{ branch: 'feature/mine', date: Number(time), path: dir }]);
+      await gitShim('if [ "$3" = "log" ]; then echo "fatal: bad object" >&2; exit 128; fi');
+      await expect(checkoutHeads([checkout])).resolves.toStrictEqual([{ branch: 'feature/mine', date: 0, path: dir }]);
     });
   });
 
@@ -232,6 +255,24 @@ describe('ovnfs', () => {
     });
   });
 
+  describe(checkoutsByBranch, () => {
+    it('maps the HEAD branch of each managed checkout to the first checkout on it, whatever its name, and skips a detached or unmanaged checkout', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      const renamed = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-renamed', 'HEAD');
+      await git(renamed, 'switch', '--quiet', '-c', 'feature/x');
+      const second = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-second', 'HEAD');
+      await git(second, 'switch', '--quiet', '-c', 'feature/x');
+      await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-detached', 'HEAD');
+      const other = await openCheckout(FAKE_OVNFS, repo.dir, 'other-y', 'HEAD');
+      await git(other, 'switch', '--quiet', '-c', 'feature/y');
+      const all = await listCheckouts(FAKE_OVNFS);
+      const byBranch = await checkoutsByBranch(all, repo.dir);
+      expect([...byBranch.keys()]).toStrictEqual(['feature/x']);
+      expect(byBranch.get('feature/x')?.path).toBe(renamed);
+    });
+  });
+
   describe(reusableCheckout, () => {
     it('gives a managed checkout on the branch to reuse, a detached managed checkout of the name to finish, else null', async () => {
       useOvnfs();
@@ -241,8 +282,8 @@ describe('ovnfs', () => {
       const left = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
       const all = await listCheckouts(FAKE_OVNFS);
       const [reused, finished] = [all.find(c => c.path === mine), all.find(c => c.path === left)];
-      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-mine', 'feature/mine')).resolves.toStrictEqual({ checkout: reused, finish: false });
-      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-x', 'feature/x')).resolves.toStrictEqual({ checkout: finished, finish: true });
+      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-mine', 'feature/mine')).resolves.toStrictEqual({ reuse: reused });
+      await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-x', 'feature/x')).resolves.toStrictEqual({ left: finished });
       await expect(reusableCheckout(all, repo.dir, 'aoyama-feature-y', 'feature/y')).resolves.toBeNull();
     });
 

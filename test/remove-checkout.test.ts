@@ -106,19 +106,21 @@ describe('remove a checkout', () => {
       expect(ovnfsLog()).toContain(`rm --force ${NAME}`);
       expect(existsSync(dir)).toBeFalsy();
       await expect(mainSnapshot()).resolves.toStrictEqual(before);
-      expect({ fetches: readLog(log).filter(line => line.includes(' fetch')), gh: ghLog() }).toStrictEqual({ fetches: [], gh: [] });
+      expect({ fetches: readLog(log).filter(line => line.includes(' fetch')), gh: ghLog() }).toStrictEqual({ fetches: [`-C ${dir} fetch origin`], gh: [] });
     });
 
     it('deletes the branch of the main checkout that the checkout holds, with branch -D as its one write there, and fetches in the checkout', async () => {
       await mainBranch();
+      await git(repo.dir, 'config', 'branch.feature/x.ternIssue', 'https://github.com/virtusize/aoyama/issues/1');
       const dir = await openCheckout(['feature/x']);
       writeTernLs({ work: [repo.dir, dir, path.join(dir, 'src')] });
       const log = await logGitCalls();
       await expect(cliJson(['remove', dir])).resolves.toStrictEqual(contract('remove-deleted', { repo: repo.dir, worktree: dir }));
       await expect(hasBranch('feature/x')).resolves.toBeFalsy();
       expect(mainWrites(log)).toStrictEqual(['branch -D -- feature/x']);
+      await expect(git(repo.dir, 'config', '--get-regexp', String.raw`^branch\.feature/x\.`)).rejects.toMatchObject({ code: 'git_failed' });
       const fetches = readLog(log).filter(line => line.includes(' fetch'));
-      expect(fetches).toStrictEqual([`-C ${dir} fetch origin`]);
+      expect(fetches).toStrictEqual([`-C ${dir} fetch origin`, `-C ${dir} fetch origin`]);
     });
 
     it('deletes the branch of the main checkout under worktree+branch, also when it is not merged, with branch -D as its one write there and no fetch in it', async () => {
@@ -134,7 +136,7 @@ describe('remove a checkout', () => {
       expect(readLog(log).filter(line => line.startsWith(`-C ${repo.dir} fetch`))).toStrictEqual([]);
     });
 
-    it('keeps the branch under the policy worktree, with no fetch and no gh', async () => {
+    it('keeps the branch under the policy worktree, with no gh and only the fetch of the guard in the checkout', async () => {
       setTeardown('worktree');
       await mainBranch();
       const dir = await openCheckout(['feature/x']);
@@ -142,7 +144,7 @@ describe('remove a checkout', () => {
       await expect(cliJson(['remove', dir])).resolves.toStrictEqual(contract('remove-kept-policy', { repo: repo.dir, worktree: dir }));
       await expect(hasBranch('feature/x')).resolves.toBeTruthy();
       expect(ghLog()).toStrictEqual([]);
-      expect(readLog(log).some(line => line.includes(' fetch'))).toBeFalsy();
+      expect(readLog(log).filter(line => line.includes(' fetch'))).toStrictEqual([`-C ${dir} fetch origin`]);
     });
 
     it('keeps a branch whose checkout HEAD is not merged', async () => {
@@ -325,21 +327,22 @@ describe('remove a checkout', () => {
     });
 
     it.each([
-      ['keeps its origin', async (): Promise<void> => {}],
+      ['keeps its origin', async (): Promise<string[]> => await Promise.resolve(['-c', 'feature/x', '--track', 'origin/feature/x'])],
       [
         'has no origin',
-        async (): Promise<void> => {
+        async (): Promise<string[]> => {
           await git(repo.dir, 'remote', 'remove', 'origin');
+          return ['-c', 'feature/x'];
         },
       ],
     ])('lets an untouched checkout go when the main checkout %s and has more commits that no remote holds than fit on one command line', async (_name, setup) => {
-      await setup();
+      const switchArgs = await setup();
       const commits = Array.from(
         { length: 600 },
         (_, index) => `commit refs/heads/bulk\ncommitter T <t@example.com> ${index + 1} +0000\ndata 0\n${index === 0 ? 'from refs/heads/main\n' : ''}\n`,
       );
       await expect(runProcess(['git', '-C', repo.dir, 'fast-import', '--quiet'], { input: commits.join('') })).resolves.toMatchObject({ status: 0 });
-      const dir = await openCheckout(['-c', 'feature/x']);
+      const dir = await openCheckout(switchArgs);
       await gitShim('if [ $# -gt 500 ]; then echo "git: Argument list too long" >&2; exit 126; fi');
       await expect(run([dir])).resolves.toMatchObject({ removed: dir });
     });

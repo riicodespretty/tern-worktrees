@@ -397,4 +397,21 @@ describe('create command', () => {
       });
     });
   });
+
+  describe('relocation of a worktree with an ignored nested repository', () => {
+    it('carries an ignored folder that holds a repository of its own as one folder', async () => {
+      await pushSubmoduleBranch('feature/s');
+      allowFileProtocol();
+      await ignoreGlobally('vendor-repo');
+      const old = await submoduleWorktree();
+      await git(old, 'init', '--quiet', 'vendor-repo');
+      writeFileSync(path.join(old, 'vendor-repo', 'notes.md'), 'notes\n');
+      const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab']);
+      const nested = path.join(managedPath('feature-s'), 'vendor-repo');
+      expect(result).toMatchObject({ carried: ['vendor-repo/'], status: 'relocated' });
+      expect(readFileSync(path.join(nested, 'notes.md'), 'utf-8')).toBe('notes\n');
+      expect(existsSync(path.join(nested, '.git', 'HEAD'))).toBeTruthy();
+      expect(stagingDirs()).toStrictEqual([]);
+    });
+  });
 });

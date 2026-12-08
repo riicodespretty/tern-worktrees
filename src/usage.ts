@@ -31,7 +31,7 @@ export const COMMAND_USAGE = {
   },
   'issue-ref': {
     summary: 'Parse one issue or pull request reference.',
-    usage: ['tern-wt issue-ref -- <text>'],
+    usage: ['tern-wt issue-ref -- <text>', 'tern-wt issue-ref --stdin'],
   },
   'repos': {
     summary: 'List the GitHub repositories of your user and organizations.',
@@ -62,7 +62,7 @@ const isCommand = (name: string): name is keyof typeof COMMAND_USAGE => Object.h
 export const overview = (): string => {
   const width = Math.max(...Object.keys(COMMAND_USAGE).map(name => name.length));
   const rows = Object.entries(COMMAND_USAGE).map(([name, { summary }]) => `  ${name.padEnd(width)}  ${summary}\n`);
-  return `tern-wt: git worktrees as Tern tabs. Each command prints one JSON object.\n\nCommands:\n${rows.join('')}\nRun tern-wt <command> --help for the arguments of a command.\n`;
+  return `tern-wt: git worktrees as Tern tabs. Each command below prints one JSON object.\n\nCommands:\n${rows.join('')}\nRun tern-wt <command> --help for the arguments of a command.\n`;
 };
 
 /** The text of `tern-wt <command> --help`, or null for a name that is not a command. */
@@ -71,9 +71,6 @@ export const commandHelp = (name: string): string | null => {
     return null;
   }
   const { summary, usage } = COMMAND_USAGE[name];
-  let text = `${summary}\n\n`;
-  for (const line of usage) {
-    text += `  ${line}\n`;
-  }
-  return text;
+  const lines = usage.map(line => `  ${line}\n`).join('');
+  return `${summary}\n\n${lines}`;
 };

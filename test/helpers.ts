@@ -300,7 +300,7 @@ export const writeTernLs = (dirsBySession: Record<string, string[]>): void => {
     name,
     tabs: dirs.map(cwd => {
       const id = allDirs.indexOf(cwd) + 1;
-      return { blocks: [{ cwd, id, title: 'sh' }], id, name: 'tab' };
+      return { blocks: [{ cwd, id, program: 'sh', title: 'sh' }], id, name: 'tab' };
     }),
   }));
   writeTernListing({ sessions });
@@ -314,7 +314,22 @@ export const ignoreGlobally = async (...patterns: string[]): Promise<void> => {
 };
 
 /** The git setting that lets a test add a submodule from a local folder. */
-const ALLOW_FILE_PROTOCOL = 'protocol.file.allow=always';
+export const ALLOW_FILE_PROTOCOL = 'protocol.file.allow=always';
+
+/** Adds the managed worktree of the branch `feature/s` of `repo`, which holds the initialized submodule `sub`. Returns its folder. */
+export const subWorktree = async (repo: RepoFixture): Promise<string> => {
+  const sub = await tmpRepo('sub');
+  await git(repo.dir, 'switch', '--quiet', '-c', 'feature/s');
+  await git(repo.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'add', sub.dir, 'sub');
+  await git(repo.dir, 'commit', '--quiet', '-m', 'add sub');
+  await git(repo.dir, 'push', '--quiet', 'origin', 'feature/s');
+  await git(repo.dir, 'switch', '--quiet', 'main');
+  await git(repo.dir, 'branch', '--quiet', '-D', 'feature/s');
+  const dir = managedPath('feature-s');
+  await git(repo.dir, 'worktree', 'add', '--quiet', '--track', '-b', 'feature/s', dir, 'origin/feature/s');
+  await git(dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'update', '--init');
+  return dir;
+};
 
 /** Builds a main checkout with the submodule `outer`, which holds the submodule `inner`, the two initialized and pushed. Returns its folder. */
 export const nestedSubmodules = async (): Promise<string> => {

@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
@@ -7,6 +6,17 @@ import { commandLoader, main } from '../src/cli.ts';
 import { CliError, must } from '../src/proc.ts';
 import type { Sandbox } from './helpers.ts';
 import { contract, gitShim, managedPath, REPO_DIR, spawnCli, tempDir, tmpRepo, useSandbox } from './helpers.ts';
+
+vi.mock(import('node:fs'), async importOriginal => {
+  const fs = await importOriginal();
+  return {
+    ...fs,
+    readFileSync:
+      // SAFETY: the wrapper gives each call the return value of the real `readFileSync` for the same arguments, and '' for standard input.
+      ((file: Parameters<typeof fs.readFileSync>[0], options?: Parameters<typeof fs.readFileSync>[1]) =>
+        file === 0 ? '' : fs.readFileSync(file, options)) as typeof fs.readFileSync,
+  };
+});
 
 interface Envelope {
   error: { code: string; message: string };
@@ -24,8 +34,6 @@ const fixtures = commandLoader(
     (await import(`./fixtures/commands/${name}.ts`)) as CommandModule,
 );
 
-const echo: CommandLoader = async () => await Promise.resolve({ run: (args: string[]) => ({ args }) });
-
 const COMMANDS = readdirSync(path.join(REPO_DIR, 'src', 'commands')).map(file => path.basename(file, '.ts'));
 
 const OVERVIEW_ROW = /^ {2}(?<name>[a-z-]+) {2,}(?<summary>\S.*)$/gmu;
@@ -38,8 +46,28 @@ const fakeBun = (home: string, folder: string, marker: string): string => {
   return bun;
 };
 
-const runShim = (home: string): number | null =>
-  spawnSync(path.join(REPO_DIR, 'bin', 'tern-wt'), ['resolve', '/tmp'], { encoding: 'utf-8', env: { ...process.env, HOME: home, PATH: '/usr/bin:/bin' } }).status;
+/** Runs `bin/tern-wt resolve /tmp` with `HOME` set to `home` and no Bun on `PATH`, and returns the Bun it ran and the `PATH` it gave that Bun. */
+const runLauncher = (home: string, marker: string) => {
+  vi.stubEnv('HOME', home);
+  vi.stubEnv('PATH', '/usr/bin:/bin');
+  const { status } = spawnCli(['resolve', '/tmp']);
+  const [ran = '', pathLine = ''] = readFileSync(marker, 'utf-8').split('\n');
+  return { path: pathLine, ran, status };
+};
+
+/** The `PATH` that `bin/tern-wt` gives Bun when the caller's `PATH` is `/usr/bin:/bin` and `HOME` is `home`. */
+const launcherPath = (home: string): string =>
+  [
+    '/usr/bin',
+    '/bin',
+    `${home}/.vite-plus/bin`,
+    '/opt/homebrew/bin',
+    '/usr/local/bin',
+    `${home}/.bun/bin`,
+    `${home}/.local/bin`,
+    `${home}/Library/Application Support/Tern/ovnfs/bin`,
+    `${home}/.local/share/mise/shims`,
+  ].join(':');
 
 let sandbox: Sandbox;
 
@@ -163,23 +191,28 @@ describe('cli', () => {
     });
 
     describe('without Bun on the PATH of the caller', () => {
+      it('prefers ~/.vite-plus/bin/bun to the other fallbacks, and gives Bun the fallback folders in order', () => {
+        const home = tempDir('home');
+        const marker = path.join(tempDir('marker'), 'ran');
+        const bun = fakeBun(home, '.vite-plus/bin', marker);
+        fakeBun(home, '.bun/bin', marker);
+        fakeBun(home, '.local/share/mise/shims', marker);
+        expect(runLauncher(home, marker)).toStrictEqual({ path: launcherPath(home), ran: bun, status: 0 });
+      });
+
       it.skipIf(existsSync('/opt/homebrew/bin/bun'))('prefers ~/.bun/bin/bun to a mise shim', () => {
         const home = tempDir('home');
         const marker = path.join(tempDir('marker'), 'ran');
         const bun = fakeBun(home, '.bun/bin', marker);
         fakeBun(home, '.local/share/mise/shims', marker);
-        expect(runShim(home)).toBe(0);
-        expect(readFileSync(marker, 'utf-8').split('\n')[0]).toBe(bun);
+        expect(runLauncher(home, marker)).toStrictEqual({ path: launcherPath(home), ran: bun, status: 0 });
       });
 
       it.skipIf(existsSync('/opt/homebrew/bin/bun'))('uses the mise shim when it is the only Bun, and puts the shims last on PATH', () => {
         const home = tempDir('home');
         const marker = path.join(tempDir('marker'), 'ran');
         const shim = fakeBun(home, '.local/share/mise/shims', marker);
-        expect(runShim(home)).toBe(0);
-        const [ran, pathLine] = readFileSync(marker, 'utf-8').split('\n');
-        expect(ran).toBe(shim);
-        expect(pathLine?.endsWith(`:${home}/.local/share/mise/shims`)).toBeTruthy();
+        expect(runLauncher(home, marker)).toStrictEqual({ path: launcherPath(home), ran: shim, status: 0 });
       });
     });
   });
@@ -192,7 +225,7 @@ describe('cli', () => {
       writeFileSync(path.join(sandbox.pluginData, 'config.json'), '{');
       const { code, stderr, stdout } = await main(argv);
       expect([code, stderr]).toStrictEqual([0, '']);
-      expect(stdout.startsWith('tern-wt: git worktrees as Tern tabs. Each command prints one JSON object.\n\nCommands:\n')).toBeTruthy();
+      expect(stdout.startsWith('tern-wt: git worktrees as Tern tabs. Each command below prints one JSON object.\n\nCommands:\n')).toBeTruthy();
       expect(stdout.endsWith('\nRun tern-wt <command> --help for the arguments of a command.\n')).toBeTruthy();
       const rows = [...stdout.matchAll(OVERVIEW_ROW)].map(({ 0: row, groups }) => ({ column: row.length - String(groups?.summary).length, name: String(groups?.name) }));
       expect(rows.map(({ name }) => name).toSorted()).toStrictEqual(COMMANDS.toSorted());
@@ -212,6 +245,7 @@ describe('cli', () => {
     });
 
     it('passes a --help after -- to the command', async () => {
+      const echo = vi.fn<CommandLoader>().mockResolvedValue({ run: (args: string[]) => ({ args }) });
       await expect(main(['resolve', '--', '--help'], echo)).resolves.toStrictEqual({ code: 0, stderr: '', stdout: '{"args":["--","--help"]}\n' });
     });
   });

@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { isJsonObject, isString } from './json.ts';
+import { isJsonObject, isString, isStringList } from './json.ts';
 import { expandHome, pluginData } from './paths.ts';
 import { CliError } from './proc.ts';
 import { parseRepoRef, repoKey } from './repo-ref.ts';
@@ -56,8 +56,6 @@ interface RawHotkeys {
 interface RawIssueBranch {
   fixLabels?: unknown;
 }
-
-const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
 
 const isCommandList = (value: unknown): value is string[] => isStringList(value) && value.every(command => command !== '');
 
@@ -123,12 +121,14 @@ const readIssueBranch = (raw: RawOptions, fail: Fail): Config['issueBranch'] => 
   return isStringList(issueBranch.fixLabels) ? { fixLabels: issueBranch.fixLabels } : fail('issueBranch.fixLabels', 'expected an array of strings');
 };
 
-/** How the options file checks the list of one repository: `isList` accepts it, else the error is `reason`. Then `check` gives the error of an accepted list, or null. */
-interface ListRule {
-  isList: (list: unknown) => list is string[];
+/** One check of the list of one repository in the options file: the lists that it accepts, and the error for each other value. */
+interface ListCheck {
+  accepts: (list: unknown) => list is string[];
   reason: string;
-  check?: (list: string[]) => string | null;
 }
+
+/** How the options file checks the list of one repository: each check in order. The error is the text of the first check that fails. */
+type ListRule = readonly ListCheck[];
 
 const readRepoLists = (raw: RawOptions, key: 'rebuildable' | 'setup', rule: ListRule, fail: Fail): RepoLists => {
   if (!(key in raw)) {
@@ -142,12 +142,9 @@ const readRepoLists = (raw: RawOptions, key: 'rebuildable' | 'setup', rule: List
   return Object.fromEntries(
     Object.entries(value).map(([name, list]) => {
       const repoRef = parseRepoRef(name) ?? fail(`${key}.${name}`, 'expected <owner>/<name>');
-      if (!rule.isList(list)) {
-        return fail(`${key}.${name}`, rule.reason);
-      }
-      const listReason = rule.check?.(list) ?? null;
-      if (listReason !== null) {
-        fail(`${key}.${name}`, listReason);
+      const failed = rule.find(check => !check.accepts(list));
+      if (failed) {
+        return fail(`${key}.${name}`, failed.reason);
       }
       const refKey = repoKey(repoRef);
       const firstKey = firstKeyByRepoKey.get(refKey);
@@ -155,24 +152,23 @@ const readRepoLists = (raw: RawOptions, key: 'rebuildable' | 'setup', rule: List
         fail(`${key}.${name}`, `duplicates ${key}.${firstKey}`);
       }
       firstKeyByRepoKey.set(refKey, name);
-      return [refKey, list] as const;
+      // SAFETY: each check of `rule` accepted `list`, and a check accepts only a list of strings.
+      return [refKey, list as string[]] as const;
     }),
   );
 };
 
-const SETUP_RULE: ListRule = {
-  check: list => (list.some(command => /[\n\r]/u.test(command)) ? 'expected commands without line breaks' : null),
-  isList: isCommandList,
-  reason: 'expected an array of non-empty strings',
-};
+const isSingleLineCommandList = (value: unknown): value is string[] => isCommandList(value) && !value.some(command => /[\n\r]/u.test(command));
+
+const SETUP_RULE: ListRule = [
+  { accepts: isCommandList, reason: 'expected an array of non-empty strings' },
+  { accepts: isSingleLineCommandList, reason: 'expected commands without line breaks' },
+];
 
 const isSegmentList = (value: unknown): value is string[] =>
   isStringList(value) && value.every(segment => segment !== '' && segment !== '.' && segment !== '..' && !segment.includes('/'));
 
-const REBUILDABLE_RULE: ListRule = {
-  isList: isSegmentList,
-  reason: 'expected an array of path segments, each not empty, without "/", and not "." or ".."',
-};
+const REBUILDABLE_RULE: ListRule = [{ accepts: isSegmentList, reason: 'expected an array of path segments, each not empty, without "/", and not "." or ".."' }];
 
 const decode = (file: string, fail: Fail): RawOptions => {
   let decoded: unknown;

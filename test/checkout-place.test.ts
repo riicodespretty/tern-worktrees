@@ -4,8 +4,8 @@ import type { PathLike, RmOptions } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { checkoutThen, holdCheckout } from '../src/checkout-place.ts';
-import { checkoutName, listCheckouts, openCheckout } from '../src/ovnfs.ts';
+import { finishLeft, holdCheckout, openCheckoutThen } from '../src/checkout-place.ts';
+import { listCheckouts, openCheckout } from '../src/ovnfs.ts';
 import { CliError, run } from '../src/proc.ts';
 import { FIXTURE_BIN, git, gitShim, rejection, tempDir, tmpRepo, useOvnfs, useSandbox } from './helpers.ts';
 
@@ -57,11 +57,10 @@ const onceBefore = (call: FsCall, file: string, effect: () => void): void => {
 
 const FAKE_OVNFS = path.join(FIXTURE_BIN, 'ovnfs');
 
-/** Finishes the one checkout of the fake ovnfs, as a left checkout of `main`, on `branch` from `start`, with a branch step that does nothing. */
-const finishLeftCheckout = async (main: string, branch: string, start: string): Promise<string> => {
+/** Finishes the one checkout of the fake ovnfs, as a left checkout of `main`, on `branch` from `start`, with a branch step that does nothing. Gives the warnings. */
+const finishLeftCheckout = async (main: string, branch: string, start: string): Promise<string[]> => {
   const [left] = await listCheckouts(FAKE_OVNFS);
-  const place = { branch, isNew: false, left: left ?? null, name: checkoutName(main, branch), ownFetch: false, start };
-  return await checkoutThen(FAKE_OVNFS, { root: main, warnings: [] }, place, async () => {});
+  return await finishLeft(main, left.path, { branch, isNew: false, ownFetch: false, start }, async () => {});
 };
 
 /** A branch step that fails with `gh_failed` and the field `path`. */
@@ -92,8 +91,8 @@ describe('checkout place', () => {
     race.before = () => {};
   });
 
-  describe(checkoutThen, () => {
-    it('refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds, and tells the user to push that commit', async () => {
+  describe(finishLeft, () => {
+    it('refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds while origin cannot be read, and tells the user to push that commit', async () => {
       useOvnfs();
       const repo = await tmpRepo('aoyama');
       await repo.pushBranch('feature/x');
@@ -102,9 +101,12 @@ describe('checkout place', () => {
       const only = await git(dir, 'rev-parse', 'HEAD');
       await git(dir, 'update-ref', 'refs/remotes/origin/feature/x', only.trim());
       await git(dir, 'switch', '--quiet', '--detach', 'origin/main');
+      await git(dir, 'remote', 'set-url', 'origin', path.join(tempDir('gone'), 'origin.git'));
       const error = await rejection(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x'));
       const hint = `; refs/remotes/origin/feature/x of the checkout holds ${only.trim()}, which refs/remotes/origin/feature/x of the main checkout does not hold: push that commit, then remove ${dir}`;
-      expect([error.code, error.message.endsWith(hint), error.message.startsWith(';')]).toStrictEqual(['git_failed', true, false]);
+      expect(error.code).toBe('git_failed');
+      expect(error.message.slice(-hint.length)).toBe(hint);
+      expect(error.message.slice(0, -hint.length)).toContain('[rejected]');
       await expect(git(dir, 'rev-parse', 'refs/remotes/origin/feature/x')).resolves.toBe(only);
     });
 
@@ -134,20 +136,8 @@ describe('checkout place', () => {
       await git(repo.dir, 'switch', '--quiet', 'feature/l');
       await git(repo.dir, 'commit', '--quiet', '--allow-empty', '-m', 'main work');
       await git(repo.dir, 'switch', '--quiet', 'main');
-      await expect(finishLeftCheckout(repo.dir, 'feature/l', 'feature/l')).resolves.toBe(dir);
+      await expect(finishLeftCheckout(repo.dir, 'feature/l', 'feature/l')).resolves.toStrictEqual([]);
       await expect(git(dir, 'rev-parse', 'HEAD')).resolves.toBe(await git(repo.dir, 'rev-parse', 'refs/heads/feature/l'));
-    });
-
-    it('keeps the code and the fields of a failed step, and names the recovery of a checkout that it could not remove', async () => {
-      const mount = useOvnfs();
-      vi.stubEnv('FAKE_OVNFS_FAIL', 'rm');
-      const repo = await tmpRepo('aoyama');
-      const place = { branch: 'feature/x', isNew: false, left: null, name: 'aoyama-feature-x', ownFetch: false, start: 'HEAD' };
-      await expect(checkoutThen(FAKE_OVNFS, { root: repo.dir, warnings: [] }, place, failingStep)).rejects.toMatchObject({
-        code: 'gh_failed',
-        extra: { path: '/p' },
-        message: `no pull request; checkout aoyama-feature-x not removed: fake ovnfs: rm failed; run create again to finish it, or remove ${path.join(mount, 'aoyama-feature-x')}`,
-      });
     });
 
     it('finishes a left checkout while the main checkout has a stash entry', async () => {
@@ -156,17 +146,17 @@ describe('checkout place', () => {
       await repo.pushBranch('feature/x');
       writeFileSync(path.join(repo.dir, 'README.md'), 'stashed in the main checkout\n');
       await git(repo.dir, 'stash', 'push', '--quiet');
-      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
-      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).resolves.toBe(dir);
+      await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).resolves.toStrictEqual([]);
     });
 
     it('finishes a left checkout of a repository with no origin after the main checkout commits on', async () => {
       useOvnfs();
       const repo = await tmpRepo('aoyama');
       await git(repo.dir, 'remote', 'remove', 'origin');
-      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
+      await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD');
       await git(repo.dir, 'commit', '--quiet', '--allow-empty', '-m', 'later');
-      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'main')).resolves.toBe(dir);
+      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'main')).resolves.toStrictEqual([]);
     });
 
     it('moves the remote-tracking ref of the checkout off a commit that the main checkout holds, after a force push of the branch', async () => {
@@ -177,8 +167,49 @@ describe('checkout place', () => {
       const rebased = await git(repo.dir, 'commit-tree', 'HEAD^{tree}', '-m', 'rebased');
       await git(repo.dir, 'push', '--quiet', '--force', 'origin', `${rebased.trim()}:refs/heads/feature/x`);
       await git(repo.dir, 'fetch', '--quiet', 'origin');
-      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).resolves.toBe(dir);
+      await expect(finishLeftCheckout(repo.dir, 'feature/x', 'origin/feature/x')).resolves.toStrictEqual([]);
       await expect(git(dir, 'rev-parse', 'refs/remotes/origin/feature/x')).resolves.toBe(rebased);
+    });
+
+    it('runs only the branch step for a branch step that gets its own commits, and gives no warning', async () => {
+      useOvnfs();
+      const repo = await tmpRepo('aoyama');
+      const dir = await openCheckout(FAKE_OVNFS, repo.dir, 'aoyama-pr-7', 'HEAD');
+      const ran: string[] = [];
+      const step = async (at: string): Promise<void> => {
+        ran.push(at);
+        await git(at, 'switch', '--quiet', '-c', 'pr-7');
+      };
+      await expect(finishLeft(repo.dir, dir, { branch: 'pr-7', isNew: false, ownFetch: true, start: 'no-such-ref' }, step)).resolves.toStrictEqual([]);
+      expect(ran).toStrictEqual([dir]);
+    });
+  });
+
+  describe(openCheckoutThen, () => {
+    it('keeps the code and the fields of a failed step, and names the recovery of a checkout that it could not remove', async () => {
+      const mount = useOvnfs();
+      vi.stubEnv('FAKE_OVNFS_FAIL', 'rm');
+      const repo = await tmpRepo('aoyama');
+      await expect(openCheckoutThen(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD', failingStep)).rejects.toMatchObject({
+        code: 'gh_failed',
+        extra: { path: '/p' },
+        message: `no pull request; checkout aoyama-feature-x not removed: fake ovnfs: rm failed; run create again to finish it, or remove ${path.join(mount, 'aoyama-feature-x')}`,
+      });
+    });
+
+    it.each([
+      ['removes the checkout', ''],
+      ['cannot remove the checkout', 'rm'],
+    ])('throws an error of the step that is not a CliError as it is when it %s', async (_name, fail) => {
+      const mount = useOvnfs();
+      vi.stubEnv('FAKE_OVNFS_FAIL', fail);
+      const repo = await tmpRepo('aoyama');
+      const thrown = new Error('step broke');
+      const step = async (): Promise<void> => {
+        await Promise.reject(thrown);
+      };
+      await expect(openCheckoutThen(FAKE_OVNFS, repo.dir, 'aoyama-feature-x', 'HEAD', step)).rejects.toBe(thrown);
+      expect(existsSync(path.join(mount, 'aoyama-feature-x'))).toBe(fail === 'rm');
     });
   });
 
@@ -360,6 +391,77 @@ describe('checkout place', () => {
       } finally {
         chmodSync(path.dirname(lock), 0o700);
       }
+    });
+  });
+
+  describe('the lock of a checkout under races', () => {
+    it.each([
+      [
+        'gives path_conflict when a third create takes the lock',
+        (): void => {
+          writeFileSync(lockOf('aoyama-feature-x'), 'third');
+        },
+        { code: 'path_conflict' },
+      ],
+      [
+        'throws the error of the file system',
+        (): never => {
+          throw Object.assign(new Error('disk failed'), { code: 'EIO' });
+        },
+        { code: 'EIO' },
+      ],
+    ])('%s before it puts back the lock of a second create, and removes the moved lock', async (_name, effect, expected) => {
+      const lock = writeLock('aoyama-feature-x', 'none');
+      onceBefore('rename', lock, () => {
+        writeFileSync(lock, 'second');
+        onceBefore('link', lock, effect);
+      });
+      await expect(
+        holdCheckout(
+          'aoyama-feature-x',
+          giving(() => 'held'),
+        ),
+      ).rejects.toMatchObject(expected);
+      expect(readdirSync(path.dirname(lock)).filter(file => file !== 'aoyama-feature-x.lock')).toStrictEqual([]);
+    });
+
+    it('names the lock file when a third create takes the lock before the put-back, and keeps the lock of that create', async () => {
+      const lock = writeLock('aoyama-feature-x', 'none');
+      onceBefore('rename', lock, () => {
+        writeFileSync(lock, 'second');
+        onceBefore('link', lock, () => {
+          writeFileSync(lock, 'third');
+        });
+      });
+      await expect(
+        holdCheckout(
+          'aoyama-feature-x',
+          giving(() => 'held'),
+        ),
+      ).rejects.toMatchObject({ extra: { path: lock }, message: `${lock} holds the checkout aoyama-feature-x for a different tern-wt process` });
+      expect(readFileSync(lock, 'utf-8')).toBe('third');
+    });
+
+    it('gives the result of the work when the lock goes before this create reads it to remove it', async () => {
+      const lock = lockOf('aoyama-feature-x');
+      const work = giving(() => {
+        onceBefore('read', lock, () => {
+          rmSync(lock);
+        });
+        return 'done';
+      });
+      await expect(holdCheckout('aoyama-feature-x', work)).resolves.toBe('done');
+    });
+
+    it('throws an error of the file system other than a missing lock when it reads the lock to remove it', async () => {
+      const lock = lockOf('aoyama-feature-x');
+      const work = giving(() => {
+        onceBefore('read', lock, () => {
+          throw Object.assign(new Error('disk failed'), { code: 'EIO' });
+        });
+        return 'done';
+      });
+      await expect(holdCheckout('aoyama-feature-x', work)).rejects.toMatchObject({ code: 'EIO' });
     });
   });
 });

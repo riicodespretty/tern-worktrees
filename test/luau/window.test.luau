@@ -794,6 +794,14 @@ test("a tab that another window opened becomes a worktree tab when one of its pa
 	eq(#after.asked, 1, "pickers after a close of the tab")
 end)
 
+test("a focus shows the queued error of an invalid options file", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = { ["/plugin-data/config.json"] = "{" } })
+	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
+	local toast = cx.toasts[#cx.toasts]
+	eq(toast ~= nil and toast.title, "tern-worktrees: invalid config.json, using defaults", "toast after the focus")
+end)
+
 test("a focus in the root on a folder that the index lacks starts a list --all, and one outside does not", function()
 	local plugin, cx = started("/home/u")
 	plugin:tick(2000)

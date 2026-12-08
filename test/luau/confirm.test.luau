@@ -170,26 +170,40 @@ test("a relocate of a worktree with work to lose toasts its files", function()
 	eq(toast.detail, "1 file with work to lose: ?? junk.txt", "toast detail")
 end)
 
-test("a create that finds an earlier checkout with work to lose toasts its files, not a relocate", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = "/wt/worktrees" } })
-	plugin:pick_branch(cx, "b:x", BRANCHES)
+-- A `dirty_worktree` answer of `create` with the `changes` and `files` `{ "?? junk.txt" }` and `message`.
+local function dirty_answer(message: string): string
 	local files = { "?? junk.txt" }
-	local answer = serde.encode("json", {
+	return serde.encode("json", {
 		error = {
 			code = "dirty_worktree",
-			message = "/c/app-x has work that finishing it would lose",
+			message = message,
 			changes = files,
 			existing = "/c/app-x",
 			files = files,
 			hardToRebuild = {},
 		},
 	})
-	plugin:answer("create", answer, 1, cx)
+end
+
+test("a create that finds an earlier checkout with work to lose toasts its files, not a relocate", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = "/wt/worktrees" } })
+	plugin:pick_branch(cx, "b:x", BRANCHES)
+	plugin:answer("create", dirty_answer("/c/app-x has work that finishing it would lose"), 1, cx)
 	local toast = cx.toasts[#cx.toasts]
 	eq(toast.level, "error", "toast level")
 	eq(toast.title, "Cannot finish the earlier worktree of x: it has work to lose", "toast title")
 	eq(toast.detail, "1 file with work to lose: ?? junk.txt", "toast detail")
+end)
+
+test("a dirty_worktree of a create that opens the main checkout toasts the message of the CLI", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = "/wt/worktrees" } })
+	plugin:pick_branch(cx, "b:main", BRANCHES)
+	plugin:answer("create", dirty_answer("/r/app has work to lose"), 1, cx)
+	local toast = cx.toasts[#cx.toasts]
+	eq(toast.level, "error", "toast level")
+	eq(toast.title, "/r/app has work to lose", "toast title")
 end)
 
 test("a failed relocate toasts the error and the saved files", function()
@@ -218,12 +232,12 @@ test("closing a worktree tab lists Keep worktree first, then Tear down", functio
 end)
 
 test("closing a tab in the ~/ form of a managed worktree opens the teardown picker", function()
-	local home = "/home/u/wt/app/feat"
+	local worktree = "/home/u/wt/app/feat"
 	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "~/wt/app/feat/src" } }, 1)
 	local kv = {
-		worktreeIndex = { [home] = { main = "/r/app", branch = "feat", changed = 0, owner = "tern" } },
+		worktreeIndex = { [worktree] = { main = "/r/app", branch = "feat", changed = 0, owner = "tern" } },
 	}
-	local plugin = Stub.load({ env = Stub.ENV, files = { [home .. "/.git"] = "" }, kv = kv, cx = cx })
+	local plugin = Stub.load({ env = Stub.ENV, files = { [worktree .. "/.git"] = "" }, kv = kv, cx = cx })
 	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
 	plugin:answer("config", CONFIG, 0, cx)
 	eq(#cx.asked, 1, "pickers and prompts opened")

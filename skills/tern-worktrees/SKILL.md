@@ -159,7 +159,9 @@ Output: `{"repos": [{"dir", "root", "name", "owner", "origin"}]}`.
 
 `tern-wt issue-ref -- <text>`
 
-`issue-ref` reads one issue or pull request reference, with no git and no network. Output: `{"ref": {"kind", "number", "repo"}}`, or `{"ref": null}` for text that is not a reference. `kind` is `issue` or `pr`. `repo` is the name with owner in lowercase, or null for `#342` or `342`. A count of arguments other than 1 gives `bad_args`.
+`tern-wt issue-ref --stdin`
+
+`issue-ref` reads one issue or pull request reference, with no git and no network. With `--stdin`, it reads the text on standard input, so no process list shows it. The window half passes the clipboard text that way. Output: `{"ref": {"kind", "number", "repo"}}`, or `{"ref": null}` for text that is not a reference. `kind` is `issue` or `pr`. `repo` is the name with owner in lowercase, or null for `#342` or `342`. A text argument with `--stdin`, or a count of text arguments other than 1 without it, gives `bad_args`.
 
 ### `repos`
 

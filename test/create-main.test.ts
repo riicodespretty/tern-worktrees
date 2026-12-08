@@ -105,7 +105,7 @@ describe('create command', () => {
       expect(existsSync(managedPath('feature-x'))).toBeFalsy();
     });
 
-    it('refuses a linked worktree of a folder in an ovnfs checkout with "checkout": "linked", and starts no ovnfs process', async () => {
+    it('refuses a linked worktree of a folder in a --separate-git-dir repository laid out like an ovnfs checkout with "checkout": "linked", and starts no ovnfs process', async () => {
       useOvnfs();
       writeFileSync(path.join(sandbox.pluginData, 'config.json'), JSON.stringify({ checkout: 'linked' }));
       const tmp = tempDir('ovnfs-state');
