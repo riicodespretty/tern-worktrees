@@ -52,6 +52,14 @@ describe('issue-ref command', () => {
     expect(stdin.reads).toStrictEqual([[0, 'utf-8']]);
   });
 
+  it.each([
+    ['https://github.com/acme/app/issues/3\n', { kind: 'issue', number: '3', repo: 'acme/app' }],
+    ['#7\r\n', { kind: 'issue', number: '7', repo: null }],
+  ])('reads the reference in %j, as echo or a here-string sends it with --stdin', (text, ref) => {
+    stdin.text = text;
+    expect(run(['--stdin'])).toStrictEqual({ ref });
+  });
+
   it('reads no standard input for a text on the command line', () => {
     stdin.reads = [];
     run(['--', '#342']);
