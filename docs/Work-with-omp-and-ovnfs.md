@@ -30,7 +30,7 @@ The checkout has the name `<repo>-<slug>` and is in the ovnfs mount folder, for 
 
 A managed checkout has the name `<repo>-<slug>`, and ovnfs opened it on the main checkout. `create` reuses only a managed checkout. A checkout that an agent or omp opened is not managed. When a checkout of a different folder or of a different branch has the name, `create` gives `path_conflict`. `list` and `branches` show the managed checkouts and no other checkout, and `remove` refuses each other checkout with `not_managed`.
 
-A managed checkout with a detached `HEAD` and that name is one that an earlier `create` can keep on disk when it stops before its branch step. `create` finishes that checkout when it has no work to lose, and gives `dirty_worktree` when it has work to lose.
+An earlier `create` that stops before its branch step can keep a managed checkout with that name and a detached `HEAD` on disk. The next `create` of the branch finishes that checkout when it has no work to lose. When it has work to lose, `create` gives `dirty_worktree`.
 
 When ovnfs checkouts are on and `ovnfs ls` fails, `list`, `branches` and `resolve` fail with `ovnfs_failed` rather than hide the managed checkouts. When only `ovnfs status` fails, `list` still answers: its `checkoutRoot` is the folder of the first checkout, or null with no checkout, and it adds the warning `ovnfs status failed: <message>`. For a folder in a checkout, `resolve`, `branches --repo`, `list --repo` and the session of a new worktree tab use the folder that ovnfs opened the checkout on.
 

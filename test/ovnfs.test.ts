@@ -289,7 +289,7 @@ describe('ovnfs', () => {
     it.each([
       ['holds the ref of the main checkout', 'feature/x'],
       ['has no copy of the ref', 'feature/n'],
-    ])('keeps a failed copy of the start ref as it is when the checkout %s', async (_name, branch) => {
+    ])('keeps the git error of a failed copy of the start ref as it is when the checkout %s', async (_name, branch) => {
       useOvnfs();
       const repo = await tmpRepo('aoyama');
       await repo.pushBranch('feature/x');
