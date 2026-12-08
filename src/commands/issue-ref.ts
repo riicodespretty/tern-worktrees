@@ -13,6 +13,6 @@ export const run = (args: string[]) => {
   if (positionals.length !== (fromStdin ? 0 : 1)) {
     throw new CliError('bad_args', 'issue-ref needs one issue reference');
   }
-  const ref = parseIssueRef(fromStdin ? readFileSync(0, 'utf-8') : positionals[0]);
+  const ref = parseIssueRef(fromStdin ? readFileSync(0, 'utf-8').trim() : positionals[0]);
   return { ref: ref === null ? null : { kind: ref.kind, number: ref.number, repo: ref.repo === null ? null : repoKey(ref.repo) } };
 };
