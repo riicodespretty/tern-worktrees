@@ -1,32 +1,56 @@
-# tern-worktrees
+<div align="center">
 
-Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, in three parts:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img src="docs/assets/banner-light.svg" alt="tern-worktrees" width="800">
+</picture>
 
-- The `tern-worktrees` Tern plugin. `cmd+shift+w` (W for worktree) opens the branch picker, and the branch you pick opens as a worktree tab. The command palette also lists the branches and pull requests of the current repository as worktree rows. When you close a worktree tab, a Tern picker offers to keep the worktree or tear it down.
-- The `tern-wt` CLI, the one implementation of each git and GitHub step. The plugin runs it, and agents run it directly.
-- The `tern-worktrees` agent skill, linked at `~/.agents/skills/tern-worktrees` where omp finds it, the contract that agents follow.
+Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your agents.
 
-A managed worktree is a linked git worktree or an ovnfs checkout. Each linked worktree lives in the worktree root, at `<root>/<repo>/<slug>`. The slug is the branch name with each `/` changed to `-`. The worktree root is `$TERN_WT_HOME/worktrees` when you set `TERN_WT_HOME`, else the omp worktree root when omp is installed, else `~/.tern-wt/worktrees`. When ovnfs is installed and the options file does not set `checkout` to `linked`, `create` makes each new managed worktree an ovnfs checkout named `<repo>-<slug>` in the ovnfs mount folder, for example `~/checkouts`. See [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md).
+[![Latest release](https://img.shields.io/github/v/release/riicodespretty/tern-worktrees?style=for-the-badge&color=ff7eb6&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/releases/latest)
+[![CI status](https://img.shields.io/github/actions/workflow/status/riicodespretty/tern-worktrees/ci.yml?event=push&label=CI&style=for-the-badge&color=ed81c4&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/riicodespretty/tern-worktrees?style=for-the-badge&color=dc83d1&labelColor=1e1b2e)](LICENSE)
+[![Tern 0.9.40+](https://img.shields.io/badge/Tern-0.9.40%2B-ca86df?style=for-the-badge&labelColor=1e1b2e)](https://docs.stencil.so/tern)
+[![100% coverage · 100% mutation score](https://img.shields.io/badge/100%25%20coverage%20%C2%B7%20100%25%20mutation%20score-b988ec?style=for-the-badge&labelColor=1e1b2e)](stryker.config.json)
+[![Agent skill included](https://img.shields.io/badge/Agent%20skill%20included-a78bfa?style=for-the-badge&labelColor=1e1b2e)](skills/tern-worktrees/SKILL.md)
 
-## Requirements
+[Usage](docs/Usage.md) · [Options file](docs/Options-file.md) · [Worktree variables](docs/Worktree-variables.md) · [omp and ovnfs](docs/Work-with-omp-and-ovnfs.md) · [Command line](docs/Command-line.md)
 
-- Tern 0.9.40 or a newer version. The plugin uses its newer calls with no check, and the manifest cannot state a minimum.
-- [bun](https://bun.sh). When Tern starts from the Dock, with no shell `PATH`, `tern-wt` looks for Bun at `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
-- git 2.36 or a newer version.
-- [gh](https://cli.github.com) 2.94.0 or a newer version, logged in (`gh auth login`).
-- The `tern` binary: `tern-wt` uses `$TERN_BIN`, else `$TERN_EXE`, else the Tern app, else `tern` on `PATH`.
-- Optional: omp. It sets the worktree root and clone mode.
-- Optional: ovnfs. It makes each new managed worktree a checkout, unless the [options file](docs/Options-file.md) sets `checkout` to `linked`.
+</div>
 
-## Install
+<p align="center">
+  <img src="docs/assets/hero.gif" alt="cmd+shift+w opens the branch picker, a branch is selected, and its worktree opens as a new Tern tab" width="800">
+</p>
+
+## ✨ Features
+
+<table>
+  <tr>
+    <td width="33%" valign="top">🌿 <b>Branch picker</b><br>Press <code>cmd+shift+w</code> to list the branches and open pull requests of a repository, and the one you pick opens as a worktree tab.</td>
+    <td width="33%" valign="top">🎫 <b>From an issue</b><br>Select <code>From issue…</code> to turn a GitHub issue into a <code>fix/</code> or <code>feat/</code> branch with its worktree tab.</td>
+    <td width="33%" valign="top">⚡ <b>ovnfs checkouts</b><br>With ovnfs installed and <code>checkout</code> not set to <code>linked</code> in the options file, each new worktree is a checkout that starts with the ignored files of the main checkout, for example <code>.env</code>.</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">🛡️ <b>Teardown that keeps your work</b><br>Close a worktree tab to keep or tear down the worktree, and work to lose, for example an ignored <code>.env</code>, stops the teardown.</td>
+    <td width="33%" valign="top">📍 <b>Worktree widget</b><br>Put the Worktree widget in the widget bar to see the branch and the number of changed files of the worktree that has the focus.</td>
+    <td width="33%" valign="top">🤖 <b>Same CLI for agents</b><br>A worktree that an agent makes with <code>tern-wt create</code> opens as a tab that you see, unless the agent passes <code>--no-tab</code>.</td>
+  </tr>
+</table>
+
+## 🚀 Quick start
+
+You need Tern 0.9.40 or a newer version, [Bun](https://bun.sh), git 2.36 or a newer version, and [gh](https://cli.github.com) 2.94.0 or a newer version. Run `gh auth login` once. omp and ovnfs are optional.
 
 ```sh
 tern plugin install github.com/riicodespretty/tern-worktrees
 ```
 
-Each time Tern loads the plugin in a window, the plugin runs `tern-wt setup` from its installed copy: when the window starts, and when `tern plugin install` adds or updates the plugin in an open window. `setup` links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill, the two in that copy. When it makes or changes a link, the toast `Linked tern-wt and the tern-worktrees skill` shows. When the links are correct, no toast shows. When a file or a folder that is not a symbolic link is at a link path, `setup` changes nothing, and a `Setup failed: …` toast gives the path. An earlier version linked `~/.omp/agent/skills/tern-worktrees`. When that link is there, a toast names it, and a picker offers `Remove the old skill link` and `Keep it`. Remove deletes the link and keeps the folder it points to. After Keep, the plugin does not ask again. `tern-wt setup --remove-old-skill-link` also removes the link.
+1. When Tern loads the plugin, it links `~/.local/bin/tern-wt` and the agent skill, and the toast `Linked tern-wt and the tern-worktrees skill` shows. Put `~/.local/bin` on your `PATH`, so that your shell and your agents find `tern-wt`.
+2. In a Tern pane of a git repository, press `cmd+shift+w` to open the branch picker.
+3. Select a branch or a pull request and press Enter. Its worktree opens as a tab in the session of the repository.
 
-Put `~/.local/bin` on your `PATH`, so that your shell and your agents find `tern-wt`.
+<details>
+<summary>Update or remove the plugin, and where tern-wt finds Bun</summary>
 
 To update the plugin, run:
 
@@ -41,20 +65,82 @@ tern plugin remove tern-worktrees
 rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 ```
 
-Also delete `~/.omp/agent/skills/tern-worktrees` when an earlier version made it and you kept it. `tern plugin remove` keeps the plugin data folder with the options file.
+An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. When that link is there, the plugin offers to remove it. `tern plugin remove` keeps the plugin data folder with the options file.
 
-## Docs
+`bin/tern-wt` runs the `bun` of `PATH`. When Tern starts from the Dock, with no shell `PATH`, it looks for `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
 
-- [Usage](docs/Usage.md): open a worktree tab from the branch picker, the command palette or an issue, relocate a worktree, close a worktree tab, and read the worktree segment and the Worktree widget.
+</details>
+
+## 📸 Screenshots
+
+<p align="center">
+  <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="800">
+</p>
+
+The branch picker lists `New branch…`, `From issue…`, `Other repo…` and `Refresh list`, then the open pull requests and the branches.
+
+<p align="center">
+  <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the Worktree widget showing feat/checkout-flow · 2" width="800">
+</p>
+
+The Worktree widget shows the branch of the worktree that has the focus, with its 2 changed files.
+
+<p align="center">
+  <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="800">
+</p>
+
+Closing a worktree tab opens the teardown picker. Keep worktree is the first item, so Enter keeps the worktree.
+
+<p align="center">
+  <img src="docs/assets/teardown.gif" alt="A worktree tab closes, the teardown picker opens, and a toast reports the deleted worktree" width="800">
+</p>
+
+## 🤖 For agents
+
+The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-worktrees`, where omp finds it. Agents run the same `tern-wt` CLI as the plugin, and each command prints one JSON object. `tern-wt --help` lists the commands.
+
+```sh
+tern-wt create --repo . --branch feat/checkout-flow --no-tab
+```
+
+On a machine with no ovnfs and no omp, `create` makes a linked worktree in `~/.tern-wt/worktrees`. The paths in this answer are from a home folder `/Users/you`:
+
+```json
+{
+  "branch": "feat/checkout-flow",
+  "carried": [],
+  "kind": "linked",
+  "owner": "tern",
+  "path": "/Users/you/.tern-wt/worktrees/app/feat-checkout-flow",
+  "repo": "/Users/you/code/app",
+  "setup": null,
+  "status": "created",
+  "tab": null,
+  "warnings": []
+}
+```
+
+Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy with no tab, the skill tells agents to run `ovnfs new` directly. `tern-wt` does not list or remove that checkout.
+
+## ⚖️ Comparison
+
+|                                | tern-worktrees                                                                | `git worktree` by hand                                 | A worktree app apart from Tern                        |
+| ------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| Where a worktree opens         | As a tab in the Tern session of its repository                                | In a folder, where you open a shell yourself           | In its own app, apart from the terminal               |
+| Lists of open work             | One: the tabs of Tern                                                         | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
+| A worktree that an agent makes | With `tern-wt create`, a tab that you see, unless the agent passes `--no-tab` | A folder with no tab                                   | An entry in the app, with no Tern tab                 |
+
+## 📚 Docs
+
+- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment and the Worktree widget.
+- [Options file](docs/Options-file.md): the keys of `config.json` and the `cmd+shift+w` binding.
 - [Worktree variables](docs/Worktree-variables.md): the environment variables that a shell in a worktree gets.
 - [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md): the worktree root and clone mode of omp, and the ovnfs checkouts.
-- [Options file](docs/Options-file.md): the keys of `config.json` and the `cmd+shift+w` binding.
 - [Command line](docs/Command-line.md): the `tern-wt` commands, the error codes and the Carly exports. The [agent skill](skills/tern-worktrees/SKILL.md) is the full reference.
-
-## Design and glossary
-
-[`docs/`](docs/README.md) holds the design and the glossary. CI publishes it to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
+- [Glossary](docs/GLOSSARY.md), [design](docs/README.md) and [changelog](CHANGELOG.md). CI publishes `docs/` to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
 
 ## License
 
 MIT, in [`LICENSE`](LICENSE).
+
+<p align="center">Made pretty by <a href="https://github.com/riicodespretty">@riicodespretty</a></p>
