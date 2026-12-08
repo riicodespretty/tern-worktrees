@@ -1,6 +1,7 @@
 import { readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
+import { gitSucceeds } from '../src/git.ts';
 import { guardWorkToLose } from '../src/work-to-lose.ts';
 import { git, ignoreGlobally, logGitCalls, nestedSubmodules, readLog, rejection, tempDir, tmpRepo, useSandbox, writeFiles } from './helpers.ts';
 
@@ -266,6 +267,19 @@ describe('work to lose', () => {
       await expect(guardWorkToLose(dir, { removing: 'checkout' }, main, [])).resolves.toStrictEqual([]);
       await git(dir, 'remote', 'set-url', 'origin', origin);
       await expect(rejection(guardWorkToLose(dir, { removing: 'checkout' }, main, []))).resolves.toMatchObject({ extra: { changes: [`unpushed ${commit}`] } });
+    });
+
+    it('counts a checkout commit that only a remote branch held when origin deleted that branch', async () => {
+      const { dir, origin } = await tmpRepo();
+      const { dir: main } = await tmpRepo('main');
+      await git(dir, 'switch', '--quiet', '-c', 'feat');
+      const commit = await commitIn(dir);
+      await git(dir, 'push', '--quiet', 'origin', 'feat');
+      await git(dir, 'switch', '--quiet', 'main');
+      await git(dir, 'branch', '--quiet', '-D', 'feat');
+      await git(origin, 'update-ref', '-d', 'refs/heads/feat');
+      await expect(rejection(guardWorkToLose(dir, { removing: 'checkout' }, main, []))).resolves.toMatchObject({ extra: { changes: [`unpushed ${commit}`] } });
+      await expect(gitSucceeds(dir, 'rev-parse', '--verify', '--quiet', 'refs/remotes/origin/feat')).resolves.toBeFalsy();
     });
 
     it('does not count the commit of a detached HEAD in a linked worktree', async () => {
