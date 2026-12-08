@@ -1,6 +1,5 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import type { BusyBlock } from './tern.ts';
 
 /** The error codes the CLI reports in its error envelope. */
 export type ErrorCode =
@@ -19,8 +18,8 @@ export type ErrorCode =
   | 'ovnfs_failed'
   | 'tern_failed';
 
-/** The added fields of the error envelope, for example the conflicting path, the changed files or the busy blocks. */
-export type ErrorExtra = Record<string, string | string[] | BusyBlock[]>;
+/** The added fields of the error envelope: a text, for example the conflicting path, a list of texts, for example the changed files, or a list of records, for example the busy blocks. */
+export type ErrorExtra = Record<string, string | string[] | readonly object[]>;
 
 /** A failure that the CLI reports with a code, a message and added fields. */
 export class CliError extends Error {
@@ -34,6 +33,9 @@ export class CliError extends Error {
     this.extra = extra;
   }
 }
+
+/** A {@link CliError} with the code `bad_args` and `message`. */
+export const badArgs = (message: string): CliError => new CliError('bad_args', message);
 
 /** The exit status and output of a completed process. */
 export interface RunResult {

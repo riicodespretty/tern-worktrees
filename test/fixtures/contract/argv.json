@@ -7,7 +7,7 @@
   "create-branch-new": ["create", "--repo", "{{repo}}", "--no-tab", "--branch={{branch}}", "--new"],
   "create-branch-relocate": ["create", "--repo", "{{repo}}", "--no-tab", "--branch={{branch}}", "--relocate"],
   "create-pr": ["create", "--repo", "{{repo}}", "--no-tab", "--pr", "{{pr}}"],
-  "issue-ref": ["issue-ref", "--", "{{text}}"],
+  "issue-ref": ["issue-ref", "--stdin"],
   "issue-suggest": ["create", "--issue", "{{issue}}", "--no-tab", "--suggest", "--repo", "{{repo}}"],
   "issue-suggest-no-repo": ["create", "--issue", "{{issue}}", "--no-tab", "--suggest"],
   "issue-create": ["create", "--repo", "{{repo}}", "--no-tab", "--issue", "{{issue}}"],

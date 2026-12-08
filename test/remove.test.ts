@@ -14,6 +14,7 @@ import {
   logGitCalls,
   managedPath,
   readLog,
+  subWorktree,
   tempDir,
   ternLog,
   tmpRepo,
@@ -397,23 +398,9 @@ describe('remove command', () => {
   });
 
   describe('with submodules', () => {
-    const subWorktree = async (): Promise<string> => {
-      const sub = await tmpRepo('sub');
-      await git(repo.dir, 'switch', '--quiet', '-c', 'feature/s');
-      await git(repo.dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', sub.dir, 'sub');
-      await git(repo.dir, 'commit', '--quiet', '-m', 'add sub');
-      await git(repo.dir, 'push', '--quiet', 'origin', 'feature/s');
-      await git(repo.dir, 'switch', '--quiet', 'main');
-      await git(repo.dir, 'branch', '--quiet', '-D', 'feature/s');
-      const dir = managedPath('feature-s');
-      await git(repo.dir, 'worktree', 'add', '--quiet', '--track', '-b', 'feature/s', dir, 'origin/feature/s');
-      await git(dir, '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'update', '--init');
-      return dir;
-    };
-
     it('removes, without --force, ignored files inside a submodule that are easy to rebuild', async () => {
       await ignoreGlobally('node_modules');
-      const dir = await subWorktree();
+      const dir = await subWorktree(repo);
       mkdirSync(path.join(dir, 'sub', 'node_modules'));
       writeFileSync(path.join(dir, 'sub', 'node_modules', 'x.js'), 'x\n');
       await expect(run([dir])).resolves.toMatchObject({ branch: 'feature/s', removed: dir });
@@ -422,7 +409,7 @@ describe('remove command', () => {
 
     it('removes a copy of an ignored file of the submodule in the main checkout', async () => {
       await ignoreGlobally('.env.local');
-      const dir = await subWorktree();
+      const dir = await subWorktree(repo);
       mkdirSync(path.join(repo.dir, 'sub'), { recursive: true });
       writeFileSync(path.join(repo.dir, 'sub', '.env.local'), 'SECRET=1\n');
       writeFileSync(path.join(dir, 'sub', '.env.local'), 'SECRET=2\n');
@@ -434,14 +421,14 @@ describe('remove command', () => {
     });
 
     it('removes a clean worktree without --force', async () => {
-      const dir = await subWorktree();
+      const dir = await subWorktree(repo);
       await expect(run([dir])).resolves.toMatchObject({ branch: 'feature/s', removed: dir });
       expect(existsSync(dir)).toBeFalsy();
     });
 
     it('keeps a worktree whose submodule holds a commit that no remote has', async () => {
       setTeardown('worktree');
-      const dir = await subWorktree();
+      const dir = await subWorktree(repo);
       const sub = path.join(dir, 'sub');
       await git(sub, 'switch', '--quiet', '-c', 'local-work');
       await git(sub, 'commit', '--quiet', '--allow-empty', '-m', 'local only');
@@ -458,7 +445,7 @@ describe('remove command', () => {
     });
 
     it('reports git refusing the forced removal of a clean worktree', async () => {
-      const dir = await subWorktree();
+      const dir = await subWorktree(repo);
       const sub = path.join(dir, 'sub');
       chmodSync(sub, 0o555);
       try {

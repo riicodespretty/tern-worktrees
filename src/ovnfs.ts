@@ -1,6 +1,6 @@
 import path from 'node:path';
 import type { Config } from './config.ts';
-import { currentBranch, gitRun } from './git.ts';
+import { currentBranch, gitMust } from './git.ts';
 import { inspectItems } from './inspection-pool.ts';
 import { isJsonObject, isString } from './json.ts';
 import { findExecutable } from './omp.ts';
@@ -37,7 +37,7 @@ const NO_LIST = 'ovnfs ls --json printed no list of checkouts';
 
 const NO_MOUNT = 'ovnfs status --json printed no mount';
 
-/** The ovnfs binary: `$TERN_WT_OVNFS` when it is set, else `ovnfs` from the absolute directories of `PATH`. Null when that file is not an executable file. */
+/** The ovnfs binary: `$TERN_WT_OVNFS` when it is set and not empty, else `ovnfs` from the absolute directories of `PATH`. Null when that file is not an executable file. */
 export const findOvnfs = (): string | null => findExecutable('TERN_WT_OVNFS', 'ovnfs');
 
 /** The ovnfs binary when the options file `config` says `checkout: "auto"` and the binary is found. Else null, and `tern-wt` makes linked worktrees. */
@@ -52,22 +52,27 @@ const checkoutPart = (text: string): string => text.toLowerCase().replaceAll(/[^
  */
 export const checkoutName = (main: string, branch: string): string => checkoutPart(`${path.basename(main)}-${branch}`);
 
-const hasPaths = (entry: RawCheckout): boolean => isString(entry.name) && isString(entry.path) && isString(entry.source);
-
 /** Tells if `entry` has a string `name`, `path` and `source` and a boolean `git`. */
-const isCheckout = (entry: RawCheckout): entry is OvnfsCheckout => (entry.git === true || entry.git === false) && hasPaths(entry);
+const isCheckout = (entry: RawCheckout): entry is OvnfsCheckout => typeof entry.git === 'boolean' && isString(entry.name) && isString(entry.path) && isString(entry.source);
 
+/**
+ * The `checkouts` array of the output of `ovnfs ls --json`. Throws `ovnfs_failed` for output that is not JSON, with the message of the JSON
+ * parser after `: `, and for `null` or JSON with no `checkouts` array.
+ */
 const parseList = (stdout: string): unknown[] => {
+  let parsed: RawList | null;
   try {
-    // SAFETY: `ovnfs ls --json` prints an object. Output that is not JSON, `null`, or no `checkouts` array throws, and the catch gives `ovnfs_failed`.
-    const { checkouts } = JSON.parse(stdout) as RawList;
-    if (Array.isArray(checkouts)) {
-      return checkouts;
-    }
-    throw new TypeError(NO_LIST);
-  } catch {
+    // SAFETY: `ovnfs ls --json` prints an object. JSON of a different type gives no `checkouts` array below.
+    parsed = JSON.parse(stdout) as RawList | null;
+  } catch (error) {
+    // SAFETY: `JSON.parse` throws a SyntaxError only.
+    throw new CliError('ovnfs_failed', `${NO_LIST}: ${(error as SyntaxError).message}`);
+  }
+  const checkouts = parsed?.checkouts;
+  if (!Array.isArray(checkouts)) {
     throw new CliError('ovnfs_failed', NO_LIST);
   }
+  return checkouts;
 };
 
 /**
@@ -90,14 +95,14 @@ export const knownCheckouts = async (config: Config): Promise<OvnfsCheckout[]> =
 export const managedPrefix = (main: string): string => checkoutPart(`${path.basename(main)}-`);
 
 /**
- * The managed checkouts of the main checkout `main`: each git checkout with a name that starts with {@link managedPrefix} of `main` and a
- * `source` with the real path of `main`. A `source` that is not on disk does not make it throw.
+ * Tells if `entry` is a managed checkout of the main checkout `main`: a git checkout with a name that starts with {@link managedPrefix} of `main`
+ * and a `source` with the real path of `main`. A `source` that is not on disk does not make it throw.
  */
-export const managedCheckouts = (all: readonly OvnfsCheckout[], main: string): OvnfsCheckout[] => {
-  const prefix = managedPrefix(main);
-  const realMain = realpathOfExistingPart(main);
-  return all.filter(entry => entry.git && entry.name.startsWith(prefix) && realpathOfExistingPart(entry.source) === realMain);
-};
+export const isManagedCheckout = (entry: OvnfsCheckout, main: string): boolean =>
+  entry.git && entry.name.startsWith(managedPrefix(main)) && realpathOfExistingPart(entry.source) === realpathOfExistingPart(main);
+
+/** The managed checkouts of the main checkout `main` ({@link isManagedCheckout}). */
+export const managedCheckouts = (all: readonly OvnfsCheckout[], main: string): OvnfsCheckout[] => all.filter(entry => isManagedCheckout(entry, main));
 
 /** The checkout that holds `dir`: its path is `dir` or a parent folder of `dir`. Null when no checkout holds `dir`. */
 export const checkoutContaining = (all: readonly OvnfsCheckout[], dir: string): OvnfsCheckout | null => all.find(entry => isUnder(dir, entry.path)) ?? null;
@@ -122,10 +127,18 @@ export interface CheckoutHead {
   path: string;
 }
 
+/** The commit time of `HEAD` of the repository at `dir` in seconds, or 0 when git cannot read it, for example for a `HEAD` with no commit. */
+const headTime = async (dir: string): Promise<number> => {
+  try {
+    return Number(await gitMust(dir, 'log', '-1', '--format=%ct', 'HEAD'));
+  } catch {
+    return 0;
+  }
+};
+
 const readHead = async (checkout: OvnfsCheckout): Promise<CheckoutHead> => {
   const branch = await currentBranch(checkout.path);
-  const log = await gitRun(checkout.path, 'log', '-1', '--format=%ct', 'HEAD');
-  return { branch, date: Number(log.stdout), path: checkout.path };
+  return { branch, date: await headTime(checkout.path), path: checkout.path };
 };
 
 /** The HEAD of each checkout of `checkouts`, in that order, at most 8 read at the same time. */
@@ -165,31 +178,41 @@ export const removeCheckout = async (bin: string, name: string): Promise<void> =
   await must([bin, 'rm', '--force', name], 'ovnfs_failed');
 };
 
-/** A checkout that `create` uses for a branch: `finish` is false for a checkout on the branch, and true for a detached checkout that an earlier `create` left. */
-export interface BranchCheckout {
-  checkout: OvnfsCheckout;
-  finish: boolean;
-}
-
 /**
- * Gives the checkout that `create` uses for `branch`. That is a managed checkout of `main` that has its HEAD on `branch` (`finish` is false).
- * Else it is the managed checkout of `main` with the name `name` and a detached HEAD (`finish` is true). The checkout on `branch` can have a
- * different name. Gives null when there is no such checkout. Throws `path_conflict` when a different checkout has the name `name`: one on a
- * different branch, or one that `tern-wt` does not manage for `main`.
+ * Each managed checkout of `main` by the branch of its HEAD, at most 8 read at the same time. The name of the checkout does not count. A
+ * detached checkout has no entry, and of two checkouts on one branch, the first of `all` counts. `create` and `create --issue` read the branch of
+ * a checkout with it, and `branches` also reads the branch of a checkout from its HEAD.
  */
-export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: string, name: string, branch: string): Promise<BranchCheckout | null> => {
+export const checkoutsByBranch = async (all: readonly OvnfsCheckout[], main: string): Promise<Map<string, OvnfsCheckout>> => {
   const managed = managedCheckouts(all, main);
   const heads = await inspectItems(managed, async checkout => await currentBranch(checkout.path));
-  const onBranch = managed.find((_checkout, index) => heads[index] === branch);
+  const onBranch = managed.flatMap((checkout, index) => {
+    const branch = heads[index];
+    return branch === null ? [] : [[branch, checkout] as const];
+  });
+  return new Map(onBranch.toReversed());
+};
+
+/** A checkout that `create` uses for a branch: `reuse`, a checkout on the branch, or `left`, a detached checkout that an earlier `create` left. */
+export type BranchCheckout = { reuse: OvnfsCheckout } | { left: OvnfsCheckout };
+
+/**
+ * Gives the checkout that `create` uses for `branch`: the checkout of {@link checkoutsByBranch} on `branch` to reuse, else the managed checkout
+ * of `main` with the name `name` and a detached HEAD to finish. Gives null when there is no such checkout. Throws `path_conflict` when a
+ * different checkout has the name `name`: one on a different branch, or one that `tern-wt` does not manage for `main`.
+ */
+export const reusableCheckout = async (all: readonly OvnfsCheckout[], main: string, name: string, branch: string): Promise<BranchCheckout | null> => {
+  const byBranch = await checkoutsByBranch(all, main);
+  const onBranch = byBranch.get(branch);
   if (onBranch) {
-    return { checkout: onBranch, finish: false };
+    return { reuse: onBranch };
   }
   const taken = all.find(checkout => checkout.name === name);
   if (!taken) {
     return null;
   }
-  if (heads[managed.indexOf(taken)] === null) {
-    return { checkout: taken, finish: true };
+  if (managedCheckouts(all, main).includes(taken) && (await currentBranch(taken.path)) === null) {
+    return { left: taken };
   }
   throw pathConflict(taken.path, branch);
 };

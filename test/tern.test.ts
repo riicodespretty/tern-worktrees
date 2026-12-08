@@ -6,7 +6,7 @@ import type { TernBlock } from '../src/tern.ts';
 import { blocksUnder, close, focus, ls, newSession, newTab, rename, sessionForRepo, TERN_APP_BIN, ternBin, typeInto, waitForPrompt } from '../src/tern.ts';
 import { addFakeCheckout, FIXTURE_BIN, tempDir, ternLog, tmpRepo, useSandbox, writeTernListing } from './helpers.ts';
 
-const block = (id: number, cwd: string | null): TernBlock => ({ cwd, id, title: `block ${id}` });
+const block = (id: number, cwd: string | null): TernBlock => ({ cwd, id, program: 'sh', title: `block ${id}` });
 
 describe('tern', () => {
   beforeEach(() => {

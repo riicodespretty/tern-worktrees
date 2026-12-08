@@ -16,6 +16,9 @@ const shell: TernProcess = { argv: ['/bin/zsh'], cwd: '/private/tmp', name: 'zsh
 const agent: TernProcess = { argv: ['omp'], cwd: '/private/tmp', name: '19.4.0', pid: 42_340 };
 const sleeper: TernProcess = { argv: ['sleep', '300'], cwd: '/private/tmp', name: 'sleep', pid: 42_985 };
 
+/** The part of `process` that `busy_tabs` reports: its `name` and its `pid`. */
+const reported = ({ name, pid }: TernProcess): Pick<TernProcess, 'name' | 'pid'> => ({ name, pid });
+
 const writeProcess = (block: number, foreground: TernProcess | null, child: TernProcess | null = shell): void => {
   writeFileSync(path.join(sandbox.ternDir, `process-${block}.json`), JSON.stringify({ child, foreground, group: foreground?.pid ?? child?.pid ?? null, pane: block }));
 };
@@ -48,7 +51,11 @@ const addFeature = async (): Promise<string> => {
   return dir;
 };
 
-const worktreeTab = (id: number, cwds: string[], first: number) => ({ blocks: cwds.map((cwd, index) => ({ cwd, id: first + index, title: 'sh' })), id, name: 'worktree' });
+const worktreeTab = (id: number, cwds: string[], first: number) => ({
+  blocks: cwds.map((cwd, index) => ({ cwd, id: first + index, program: 'sh', title: 'sh' })),
+  id,
+  name: 'worktree',
+});
 
 const expectKept = async (dir: string, log: string): Promise<void> => {
   expect(existsSync(dir)).toBeTruthy();
@@ -77,7 +84,7 @@ describe('remove command', () => {
       writeTernLs({ work: [dir, path.join(dir, 'src')] });
       writeProcess(2, agent);
       const log = await logGitCalls();
-      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 2, process: agent, session: 1, tab: 2 }], code: 'busy_tabs' } });
+      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 2, process: reported(agent), session: 1, tab: 2 }], code: 'busy_tabs' } });
       await expectKept(dir, log);
       const calls = ternLog();
       expect({ listing: calls[0], processes: calls.slice(1).toSorted() }).toStrictEqual({ listing: 'ls --json', processes: ['process 1 --json', 'process 2 --json'] });
@@ -88,13 +95,13 @@ describe('remove command', () => {
       { name: null, place: 'in tab 7' },
     ])('names the tab $name in its message', async ({ name, place }) => {
       const dir = await addFeature();
-      writeTernListing({ sessions: [{ id: 1, name: 'work', tabs: [{ blocks: [{ cwd: dir, id: 1, title: 'omp' }], id: 7, name }] }] });
+      writeTernListing({ sessions: [{ id: 1, name: 'work', tabs: [{ blocks: [{ cwd: dir, id: 1, program: 'omp', title: 'omp' }], id: 7, name }] }] });
       writeProcess(1, agent);
       await expect(cliJson(['remove', dir])).resolves.toMatchObject({
         error: {
-          blocks: [{ block: 1, process: agent, session: 1, tab: 7 }],
+          blocks: [{ block: 1, process: reported(agent), session: 1, tab: 7 }],
           code: 'busy_tabs',
-          message: `Busy blocks: 1 ${place} (omp). Pass --close-busy-tabs to close them after the user agrees`,
+          message: `Busy blocks: 1 ${place} (19.4.0, pid 42340). Pass --close-busy-tabs to close them after the user agrees`,
         },
       });
       expect(existsSync(dir)).toBeTruthy();
@@ -115,11 +122,11 @@ describe('remove command', () => {
       await expect(cliJson(['remove', dir])).resolves.toMatchObject({
         error: {
           blocks: [
-            { block: 1, process: command, session: 10, tab: 20 },
-            { block: 3, process: other, session: 11, tab: 21 },
+            { block: 1, process: reported(command), session: 10, tab: 20 },
+            { block: 3, process: reported(other), session: 11, tab: 21 },
           ],
           code: 'busy_tabs',
-          message: 'Busy blocks: 1 in tab "worktree" (omp --model gpt-5), 3 in tab "worktree" (omp). Pass --close-busy-tabs to close them after the user agrees',
+          message: 'Busy blocks: 1 in tab "worktree" (19.4.0, pid 42340), 3 in tab "worktree" (19.4.0, pid 42341). Pass --close-busy-tabs to close them after the user agrees',
         },
       });
       expect(existsSync(dir)).toBeTruthy();
@@ -172,21 +179,21 @@ describe('remove command', () => {
       writeTernLs({ work: [dir] });
       vi.stubEnv('FAKE_TERN_FAIL', 'process');
       const log = await logGitCalls();
-      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { code: 'tern_failed', message: 'Cannot inspect block 1: CliError: fake tern: process failed' } });
+      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { code: 'tern_failed', message: 'Cannot inspect block 1: fake tern: process failed' } });
       await expectKept(dir, log);
       expect(ternLog()).toStrictEqual(['ls --json', 'process 1 --json']);
     });
 
     it.each([
-      { body: '{', detail: /SyntaxError/u, name: 'invalid JSON' },
-      { body: '1', detail: /process snapshot must be an object/u, name: 'a number' },
-      { body: 'null', detail: /process snapshot must be an object/u, name: 'null' },
-      { body: '[]', detail: /process snapshot must be an object/u, name: 'an array' },
-      { body: JSON.stringify({ foreground: agent }), detail: /Invalid Tern process snapshot/u, name: 'a snapshot without child' },
-      { body: JSON.stringify({ child: shell }), detail: /Invalid Tern process snapshot/u, name: 'a snapshot without foreground' },
-      { body: JSON.stringify({ child: shell, foreground: 1 }), detail: /process must be an object/u, name: 'a number as foreground' },
-      { body: JSON.stringify({ child: 1, foreground: agent }), detail: /process must be an object/u, name: 'a number as child' },
-      { body: JSON.stringify({ child: shell, foreground: [] }), detail: /process must be an object/u, name: 'an array as foreground' },
+      { body: '{', detail: /JSON/u, name: 'invalid JSON' },
+      { body: '1', detail: /Invalid Tern process snapshot$/u, name: 'a number' },
+      { body: 'null', detail: /Invalid Tern process snapshot$/u, name: 'null' },
+      { body: '[]', detail: /Invalid Tern process snapshot$/u, name: 'an array' },
+      { body: JSON.stringify({ foreground: agent }), detail: /Invalid Tern process snapshot$/u, name: 'a snapshot without child' },
+      { body: JSON.stringify({ child: shell }), detail: /Invalid Tern process snapshot$/u, name: 'a snapshot without foreground' },
+      { body: JSON.stringify({ child: shell, foreground: 1 }), detail: /Invalid Tern process snapshot$/u, name: 'a number as foreground' },
+      { body: JSON.stringify({ child: 1, foreground: agent }), detail: /Invalid Tern process snapshot$/u, name: 'a number as child' },
+      { body: JSON.stringify({ child: shell, foreground: [] }), detail: /Invalid Tern process snapshot$/u, name: 'an array as foreground' },
       ...[
         { foreground: { argv: ['omp'], cwd: '/tmp', pid: 1 }, name: 'no name' },
         { foreground: { ...agent, name: 1 }, name: 'a number as name' },
@@ -198,8 +205,8 @@ describe('remove command', () => {
         { foreground: { argv: ['omp'], cwd: '/tmp', name: 'omp' }, name: 'no pid' },
         { foreground: { ...agent, pid: '42340' }, name: 'a string as pid' },
         { foreground: { ...agent, pid: 1.5 }, name: 'a fraction as pid' },
-      ].map(({ foreground, name }) => ({ body: JSON.stringify({ child: shell, foreground }), detail: /Invalid Tern process$/u, name: `a foreground with ${name}` })),
-      { body: JSON.stringify({ child: { argv: [], cwd: '/tmp', name: 'zsh' }, foreground: agent }), detail: /Invalid Tern process$/u, name: 'a child with no pid' },
+      ].map(({ foreground, name }) => ({ body: JSON.stringify({ child: shell, foreground }), detail: /Invalid Tern process snapshot$/u, name: `a foreground with ${name}` })),
+      { body: JSON.stringify({ child: { argv: [], cwd: '/tmp', name: 'zsh' }, foreground: agent }), detail: /Invalid Tern process snapshot$/u, name: 'a child with no pid' },
     ])('gives tern_failed and removes nothing for $name', async ({ body, detail }) => {
       const dir = await addFeature();
       writeTernLs({ work: [dir] });
@@ -250,7 +257,7 @@ describe('remove command', () => {
       const dir = await addFeature();
       writeTernLs({ work: [dir] });
       writeProcess(1, foreground, child);
-      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 1, process: busy }], code: 'busy_tabs' } });
+      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 1, process: reported(busy) }], code: 'busy_tabs' } });
       expect(existsSync(dir)).toBeTruthy();
       expect(ternLog()).toStrictEqual(['ls --json', 'process 1 --json']);
     });
@@ -260,19 +267,20 @@ describe('remove command', () => {
       const program = { ...shell, name: 'omp' };
       writeTernLs({ work: [dir] });
       writeProcess(1, program, program);
-      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 1, process: program }], code: 'busy_tabs' } });
+      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 1, process: reported(program) }], code: 'busy_tabs' } });
     });
 
-    it('names the process when its argv is empty', async () => {
+    it('reports only the name and the pid of a busy process, not its arguments or its folder', async () => {
       const dir = await addFeature();
-      const foreground = { ...agent, argv: [], name: 'omp' };
+      const foreground = { ...agent, argv: ['omp', '--token', 'secret'], cwd: '/private/secret' };
       writeTernLs({ work: [dir] });
       writeProcess(1, foreground, null);
-      await expect(cliJson(['remove', dir])).resolves.toMatchObject({
+      const result = await cliJson(['remove', dir]);
+      expect(result).toStrictEqual({
         error: {
-          blocks: [{ block: 1, process: foreground, session: 1, tab: 1 }],
+          blocks: [{ block: 1, process: { name: '19.4.0', pid: 42_340 }, session: 1, tab: 1 }],
           code: 'busy_tabs',
-          message: 'Busy blocks: 1 in tab "tab" (omp). Pass --close-busy-tabs to close them after the user agrees',
+          message: 'Busy blocks: 1 in tab "tab" (19.4.0, pid 42340). Pass --close-busy-tabs to close them after the user agrees',
         },
       });
     });
@@ -287,9 +295,9 @@ describe('remove command', () => {
       writeProcess(1, foreground(sh), sh);
       await expect(cliJson(['remove', dir])).resolves.toMatchObject({
         error: {
-          blocks: [{ block: 1, process: sleep, session: 1, tab: 1 }],
+          blocks: [{ block: 1, process: reported(sleep), session: 1, tab: 1 }],
           code: 'busy_tabs',
-          message: 'Busy blocks: 1 in tab "tab" (sleep). Pass --close-busy-tabs to close them after the user agrees',
+          message: `Busy blocks: 1 in tab "tab" (sleep, pid ${sleep.pid}). Pass --close-busy-tabs to close them after the user agrees`,
         },
       });
       expect(existsSync(dir)).toBeTruthy();
@@ -330,7 +338,7 @@ describe('remove command', () => {
       writeProcess(1, { argv: ['bun'], cwd: dir, name: 'bun', pid: process.pid });
       vi.stubEnv('TERN_PANE', '1');
       await expect(cliJson(['remove', dir])).resolves.toMatchObject({
-        error: { blocks: [{ block: 1, process: { argv: ['sleep'], cwd: null, name: 'sleep', pid: 4242 } }], code: 'busy_tabs' },
+        error: { blocks: [{ block: 1, process: { name: 'sleep', pid: 4242 } }], code: 'busy_tabs' },
       });
       expect(existsSync(dir)).toBeTruthy();
     });
@@ -341,7 +349,7 @@ describe('remove command', () => {
       writeProcess(1, agent, agent);
       vi.stubEnv('TERN_PANE', '1');
       const log = await logGitCalls();
-      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 1, process: agent, session: 1, tab: 1 }], code: 'busy_tabs' } });
+      await expect(cliJson(['remove', dir])).resolves.toMatchObject({ error: { blocks: [{ block: 1, process: reported(agent), session: 1, tab: 1 }], code: 'busy_tabs' } });
       await expectKept(dir, log);
       expect(ternLog()).toStrictEqual(['ls --json', 'process 1 --json']);
     });
@@ -379,9 +387,9 @@ describe('remove command', () => {
       writeProcess(9, agent);
       await expect(cliJson(['remove', dir])).resolves.toMatchObject({
         error: {
-          blocks: [{ block: 9, process: agent, session: null, tab: null }],
+          blocks: [{ block: 9, process: reported(agent), session: null, tab: null }],
           code: 'busy_tabs',
-          message: 'Busy blocks: 9 parked (omp). Pass --close-busy-tabs to close them after the user agrees',
+          message: 'Busy blocks: 9 parked (19.4.0, pid 42340). Pass --close-busy-tabs to close them after the user agrees',
         },
       });
       writeProcess(9, shell);

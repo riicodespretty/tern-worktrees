@@ -227,8 +227,8 @@ test(
 )
 
 -- A window with pane 1 in REPO and `git.auto_fetch_minutes` 5, whose worktree rows run an online `branches` and get
--- BRANCHES. Five minutes on, a focus on pane 1 runs the next online `branches`, which gets `stdout`.
-local function rows_after(stdout: string): (Stub.Harness, any)
+-- BRANCHES. Five minutes on, a focus on pane 1 runs the next online `branches`, which stays pending.
+local function rows_running(): (Stub.Harness, any)
 	local plugin, cx = Stub.window({ settings = { ["git.auto_fetch_minutes"] = 5 } })
 	plugin.handlers.window_start(cx)
 	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
@@ -237,6 +237,12 @@ local function rows_after(stdout: string): (Stub.Harness, any)
 	plugin:tick(5 * 60000)
 	plugin.handlers.focus({ pane = 1 }, cx)
 	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "next rows branches")
+	return plugin, cx
+end
+
+-- `rows_running`, then the next rows `branches` gets `stdout`.
+local function rows_after(stdout: string): (Stub.Harness, any)
+	local plugin, cx = rows_running()
 	plugin:answer("branches", stdout, 0, cx)
 	return plugin, cx
 end
@@ -387,7 +393,7 @@ test("a teardown refreshes the cache offline", function()
 	eq(item_ids(cx.asked[#cx.asked]), LEAD_ROWS .. " pr:7 b:main", "items after the teardown")
 end)
 
--- Selects `Refresh list` in the picker or prompt `n` that `cx` opened.
+-- Selects `Refresh list` in the picker `n` that `cx` opened.
 local function refresh(cx: any, n: number)
 	cx.asked[n].next(Stub.item(cx.asked[n], "refresh"), nil, cx)
 end
@@ -420,11 +426,11 @@ test("Refresh list during the background branches of an open joins it", function
 	open(plugin, cx)
 	refresh(cx, 2)
 	eq(#plugin:pending("branches"), 1, "branches calls after Refresh list")
-	eq(toast_lines(cx), REFRESHING .. "; " .. REFRESHING, "toasts after Refresh list")
+	eq(toast_lines(cx), REFRESHING, "toasts after Refresh list")
 	plugin:answer("branches", UPDATED, 0, cx)
 	eq(#cx.asked, 3, "pickers after the answer")
 	eq(#plugin:pending("branches"), 0, "branches calls after the answer")
-	eq(toast_lines(cx), REFRESHING .. "; " .. REFRESHING .. "; " .. REFRESHED, "toasts after the answer")
+	eq(toast_lines(cx), REFRESHING .. "; " .. REFRESHED, "toasts after the answer")
 end)
 
 test("Refresh list after the background branches found changes opens the new list at once", function()
@@ -476,12 +482,7 @@ test("a press during Refresh list wins, and the refresh opens no second picker",
 end)
 
 test("Refresh list during an online run of the rows joins it, and the run after it shows no toasts", function()
-	local plugin, cx = Stub.window({ settings = { ["git.auto_fetch_minutes"] = 5 } })
-	plugin.handlers.window_start(cx)
-	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-	plugin:answer("branches", BRANCHES, 0, cx)
-	plugin:tick(5 * 60000)
-	plugin.handlers.focus({ pane = 1 }, cx)
+	local plugin, cx = rows_running()
 	eq(open(plugin, cx), 1, "pickers after the press")
 	eq(toast_lines(cx), "", "toasts after the press")
 	refresh(cx, 1)

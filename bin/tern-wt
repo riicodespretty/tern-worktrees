@@ -20,6 +20,6 @@ else
 	exit 1
 fi
 
-PATH="$PATH:$HOME/.vite-plus/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$HOME/.local/bin:$HOME/.local/share/mise/shims"
+PATH="$PATH:$HOME/.vite-plus/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$HOME/.local/bin:$HOME/Library/Application Support/Tern/ovnfs/bin:$HOME/.local/share/mise/shims"
 export PATH
 exec "$BUN" "$DIR/../src/bin.ts" "$@"

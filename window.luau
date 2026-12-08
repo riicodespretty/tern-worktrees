@@ -122,7 +122,14 @@ type SetupResult = {
 	links: { { path: string, target: string, action: "created" | "kept" | "replaced" } },
 	oldSkillLink: { path: string, target: string, action: "kept" | "removed" }?,
 }
-type IndexEntry = { main: string, branch: string?, changed: number, owner: "tern" | "omp", kind: "linked" | "checkout" }
+-- An entry from an earlier version has no `kind`: it is a linked worktree.
+type IndexEntry = {
+	main: string,
+	branch: string?,
+	changed: number,
+	owner: "tern" | "omp",
+	kind: ("linked" | "checkout")?,
+}
 type SessionIndex = {
 	byId: { [number]: SessionInfo },
 	byTab: { [number]: SessionInfo },
@@ -167,8 +174,12 @@ local function cli_error(decodedError: any, stderr: string): CliError
 	return err
 end
 
-local function cli<T>(args: { string }, cb: CliCb<T>)
-	tern.process.run({ CLI, table.unpack(args) }, CLI_OPTIONS, function(r: ProcessResult, cx: WindowCx?)
+-- Runs `tern-wt` with `args`, and with `stdin`, when set, on its standard input.
+local function cli<T>(args: { string }, cb: CliCb<T>, stdin: string?)
+	local options: ProcessOptions = if stdin == nil
+		then CLI_OPTIONS
+		else { timeout_ms = CLI_OPTIONS.timeout_ms, stdin = stdin }
+	tern.process.run({ CLI, table.unpack(args) }, options, function(r: ProcessResult, cx: WindowCx?)
 		if cx == nil then
 			return
 		end
@@ -218,8 +229,9 @@ local listAgain = false
 local refreshPending = false
 local listStartedAt: number? = nil
 
--- Whether `a` and `b` differ in what a worktree segment shows: a worktree, its branch or its number of changed files.
-local function segments_differ(a: { [string]: IndexEntry? }, b: { [string]: IndexEntry? }): boolean
+-- Whether `a` and `b` differ in what the worktree segment and the worktree widget show: a worktree, its branch or its
+-- number of changed files.
+local function labels_differ(a: { [string]: IndexEntry? }, b: { [string]: IndexEntry? }): boolean
 	for path, entry in pairs(a) do
 		local otherEntry = b[path]
 		if
@@ -237,13 +249,13 @@ local function segments_differ(a: { [string]: IndexEntry? }, b: { [string]: Inde
 	return false
 end
 
--- Writes `nextIndex` as the worktree index, and redraws the worktree segment and the Worktree widget when what they
+-- Writes `nextIndex` as the worktree index, and redraws the worktree segment and the worktree widget when what they
 -- show changes.
 local function write_index(nextIndex: { [string]: IndexEntry? })
 	local before = worktreeIndex
 	worktreeIndex = nextIndex
 	pcall(tern.kv.set, INDEX_KEY, worktreeIndex)
-	if segments_differ(before, worktreeIndex) then
+	if labels_differ(before, worktreeIndex) then
 		tern.chrome.refresh()
 	end
 end
@@ -274,12 +286,27 @@ local function managed_worktree(cwd: string?): string?
 	return if entry ~= nil and entry.owner == "tern" then path else nil
 end
 
+-- The type of a worktree from the `kind` of a CLI answer: `checkout`, else `linked`.
+local function worktree_kind(kind: any): "linked" | "checkout"
+	return if kind == "checkout" then "checkout" else "linked"
+end
+
+-- Whether the index entry of `path` is a checkout.
+local function is_checkout(path: string): boolean
+	local entry = worktreeIndex[path]
+	return entry ~= nil and entry.kind == "checkout"
+end
+
+-- Whether `cwd` is in the worktree root or in the checkout root.
+local function in_roots(cwd: string?): boolean
+	local root, checkoutRoot = ROOT, CHECKOUT_ROOT
+	return (root ~= nil and is_under(cwd, root)) or (checkoutRoot ~= nil and is_under(cwd, checkoutRoot))
+end
+
 -- Whether `cwd` is in the worktree root or the checkout root but in no worktree of the index: a worktree that a
 -- `list --all` can add.
 local function unknown_worktree_dir(cwd: string?): boolean
-	local root, checkoutRoot = ROOT, CHECKOUT_ROOT
-	return ((root ~= nil and is_under(cwd, root)) or (checkoutRoot ~= nil and is_under(cwd, checkoutRoot)))
-		and index_lookup(cwd) == nil
+	return in_roots(cwd) and index_lookup(cwd) == nil
 end
 
 -- Returns the managed worktrees of each tab in `panes`, with no duplicates. A tab that has panes but no managed
@@ -328,7 +355,7 @@ local function apply_list(res: ListResult, startedAt: number)
 				branch = if type(w.branch) == "string" then w.branch else nil,
 				changed = if type(w.changed) == "number" then w.changed else 0,
 				owner = if w.owner == "tern" then "tern" else "omp",
-				kind = if w.kind == "checkout" then "checkout" else "linked",
+				kind = worktree_kind(w.kind),
 			}
 		end
 	end
@@ -618,7 +645,8 @@ end
 local function cli_or_else<T>(
 	args: { string },
 	on_error: (cx: WindowCx, err: CliError) -> (),
-	cb: (res: T, cx: WindowCx) -> ()
+	cb: (res: T, cx: WindowCx) -> (),
+	stdin: string?
 )
 	cli(args, function(res: T, err: CliError?, cx: WindowCx)
 		if err ~= nil then
@@ -626,7 +654,7 @@ local function cli_or_else<T>(
 			return
 		end
 		cb(res, cx)
-	end)
+	end, stdin)
 end
 
 local function cli_or_toast<T>(args: { string }, cb: (res: T, cx: WindowCx) -> ())
@@ -1122,7 +1150,7 @@ local function worktree_opened(
 			branch = res.branch,
 			changed = 0,
 			owner = res.owner,
-			kind = if res.kind == "checkout" then "checkout" else "linked",
+			kind = worktree_kind(res.kind),
 		})
 	end
 	resolve_sessions(cx, function(cx2)
@@ -1220,7 +1248,7 @@ local function create(
 						create(cx3, root, extra, name, "relocate", nil, notCloned)
 					end
 				end)
-			elseif err.code == "dirty_worktree" then
+			elseif err.code == "dirty_worktree" and (kind == "relocate" or kind == "new") then
 				local title = if kind == "relocate"
 					then "Cannot relocate: uncommitted changes"
 					else "Cannot finish the earlier worktree of " .. name .. ": it has work to lose"
@@ -1347,10 +1375,16 @@ local refresh_branch_picker: (cx: WindowCx, root: string, shown: BranchesResult)
 type IssueRef = { repo: string?, number: string, kind: "issue" | "pr" }
 type SuggestedIssue = { branch: string, repo: string }
 
-local function issue_ref(text: string, cb: (ref: IssueRef?, cx: WindowCx) -> ())
-	cli_or_toast({ "issue-ref", "--", text }, function(res: { ref: IssueRef? }, cx)
+-- Parses `text` with `issue-ref`, which reads it on standard input, so no process list shows it. Calls `cb` with the
+-- reference, or nil for a text that is not one, and `on_error` when `issue-ref` fails.
+local function issue_ref(
+	text: string,
+	on_error: (cx: WindowCx, err: CliError) -> (),
+	cb: (ref: IssueRef?, cx: WindowCx) -> ()
+)
+	cli_or_else({ "issue-ref", "--stdin" }, on_error, function(res: { ref: IssueRef? }, cx)
 		cb(res.ref, cx)
-	end)
+	end, text)
 end
 
 local function issue_branch(cx: WindowCx, root: string, issue: string, branch: string, typedName: string?)
@@ -1372,24 +1406,30 @@ local function issue_branch(cx: WindowCx, root: string, issue: string, branch: s
 	)
 end
 
+-- The repository of an issue of `nameWithOwner` among `repos`: `root` when its `origin` is `nameWithOwner`, else the
+-- first repository with that `origin`, else `root`.
+local function issue_root(repos: { Repo }, root: string?, nameWithOwner: string?): string?
+	local first: string? = nil
+	for _, repo in ipairs(repos) do
+		if nameWithOwner ~= nil and repo.origin == nameWithOwner then
+			if repo.root == root then
+				return root
+			end
+			first = first or repo.root
+		end
+	end
+	return first or root
+end
+
+-- Starts the worktree of the issue or pull request `issue` with the reference `ref`, in the repository of the sessions
+-- that has the `origin` of `ref`, else in `root`. A pull request runs `create` at once. For an issue, `create` with
+-- `--suggest` gives the branch, and the branch prompt opens with it. When the repository of `ref` is not cloned, it
+-- offers to clone it and starts again from the clone. Each other error shows a toast.
 local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: IssueRef?)
 	resolve_sessions(cx, function(cx2)
-		local selected = root
 		local nameWithOwner = if ref ~= nil then ref.repo else nil
-		if nameWithOwner ~= nil then
-			local matching: string? = nil
-			for _, repo in ipairs(localRepos) do
-				if repo.origin == nameWithOwner then
-					matching = matching or repo.root
-					if repo.root == root then
-						matching = root
-						break
-					end
-				end
-			end
-			selected = matching or root
-		end
-		local function not_cloned(cx3: WindowCx, err: CliError)
+		local selected = issue_root(localRepos, root, nameWithOwner)
+		local function on_issue_error(cx3: WindowCx, err: CliError)
 			if err.code ~= "not_cloned" or nameWithOwner == nil then
 				toast_error(cx3, err)
 				return
@@ -1413,7 +1453,7 @@ local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: Is
 			end)
 		end
 		if ref ~= nil and ref.kind == "pr" then
-			create(cx2, selected, { "--issue", issue }, "#" .. ref.number, "new", nil, not_cloned)
+			create(cx2, selected, { "--issue", issue }, "#" .. ref.number, "new", nil, on_issue_error)
 			return
 		end
 		local argv = { "create", "--issue", issue, "--no-tab", "--suggest" }
@@ -1421,11 +1461,7 @@ local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: Is
 			table.insert(argv, "--repo")
 			table.insert(argv, selected)
 		end
-		cli(argv, function(res: SuggestedIssue, err, cx3)
-			if err ~= nil then
-				not_cloned(cx3, err)
-				return
-			end
+		cli_or_else(argv, on_issue_error, function(res: SuggestedIssue, cx3)
 			issue_branch(cx3, res.repo, issue, res.branch)
 		end)
 	end)
@@ -1444,7 +1480,7 @@ local function from_issue(cx: WindowCx, root: string?)
 			{ value = value, placeholder = "GitHub issue URL or #number", icon = "branch", action = "continue" },
 			function(issue, _cx3, err)
 				if err == nil and issue ~= nil and issue ~= "" then
-					issue_ref(issue, function(parsed, cx4)
+					issue_ref(issue, toast_error, function(parsed, cx4)
 						suggest_issue(cx4, root, issue, parsed)
 					end)
 				end
@@ -1460,10 +1496,9 @@ local function from_issue(cx: WindowCx, root: string?)
 			ask(cx2, nil)
 			return
 		end
-		cli_or_else({ "issue-ref", "--", text }, function(cx3)
+		issue_ref(text, function(cx3)
 			ask(cx3, nil)
-		end, function(res2: { ref: IssueRef? }, cx3)
-			local ref = res2.ref
+		end, function(ref, cx3)
 			ask(cx3, if ref ~= nil and ref.repo ~= nil and ref.kind == "issue" then text else nil)
 		end)
 	end)
@@ -1655,14 +1690,13 @@ local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, 
 	store.answer = answer
 	store.online = hadOnline or run.online
 	register_rows(root, answer)
-	local openFor = store.openFor
-	local reopened = false
-	if run.online and openFor ~= nil then
+	local waits = run.online and store.openFor ~= nil
+	local reopen = waits and store.openFor == startCount and run.notify
+	if waits then
 		store.openFor = nil
-		if openFor == startCount and run.notify then
-			show_branch_picker(cx, root, answer)
-			reopened = true
-		end
+	end
+	if reopen then
+		show_branch_picker(cx, root, answer)
 	end
 	if not run.notify then
 		return
@@ -1672,7 +1706,7 @@ local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, 
 	elseif same_branch_picker_items(before, answer) then
 		cx:toast("info", "Branches refreshed: no changes")
 	else
-		cx:toast("info", if reopened then "Branches refreshed" else "Branches changed: select Refresh list")
+		cx:toast("info", if reopen then "Branches refreshed" else "Branches changed: select Refresh list")
 	end
 end
 
@@ -1748,8 +1782,8 @@ end
 -- I2. A request while a run is in flight starts no run. It sets the one run after it: online when one of the requests
 --     is online, and with toasts when one of the requests asks for toasts that the run in flight does not show.
 --     I3 is the exception.
--- I3. A press while the store has no online answer joins an online run in flight and sets no run after it. When that
---     run has no toasts, it gets them, and `Loading branches…` shows at once.
+-- I3. The press that waits for an online answer (`openFor`) joins an online run in flight and sets no run after it.
+--     The run gets toasts, and the run after it loses them. When the run had no toasts, the toast of I4 shows at once.
 -- I4. A run starts merged with the run after the run in flight, which it clears. An online run sets `networkAt`. A run
 --     with toasts shows `Refreshing branches…` when the store has an online answer, else `Loading branches…`. The run
 --     goes into the store before `cli` starts it.
@@ -1761,19 +1795,19 @@ end
 --     `Branch refresh failed: <cause>` when the store has an online answer and opens the picker again for the waiting
 --     press, else the error. The waiting press stops. Then the run after it starts.
 -- I6. The worktree rows register from each successful answer, of each run.
--- I7. `Refresh list` with a store answer whose picker items differ from the shown ones opens the picker with it and
---     requests nothing. Else the press waits: it joins an online run in flight, which gets toasts, takes the toasts
---     from the run after it, and shows `Refreshing branches…` at once. Without one it requests an online run with
---     toasts.
 local function request_branches(cx: WindowCx, root: string, online: boolean, notify: boolean)
 	local store = store_of(root)
 	local run = store.run
 	if run == nil or not in_flight(run.startedAt) then
 		start_branches(cx, root, store, online, notify)
-	elseif notify and not store.online and run.online then
+	elseif notify and run.online and store.openFor == startCount then
 		if not run.notify then
 			run.notify = true
-			cx:toast("info", "Loading branches…")
+			cx:toast("info", if store.online then "Refreshing branches…" else "Loading branches…")
+		end
+		local queued = store.queued
+		if queued ~= nil then
+			queued.notify = false
 		end
 	else
 		store.queued = merge_queued(store.queued, online, notify and not run.notify)
@@ -1785,28 +1819,18 @@ refresh_branches = function(cx: WindowCx, root: string)
 	request_branches(cx, root, network_due(cx, store_of(root)), false)
 end
 
--- `Refresh list` in the branch picker of `root` that showed `shown`. When the store has an answer with other items,
--- the picker opens again with it at once. Else the press waits for the next online answer: it joins an online run in
--- flight, which gets toasts and takes them from the run after it, or it requests an online run with toasts.
+-- `Refresh list` in the branch picker of `root` that showed `shown`, the store answer then. When the store answer has
+-- other picker items now, the picker opens again with it and requests nothing. Else the press waits for the next
+-- online answer, and requests an online run with toasts.
 refresh_branch_picker = function(cx: WindowCx, root: string, shown: BranchesResult)
 	local store = store_of(root)
-	local latest = store.answer or shown
+	local latest = store.answer :: BranchesResult
 	if not same_branch_picker_items(shown, latest) then
 		show_branch_picker(cx, root, latest)
 		return
 	end
 	store.openFor = startCount
-	local run = store.run
-	if run ~= nil and in_flight(run.startedAt) and run.online then
-		run.notify = true
-		local queued = store.queued
-		if queued ~= nil then
-			queued.notify = false
-		end
-		cx:toast("info", "Refreshing branches…")
-	else
-		request_branches(cx, root, true, true)
-	end
+	request_branches(cx, root, true, true)
 end
 
 -- Opens the branch picker of `root`. With an online answer in the store it shows that answer at once. Else the press
@@ -2023,7 +2047,7 @@ local function run_remove(
 					{
 						id = "force",
 						label = "Force delete",
-						detail = if entry ~= nil and entry.kind == "checkout"
+						detail = if is_checkout(path)
 							then "discards uncommitted work and unpushed commits"
 							else "discards uncommitted work",
 						icon = "trash",
@@ -2070,8 +2094,7 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 	end
 	local placeholderPrefix = if tab ~= nil then "Closing worktree tab · " else "Worktree tab closed · "
 	local keepDetail = if tab ~= nil then "closes the tab, keeps the worktree" else "keeps the worktree"
-	local entry = worktreeIndex[path]
-	local texts: { [string]: string } = if entry ~= nil and entry.kind == "checkout" then CHECKOUT_POLICY else POLICY
+	local texts: { [string]: string } = if is_checkout(path) then CHECKOUT_POLICY else POLICY
 	local teardownDetail = if teardown ~= nil then texts[teardown] else nil
 	choose(cx, {
 		placeholder = placeholderPrefix .. short_path(path),
@@ -2137,43 +2160,37 @@ tern.command({
 	end,
 })
 
-type WorktreeLabel = { text: string, tone: string }
-
--- The text and the tone of the worktree segment and of the Worktree widget for a pane in `cwd`: the branch, plus
--- ` · <n>` and the warning tone when the worktree has `n` changed files. Nil when `cwd` is in no worktree of the
--- index. It reads only the worktree index.
-local function worktree_label(cwd: string?): WorktreeLabel?
+-- What the worktree segment and the worktree widget show for a pane in `cwd`: the branch, plus ` · <n>` and the
+-- warning tone when the worktree has `n` changed files. A click opens the branch picker. Nil when `cwd` is in no
+-- worktree of the index. It reads only the worktree index.
+local function worktree_view(cwd: string?): WidgetView?
 	local _, entry = index_lookup(cwd)
 	if entry == nil then
 		return nil
 	end
 	local branch = entry.branch or "detached"
-	if entry.changed > 0 then
-		return { text = branch .. " · " .. entry.changed, tone = "warn" }
-	end
-	return { text = branch, tone = "muted" }
+	local changed = entry.changed > 0
+	return {
+		text = if changed then branch .. " · " .. entry.changed else branch,
+		icon = "branch",
+		tone = if changed then "warn" else "muted",
+		command = "plugin.tern-worktrees.new",
+	}
 end
 
--- The worktree segment shows the label of the worktree of the focused pane in the Plugin segments widget.
+-- The worktree segment shows the worktree view of the focused pane in the Plugin segments widget.
 tern.chrome.status(function(pane: StatusPaneInfo): { StatusSegment }?
-	local label = worktree_label(pane.cwd)
-	if label == nil then
-		return nil
-	end
-	return { { text = label.text, icon = "branch", tone = label.tone, command = "plugin.tern-worktrees.new" } }
+	local view = worktree_view(pane.cwd)
+	return if view ~= nil then { view :: StatusSegment } else nil
 end)
 
--- The Worktree widget shows the same label. The user places it in the widget bar as `tern-worktrees/worktree`.
+-- The worktree widget shows the same view. The user places it in the widget bar as `tern-worktrees/worktree`.
 tern.chrome.widget("worktree", {
 	name = "Worktree",
 	description = "Branch and changed files of the focused worktree",
 	icon = "branch",
 	render = function(pane: StatusPaneInfo?): WidgetView?
-		local label = worktree_label(if pane ~= nil then pane.cwd else nil)
-		if label == nil then
-			return nil
-		end
-		return { text = label.text, tone = label.tone, command = "plugin.tern-worktrees.new" }
+		return worktree_view(if pane ~= nil then pane.cwd else nil)
 	end,
 })
 
@@ -2299,14 +2316,14 @@ tern.on("cwd", function(ev: CwdEvent, cx: WindowCx)
 end)
 
 tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
-	rebuild_managed(cx.session:panes())
+	refresh_managed(cx)
 	local pane = cx.session:pane(ev.pane)
 	if pane ~= nil then
 		remember_cwd(ev.pane, pane.cwd)
 		if ev.pane == cx.session:focused() then
 			refresh_dir(cx, pane.cwd)
 		end
-		if index_lookup(pane.cwd) ~= nil or unknown_worktree_dir(pane.cwd) then
+		if in_roots(pane.cwd) or index_lookup(pane.cwd) ~= nil then
 			refresh_index()
 		end
 	end

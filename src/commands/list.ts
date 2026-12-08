@@ -4,7 +4,7 @@ import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.ts';
 import { changedFileCount, checkoutAt, currentBranch, repoRoot, requireRepoRoot } from '../git.ts';
 import { inspectItems } from '../inspection-pool.ts';
-import { checkoutBackend, checkoutMount, listCheckouts, managedCheckouts, managedPrefix, sourceDirOf } from '../ovnfs.ts';
+import { checkoutBackend, checkoutMount, knownCheckouts, managedCheckouts, managedPrefix, sourceDirOf } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
 import { worktreeOwner, worktreeRoot } from '../paths.ts';
 import type { WorktreeKind, WorktreeRoot } from '../paths.ts';
@@ -54,8 +54,9 @@ const subdirs = (dir: string): string[] => {
 const walk = (dir: string): string[] => (existsSync(path.join(dir, '.git')) ? [dir] : subdirs(dir).flatMap(walk));
 
 /**
- * Reads the worktree at `dir`, one git read at a time. When git cannot count its changed files, for example because a submodule has a broken `.git` file,
- * the worktree stays in the list with the count that does not include the submodules, and gets a warning.
+ * Reads the worktree at `dir`, one git read at a time: {@link inspectItems} bounds the folders, not the git processes, so at most 8 git processes
+ * run (D19). When git cannot count its changed files, for example because a submodule has a broken `.git` file, the worktree stays in the list
+ * with the count that does not include the submodules, and gets a warning.
  */
 const readEntry = async (dir: string, repo: string, owner: 'tern' | 'omp', kind: WorktreeKind): Promise<Found> => {
   const branch = await currentBranch(dir);
@@ -122,14 +123,16 @@ const readCheckoutRoot = async (bin: string, checkouts: readonly OvnfsCheckout[]
 export const run = async (args: string[]): Promise<ListResult> => {
   const { all, repo } = parseArgs({ args, options: { all: { default: false, type: 'boolean' }, repo: { type: 'string' } } }).values;
   const root = await worktreeRoot();
-  const bin = checkoutBackend(loadConfig());
-  const checkouts = bin === null ? [] : await listCheckouts(bin);
+  const config = loadConfig();
+  const bin = checkoutBackend(config);
+  const checkouts = await knownCheckouts(config);
   const mainCheckout = repo === undefined ? null : await requireRepoRoot(sourceDirOf(checkouts, repo));
+  const rootRead = bin === null ? { checkoutRoot: null, warnings: [] } : readCheckoutRoot(bin, checkouts);
   const startDir = mainCheckout === null || all ? root.dir : path.join(root.dir, path.basename(mainCheckout));
   const found = await inspectItems(walk(startDir), async dir => await readWorktree(root, dir, all));
   const linked = found.filter((entry): entry is Found => entry !== null && (mainCheckout === null || entry.worktree.repo === mainCheckout));
   const listed = [...linked, ...(await readCheckouts(checkouts, mainCheckout))];
-  const { checkoutRoot, warnings } = bin === null ? { checkoutRoot: null, warnings: [] } : await readCheckoutRoot(bin, checkouts);
+  const { checkoutRoot, warnings } = await rootRead;
   return {
     checkoutRoot,
     root: root.dir,

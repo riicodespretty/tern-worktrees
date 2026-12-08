@@ -3,16 +3,16 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { loadConfig, rebuildableSegments } from '../config.ts';
 import type { Config, Teardown } from '../config.ts';
-import { checkoutAt, currentBranch, fetchOrigin, gitMust, gitRun, isAncestor, requireCheckoutAt } from '../git.ts';
+import { checkoutAt, commitIfAny, currentBranch, fetchOrigin, gitMust, gitRun, isAncestor, requireCheckoutAt } from '../git.ts';
 import { defaultBranch, listPullRequests, readOrigin } from '../github.ts';
 import type { Origin } from '../github.ts';
-import { checkoutBackend, checkoutContaining, listCheckouts, managedCheckouts, managedPrefix, removeCheckout } from '../ovnfs.ts';
+import { checkoutBackend, checkoutContaining, isManagedCheckout, listCheckouts, managedPrefix, removeCheckout } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
 import { envVar, isUnder, realpathOfExistingPart, worktreeOwner, worktreeRoot } from '../paths.ts';
 import type { WorktreeRoot } from '../paths.ts';
 import { CliError, run as runProcess } from '../proc.ts';
-import { blocksUnder, close, ls, parkedUnder, processOf } from '../tern.ts';
-import type { BusyBlock, TernBlock, TernListing, TernProcess, TernProcessSnapshot, TernSession, TernTab } from '../tern.ts';
+import { close, ls, placedUnder, processOf } from '../tern.ts';
+import type { BusyBlock, PlacedBlock, TernProcessSnapshot, TernTab } from '../tern.ts';
 import { guardWorkToLose } from '../work-to-lose.ts';
 
 /**
@@ -47,13 +47,6 @@ interface Context {
   root: string;
   target: string;
   warnings: string[];
-}
-
-/** A block in the worktree, with its tab and its session. A parked pane has neither. */
-interface WorktreeBlock {
-  block: TernBlock;
-  tab: TernTab | null;
-  session: TernSession | null;
 }
 
 const parse = (args: string[]): Options => {
@@ -95,7 +88,7 @@ interface ManagedCheckout {
   main: string;
 }
 
-const removeWorktree = async (ctx: Context, force: boolean, config: Config): Promise<void> => {
+const removeWorktree = async (ctx: Context, force: boolean, rebuildable: readonly string[]): Promise<void> => {
   if (force) {
     const forcedRemoval = await gitRun(ctx.root, 'worktree', 'remove', '--force', '--force', ctx.target);
     if (forcedRemoval.status !== 0 || existsSync(ctx.target)) {
@@ -104,7 +97,7 @@ const removeWorktree = async (ctx: Context, force: boolean, config: Config): Pro
     }
     return;
   }
-  await guardWorkToLose(ctx.target, { kind: 'linked', removing: ctx.root }, ctx.root, rebuildableSegments(config, ctx.origin.github));
+  await guardWorkToLose(ctx.target, { removing: 'linked' }, ctx.root, rebuildable);
   const removal = await gitRun(ctx.root, '-c', 'status.showUntrackedFiles=all', 'worktree', 'remove', ctx.target);
   if (removal.status === 0) {
     return;
@@ -128,15 +121,10 @@ const closeBlocks = async (ctx: Context, blocks: number[]): Promise<number[]> =>
   return closed.filter(block => block !== null);
 };
 
-const blocksIn = (listing: TernListing, dir: string): WorktreeBlock[] => [
-  ...blocksUnder(listing, dir),
-  ...parkedUnder(listing, dir).map(block => ({ block, session: null, tab: null })),
-];
-
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'dash', 'ksh', 'tcsh', 'csh', 'nu', 'pwsh', 'powershell', 'cmd.exe']);
 
 /** The first process other than this `tern-wt remove` that the shell `pid` of `block` started, for example a job in the background, or null. A failed `pgrep` is `tern_failed`. */
-const jobOf = async (block: number, pid: number): Promise<TernProcess | null> => {
+const jobOf = async (block: number, pid: number): Promise<BusyBlock['process'] | null> => {
   const listed = await runProcess(['pgrep', '-l', '-P', String(pid)]);
   if (listed.status === 1) {
     return null;
@@ -150,7 +138,7 @@ const jobOf = async (block: number, pid: number): Promise<TernProcess | null> =>
     .map(line => {
       const gap = line.indexOf(' ');
       const name = line.slice(gap + 1);
-      return { argv: [name], cwd: null, name, pid: Number(line.slice(0, gap)) };
+      return { name, pid: Number(line.slice(0, gap)) };
     });
   return jobs.find(job => job.pid !== process.pid) ?? null;
 };
@@ -160,7 +148,7 @@ const jobOf = async (block: number, pid: number): Promise<TernProcess | null> =>
  * A shell is at its prompt with no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it.
  * A program other than a shell is busy also with no foreground process.
  */
-const busyProcess = async (block: number, { child, foreground }: TernProcessSnapshot): Promise<TernProcess | null> => {
+const busyProcess = async (block: number, { child, foreground }: TernProcessSnapshot): Promise<BusyBlock['process'] | null> => {
   const atPrompt = child !== null && SHELLS.has(child.name) && [undefined, child.pid, process.pid].includes(foreground?.pid);
   return atPrompt ? await jobOf(block, child.pid) : (foreground ?? child);
 };
@@ -173,7 +161,7 @@ const placeOf = (tab: TernTab | null): string => {
 };
 
 /** Throws `busy_tabs` when a terminal block in `blocks` runs a program or a job other than its idle shell. It does not read a block that is not a terminal. */
-const guardBusyTabs = async (blocks: WorktreeBlock[]): Promise<void> => {
+const guardBusyTabs = async (blocks: PlacedBlock[]): Promise<void> => {
   const terminals = blocks.filter(({ block }) => block.program !== '');
   const found = await Promise.all(
     terminals.map(async entry => {
@@ -185,8 +173,13 @@ const guardBusyTabs = async (blocks: WorktreeBlock[]): Promise<void> => {
   if (busy.length === 0) {
     return;
   }
-  const described = busy.map(({ block, process, tab }) => `${block.id} ${placeOf(tab)} (${process.argv.join(' ') || process.name})`);
-  const reported: BusyBlock[] = busy.map(({ block, process, session, tab }) => ({ block: block.id, process, session: session?.id ?? null, tab: tab?.id ?? null }));
+  const described = busy.map(({ block, process, tab }) => `${block.id} ${placeOf(tab)} (${process.name}, pid ${process.pid})`);
+  const reported: BusyBlock[] = busy.map(({ block, process: { name, pid }, session, tab }) => ({
+    block: block.id,
+    process: { name, pid },
+    session: session?.id ?? null,
+    tab: tab?.id ?? null,
+  }));
   throw new CliError('busy_tabs', `Busy blocks: ${described.join(', ')}. Pass --close-busy-tabs to close them after the user agrees`, { blocks: reported });
 };
 
@@ -235,56 +228,52 @@ const keptByPolicy = async (ctx: Context, teardown: Teardown, branch: string, si
   return null;
 };
 
+/** Keeps the local `branch` of the main checkout: adds the warning `branch <branch> not deleted: <reason>` and gives `not_deleted`. */
+const keepBranch = (ctx: Context, branch: string, reason: string): BranchKept => {
+  ctx.warnings.unshift(`branch ${branch} not deleted: ${reason}`);
+  return 'not_deleted';
+};
+
 /** Deletes the local `branch` of the main checkout with `git branch -D`, which refuses a branch that is checked out. Gives `not_deleted` when git refuses. */
 const deleteBranch = async (ctx: Context, branch: string): Promise<BranchKept | null> => {
   const deletion = await gitRun(ctx.root, 'branch', '-D', '--', branch);
-  if (deletion.status !== 0) {
-    ctx.warnings.unshift(`branch ${branch} not deleted: ${deletion.stderr.trim()}`);
-    return 'not_deleted';
-  }
-  return null;
+  return deletion.status === 0 ? null : keepBranch(ctx, branch, deletion.stderr.trim());
 };
 
 const applyPolicy = async (ctx: Context, teardown: Teardown, branch: string): Promise<BranchKept | null> =>
   (await keptByPolicy(ctx, teardown, branch, { dir: ctx.root, tip: `refs/heads/${branch}` })) ?? (await deleteBranch(ctx, branch));
 
-/**
- * What the teardown of a checkout does to the local branch of the main checkout: a {@link BranchKept} value that tells why it keeps the branch, `delete` to delete it,
- * or `gone` when the main checkout has no local branch of that name.
- */
-type CheckoutStep = BranchKept | 'delete' | 'gone';
+/** What the teardown of a checkout does to the local branch of the main checkout: keep it, with the cause or null when it has none, or delete `branch` at `tip`. */
+type CheckoutStep = { kept: BranchKept | null } | { branch: string; tip: string };
 
 /**
- * The {@link CheckoutStep} for `branch`, read before `ovnfs rm` removes the checkout. It gives `delete` only when the HEAD commit of the checkout
- * holds the tip of the branch of the main checkout. Thus a commit that the main checkout added to the branch after the open keeps the branch.
- * With `worktree+branch`, the delete then runs also when the branch holds a commit that no other ref holds. The merge check tests the HEAD
- * commit of the checkout, in the checkout.
+ * The {@link CheckoutStep} for `branch`, read before `ovnfs rm` removes the checkout. The cause is null when the main checkout has no local branch of
+ * that name. It deletes the branch only when the HEAD commit of the checkout holds the tip of the branch of the main checkout, so a commit that the main
+ * checkout added to the branch after the open keeps the branch. The merge check tests the HEAD commit of the checkout, in the checkout.
  */
 const checkoutStep = async (ctx: Context, teardown: Teardown, branch: string): Promise<CheckoutStep> => {
-  const tip = await gitRun(ctx.root, 'rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`);
-  if (tip.status !== 0) {
-    return 'gone';
+  const tip = await commitIfAny(ctx.root, `refs/heads/${branch}`);
+  if (tip === null) {
+    return { kept: null };
   }
-  if (teardown === 'worktree') {
-    return 'policy';
+  if (teardown !== 'worktree' && !(await isAncestor(ctx.target, tip, 'HEAD'))) {
+    return { kept: keepBranch(ctx, branch, 'the main checkout has commits on it that the checkout does not hold') };
   }
-  if (!(await isAncestor(ctx.target, tip.stdout.trim(), 'HEAD'))) {
-    ctx.warnings.unshift(`branch ${branch} not deleted: the main checkout has commits on it that the checkout does not hold`);
-    return 'not_deleted';
-  }
-  return (await keptByPolicy(ctx, teardown, branch, { dir: ctx.target, tip: 'HEAD' })) ?? 'delete';
+  const kept = await keptByPolicy(ctx, teardown, branch, { dir: ctx.target, tip: 'HEAD' });
+  return kept === null ? { branch, tip } : { kept };
 };
 
-const branchKeptAfter = async (ctx: Context, branch: string, step: CheckoutStep): Promise<BranchKept | null> => {
-  if (step === 'delete') {
-    return await deleteBranch(ctx, branch);
-  }
-  return step === 'gone' ? null : step;
-};
+/**
+ * Deletes the local `branch` of the main checkout when it still points at `tip`, so a commit that the main checkout adds to the branch during the
+ * teardown keeps the branch. The delete runs `git branch -D`, which refuses a branch that a worktree, a `git rebase` or a `git bisect` holds, and removes the
+ * config of the branch. Gives `not_deleted` when the branch moved or git refuses.
+ */
+const deleteBranchAt = async (ctx: Context, branch: string, tip: string): Promise<BranchKept | null> =>
+  (await commitIfAny(ctx.root, `refs/heads/${branch}`)) === tip ? await deleteBranch(ctx, branch) : keepBranch(ctx, branch, 'it moved during the teardown');
 
 /** Reads the blocks of the worktree, none with `--keep-tab`, and throws `busy_tabs` for a busy block unless `--close-busy-tabs`. */
 const readTabs = async (ctx: Context, options: Options): Promise<Tabs> => {
-  const blocks = options['keep-tab'] ? [] : await warnOnCliError(ctx, 'tabs not closed', [], async () => blocksIn(await ls(), ctx.target));
+  const blocks = options['keep-tab'] ? [] : await warnOnCliError(ctx, 'tabs not closed', [], async () => placedUnder(await ls(), ctx.target));
   const ownPane = envVar('TERN_PANE');
   const own = blocks.filter(({ block }) => String(block.id) === ownPane).map(({ block }) => block.id);
   const others = blocks.filter(({ block }) => !own.includes(block.id)).map(({ block }) => block.id);
@@ -339,7 +328,7 @@ const managedCheckoutAt = async (bin: string, target: string): Promise<ManagedCh
   if (source?.role !== 'main') {
     throw new CliError('not_managed', `${target} is a checkout of ${checkout.source}, not of a main checkout`);
   }
-  if (managedCheckouts([checkout], source.main).length === 0) {
+  if (!isManagedCheckout(checkout, source.main)) {
     const layout = path.join(path.dirname(checkout.path), managedPrefix(source.main));
     throw new CliError('not_managed', `${target} is not ${layout}<slug>`);
   }
@@ -360,7 +349,7 @@ const tearDownLinked = async (options: Options, config: Config, main: string): P
   const branch = await currentBranch(options.target);
   const ctx: Context = { origin: await readOrigin(main), root: main, target: options.target, warnings: [] };
   const tabs = await readTabs(ctx, options);
-  await removeWorktree(ctx, options.force, config);
+  await removeWorktree(ctx, options.force, rebuildableSegments(config, ctx.origin.github));
   const closedBlocks = await closeTabs(ctx, tabs);
   const branchKept = branch === null ? null : await applyPolicy(ctx, config.teardown, branch);
   return resultOf(ctx, branch, branchKept, closedBlocks);
@@ -368,7 +357,7 @@ const tearDownLinked = async (options: Options, config: Config, main: string): P
 
 /**
  * Tears down a managed checkout. In order: it reads the tabs and runs the busy check, runs the guard unless `--force`, selects the branch step,
- * runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main checkout when the step says so. A failed `ovnfs rm` is
+ * runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main checkout when the step gives its tip. A failed `ovnfs rm` is
  * `ovnfs_failed`, and then no tab closes and no branch is deleted.
  */
 const tearDownCheckout = async (options: Options, config: Config, { bin, checkout, main }: ManagedCheckout): Promise<RemoveResult> => {
@@ -376,12 +365,12 @@ const tearDownCheckout = async (options: Options, config: Config, { bin, checkou
   const ctx: Context = { origin: await readOrigin(main), root: main, target: options.target, warnings: [] };
   const tabs = await readTabs(ctx, options);
   if (!options.force) {
-    await guardWorkToLose(ctx.target, { kind: 'checkout', removing: main }, main, rebuildableSegments(config, ctx.origin.github));
+    await guardWorkToLose(ctx.target, { removing: 'checkout' }, main, rebuildableSegments(config, ctx.origin.github));
   }
-  const plan = branch === null ? null : { branch, step: await checkoutStep(ctx, config.teardown, branch) };
+  const step = branch === null ? { kept: null } : await checkoutStep(ctx, config.teardown, branch);
   await removeCheckout(bin, checkout.name);
   const closedBlocks = await closeTabs(ctx, tabs);
-  const branchKept = plan === null ? null : await branchKeptAfter(ctx, plan.branch, plan.step);
+  const branchKept = 'tip' in step ? await deleteBranchAt(ctx, step.branch, step.tip) : step.kept;
   return resultOf(ctx, branch, branchKept, closedBlocks);
 };
 

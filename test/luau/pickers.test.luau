@@ -520,14 +520,30 @@ test("a failed issue-ref of the clipboard opens the issue prompt with no toast",
 	eq(cx.asked[2].opts.value, nil, "issue prefill")
 end)
 
-for _, clipboard in { "- item", "--secret" } do
-	test("From issue safely parses option-like clipboard text " .. clipboard, function()
+-- The standard input of the one pending `issue-ref` run of `plugin`.
+local function issue_ref_stdin(plugin: Stub.Harness): string?
+	eq(plugin:pending_line("issue-ref"), Stub.argv("issue-ref", {}), "issue-ref argv")
+	local opts = plugin.runs[#plugin.runs].opts
+	return if opts ~= nil then opts.stdin else nil
+end
+
+for _, clipboard in { "- item", "--secret", "a password 0123" } do
+	test("From issue gives the clipboard text " .. clipboard .. " to issue-ref on standard input", function()
 		local plugin, cx = paste_issue(clipboard)
-		eq(plugin:pending_line("issue-ref"), Stub.argv("issue-ref", { text = clipboard }), "clipboard parser argv")
+		eq(issue_ref_stdin(plugin), clipboard, "issue-ref stdin")
 		plugin:answer("issue-ref", '{"ref":null}', 0, cx)
 		eq(cx.asked[2].opts.value, nil, "unrelated clipboard is not exposed")
 	end)
 end
+
+test("the text of the issue prompt goes to issue-ref on standard input", function()
+	local plugin, cx = choose_issue("")
+	cx.asked[2].next(ISSUE, nil, cx)
+	eq(issue_ref_stdin(plugin), ISSUE, "issue-ref stdin")
+	plugin:answer("issue-ref", '{"error":{"code":"bad_args","message":"spawn failed"}}', 1, cx)
+	eq(last_title(cx), "spawn failed", "error toast")
+	eq(#plugin:pending("resolve"), 0, "no suggestion after a failed parse")
+end)
 
 test("From issue suggests then creates the edited branch while retaining issue metadata", function()
 	local plugin, cx = choose_issue(ISSUE)

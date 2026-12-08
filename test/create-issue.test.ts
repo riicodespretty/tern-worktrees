@@ -146,6 +146,14 @@ describe('create --issue', () => {
     });
   });
 
+  describe('ternIssue settings', () => {
+    it('fails with git_failed when git cannot read the ternIssue of a related branch', async () => {
+      await git(repo.dir, 'branch', 'feat/342-old');
+      await gitShim('if [ "$3 $4" = "config --get" ]; then echo "fatal: bad config line 1" >&2; exit 3; fi');
+      await expect(run(['--repo', repo.dir, '--issue', url, '--suggest'])).rejects.toMatchObject({ code: 'git_failed', message: 'fatal: bad config line 1' });
+    });
+  });
+
   describe('branch names that are taken', () => {
     it('adds -2 when the branch with that name records a different issue', async () => {
       await git(repo.dir, 'branch', 'fix/342-fix-broken-picker');
@@ -317,15 +325,15 @@ describe('create --issue', () => {
       expect(ovnfsLog().slice(before)).toStrictEqual(['ls --json']);
     });
 
-    it('does not count the branch of a checkout whose name names a different branch', async () => {
+    it('does not count a branch that a managed checkout switched away from', async () => {
       const checkout = await checkoutOn('aoyama-feat-342-old', 'feat/342-old');
       await git(checkout, 'switch', '--quiet', '-c', 'other');
       await expect(run(['--repo', repo.dir, '--issue', url, '--suggest'])).resolves.toMatchObject({ branch: 'fix/342-fix-broken-picker' });
     });
 
-    it('does not count the branch of a managed checkout whose name is the name of a different branch', async () => {
+    it('counts the branch of a managed checkout whatever the name of the checkout', async () => {
       await checkoutOn('aoyama-work', 'feat/342-old');
-      await expect(run(['--repo', repo.dir, '--issue', url, '--suggest'])).resolves.toMatchObject({ branch: 'fix/342-fix-broken-picker' });
+      await expect(run(['--repo', repo.dir, '--issue', url, '--suggest'])).resolves.toMatchObject({ branch: 'feat/342-old' });
     });
 
     it('adds no branch for a detached managed checkout, also one named for a branch null', async () => {

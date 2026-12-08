@@ -20,6 +20,8 @@ export type CxOptions = {
 }
 export type Run = {
 	argv: { string },
+	-- The options of `tern.process.run`, such as `stdin`.
+	opts: any,
 	cb: (result: any, cx: any) -> (),
 	-- Calls `cb` with `stdout`, `stderr` (default empty) and `status` (default 0), and passes `cx` as given, also when
 	-- it is nil.
@@ -723,8 +725,8 @@ function Stub.load(opts: Options): Harness
 			end,
 		},
 		process = {
-			run = function(argv: { string }, _opts: any, cb: (result: any, cx: any) -> ())
-				table.insert(loaded.runs, { argv = argv, cb = cb, respond = respond })
+			run = function(argv: { string }, opts: any, cb: (result: any, cx: any) -> ())
+				table.insert(loaded.runs, { argv = argv, opts = opts, cb = cb, respond = respond })
 			end,
 		},
 		json = {

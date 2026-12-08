@@ -1,8 +1,8 @@
-import { constants, cpSync, lstatSync, readdirSync, realpathSync, rmSync } from 'node:fs';
-import type { Dirent } from 'node:fs';
+import { constants, cpSync, lstatSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { filesIn, hasSegmentIn } from './folder-files.ts';
 import { CliError, must, run } from './proc.ts';
-import type { RunResult } from './proc.ts';
+import type { RunOptions, RunResult } from './proc.ts';
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
 export interface Worktree {
@@ -17,8 +17,11 @@ export interface Worktree {
 /** Runs `git -C <dir> <args>`, waits for it to exit, and returns its exit status, standard output and standard error. It does not throw when git fails. */
 export const gitRun = async (dir: string, ...args: string[]): Promise<RunResult> => await run(['git', '-C', dir, ...args]);
 
+/** Like {@link gitMust}, but runs git with `opts`: the env vars that git gets and the text that it reads on its standard input. Pass `undefined` for the defaults. */
+export const gitMustWith = async (opts: RunOptions | undefined, dir: string, ...args: string[]): Promise<string> => await must(['git', '-C', dir, ...args], 'git_failed', opts);
+
 /** Runs `git -C <dir> <args>` and returns its standard output. Throws `git_failed` when git exits with a status other than 0. */
-export const gitMust = async (dir: string, ...args: string[]): Promise<string> => await must(['git', '-C', dir, ...args], 'git_failed');
+export const gitMust = async (dir: string, ...args: string[]): Promise<string> => await gitMustWith(undefined, dir, ...args);
 
 /** Tells if `git -C <dir> <args>` exits with status 0. */
 export const gitSucceeds = async (dir: string, ...args: string[]): Promise<boolean> => {
@@ -32,29 +35,35 @@ export const hasRef = async (dir: string, ref: string): Promise<boolean> => awai
 /** Tells if `commit` is an ancestor of `of` in the repository at `dir`, or the same commit. */
 export const isAncestor = async (dir: string, commit: string, of: string): Promise<boolean> => await gitSucceeds(dir, 'merge-base', '--is-ancestor', commit, of);
 
-/** What `git rev-parse` tells of a directory. `topLevel` is undefined where git has no work tree: in a git folder or a bare repository. */
+const lines = (output: string): string[] => output.split('\n').filter(line => line !== '');
+
+/**
+ * What `git rev-parse` tells of a directory. A field is undefined where git prints no line for it: each field for a folder in no repository, and
+ * `topLevel` where git has no work tree, in a git folder or a bare repository. `bare` is false for a folder in no repository.
+ */
 interface Layout {
-  bare: string;
-  commonDir: string;
-  gitDir: string;
+  bare: boolean;
+  commonDir: string | undefined;
+  gitDir: string | undefined;
   topLevel: string | undefined;
 }
 
+/** The {@link Layout} of `dir`. git prints the lines that it can and then stops, so it fails with partial output in a git folder: the exit status tells nothing more. */
 const layoutAt = async (dir: string): Promise<Layout> => {
   const result = await gitRun(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--is-bare-repository', '--show-toplevel');
-  const [commonDir, gitDir, bare, topLevel] = result.stdout.trimEnd().split('\n');
-  return { bare, commonDir, gitDir, topLevel };
+  const [commonDir, gitDir, bare, topLevel] = lines(result.stdout);
+  return { bare: bare === 'true', commonDir, gitDir, topLevel };
 };
 
 /**
  * The main checkout of a {@link Layout}, or null. The rules apply in this order:
- * 1. A bare repository has none.
+ * 1. A folder in no repository, and a bare repository, have none.
  * 2. When the common git folder is `<top>/.git`, the main checkout is `<top>`.
  * 3. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that folder has the name `.git`, else none.
  * 4. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
  */
 const mainCheckoutOf = async ({ bare, commonDir, gitDir, topLevel }: Layout): Promise<string | null> => {
-  if (bare === 'true') {
+  if (bare || commonDir === undefined) {
     return null;
   }
   if (topLevel !== undefined && commonDir === path.join(topLevel, '.git')) {
@@ -148,6 +157,12 @@ export const commitOf = async (dir: string, rev: string): Promise<string> => {
   return stdout.trim();
 };
 
+/** The commit that `rev` names in the repository at `dir`, or null when it names no commit. */
+export const commitIfAny = async (dir: string, rev: string): Promise<string | null> => {
+  const result = await gitRun(dir, 'rev-parse', '--verify', '--quiet', `${rev}^{commit}`);
+  return result.status === 0 ? result.stdout.trim() : null;
+};
+
 /**
  * Fetches `origin` in the repository at `root`. When `prune` is true, it also removes the tracking branches of the branches that `origin` deleted.
  * Returns a warning that starts with `fetch failed:` when the fetch fails, else null.
@@ -188,8 +203,6 @@ export const worktrees = async (root: string): Promise<Worktree[]> => {
     .filter(record => record !== '')
     .map((record, index) => parseWorktree(record, index, root));
 };
-
-const lines = (output: string): string[] => output.split('\n').filter(line => line !== '');
 
 const statusArgs = (ignoreSubmodules: 'all' | 'none'): string[] => ['status', '--porcelain', '--untracked-files=all', `--ignore-submodules=${ignoreSubmodules}`];
 
@@ -302,11 +315,15 @@ export const gitlinks = async (dir: string): Promise<string[]> => {
 /** Tells if the object store of the repository at `dir` holds `commit`. */
 const hasCommit = async (dir: string, commit: string): Promise<boolean> => await gitSucceeds(dir, 'cat-file', '-e', `${commit}^{commit}`);
 
-/** The commit that `revision` of the repository at `dir` records for the submodule `sub`, when the submodule folder `<dir>/<sub>` holds it. Else null. */
+/**
+ * The commit that `revision` of the repository at `dir` records for the submodule `sub`, when it is in the history of a ref or of `HEAD` of the
+ * submodule folder `<dir>/<sub>`. Else null: also when that folder holds the commit with no ref on it, because `git gc` can then delete it.
+ */
 export const recordedSubmoduleCommit = async (dir: string, revision: string, sub: string): Promise<string | null> => {
   const result = await gitRun(dir, 'ls-tree', '--format=%(objectname)', revision, '--', sub);
   const commit = result.stdout.trim();
-  return (await hasCommit(path.join(dir, sub), commit)) ? commit : null;
+  const unreached = await gitRun(path.join(dir, sub), 'rev-list', '-n', '1', commit, '--not', '--all');
+  return unreached.status === 0 && unreached.stdout === '' ? commit : null;
 };
 
 /**
@@ -331,9 +348,29 @@ const commitIds = (output: string): CommitId[] =>
     return { hash, short };
   });
 
-/** Each commit of `HEAD`, of the local branches and of the tags of the repository at `dir` that no remote branch holds. */
-export const commitsOffRemotes = async (dir: string): Promise<CommitId[]> =>
-  commitIds(await gitMust(dir, 'rev-list', '--no-commit-header', '--format=%H %h', 'HEAD', '--branches', '--tags', '--not', '--remotes'));
+/** The commit of each remote-tracking ref of the repository at `dir`. */
+export const remoteTips = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'for-each-ref', '--format=%(objectname)', 'refs/remotes/'));
+
+/**
+ * Each commit of `HEAD`, of the local branches, of the tags and of `tips` in the repository at `dir` that no remote branch holds. git reads `tips` on its
+ * standard input, so the length of the list does not change the command line.
+ */
+export const commitsOffRemotes = async (dir: string, tips: readonly string[]): Promise<CommitId[]> =>
+  commitIds(
+    await gitMustWith(
+      { input: tips.map(tip => `${tip}\n`).join('') },
+      dir,
+      'rev-list',
+      '--stdin',
+      '--no-commit-header',
+      '--format=%H %h',
+      'HEAD',
+      '--branches',
+      '--tags',
+      '--not',
+      '--remotes',
+    ),
+  );
 
 /** The commit of each stash entry of the repository at `dir`, newest first. */
 export const stashCommits = async (dir: string): Promise<CommitId[]> => commitIds(await gitMust(dir, 'stash', 'list', '--format=%H %h'));
@@ -344,8 +381,11 @@ export const stashCommits = async (dir: string): Promise<CommitId[]> => commitId
  * `commits` on its standard input, so the length of the list does not change the command line.
  */
 export const heldCommits = async (dir: string, commits: readonly string[]): Promise<Set<string>> => {
+  if (commits.length === 0) {
+    return new Set();
+  }
   const [present, onlyOvnfs] = await Promise.all([
-    must(['git', '-C', dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], 'git_failed', { input: commits.map(commit => `${commit}\n`).join('') }),
+    gitMustWith({ input: commits.map(commit => `${commit}\n`).join('') }, dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'),
     gitMust(dir, 'rev-list', '--glob=refs/remotes/ovnfs', '--not', '--exclude=refs/remotes/ovnfs/*', '--all'),
   ]);
   const leaving = new Set(lines(onlyOvnfs));
@@ -356,48 +396,19 @@ export const heldCommits = async (dir: string, commits: readonly string[]): Prom
   return new Set(found.filter(commit => !leaving.has(commit)));
 };
 
-/** The entries of the folder at `folder`, or null when it cannot be read. */
-const readFolder = (folder: string): Dirent[] | null => {
-  try {
-    return readdirSync(folder, { withFileTypes: true });
-  } catch {
-    return null;
-  }
-};
-
 /**
- * The files and symbolic links in `folder` (relative to `dir`, ends with `/`) at each depth, as paths relative to `dir`. A folder with a
- * segment in `rebuildable` gives nothing. A nested repository, and a folder that it cannot read, is one entry: the folder.
+ * The ignored entries of the worktree at `dir`, as paths relative to `dir`: files, symbolic links, and folders that end with `/`. It does not
+ * look into submodules, and it skips each path with a segment in `rebuildable`. git gives an ignored folder as one entry without opening
+ * it, and this lists the files of the folder ({@link filesIn}). A nested repository, and a folder that it cannot read, stay one folder entry.
  */
-const filesIn = (dir: string, folder: string, rebuildable: readonly string[]): string[] => {
-  if (folder.split('/').some(segment => rebuildable.includes(segment))) {
-    return [];
-  }
-  const entries = readFolder(path.join(dir, folder));
-  if (entries === null || entries.some(entry => entry.name === '.git')) {
-    return [folder];
-  }
-  return entries.flatMap(entry => {
-    const relative = `${folder}${entry.name}`;
-    if (entry.isDirectory()) {
-      return filesIn(dir, `${relative}/`, rebuildable);
-    }
-    return entry.isFile() || entry.isSymbolicLink() ? [relative] : [];
-  });
-};
-
-/**
- * The ignored files of the worktree at `dir`, as paths relative to `dir`. It does not look into submodules. git gives an ignored folder as one
- * entry without opening it, and this reads the folder unless a segment of its path is in `rebuildable`. A nested repository, and a folder
- * that it cannot read, is one entry `<path>/`.
- */
-export const ignoredFiles = async (dir: string, rebuildable: readonly string[]): Promise<string[]> => {
+export const ignoredEntries = async (dir: string, rebuildable: readonly string[]): Promise<string[]> => {
   const output = await gitMust(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory');
-  const entries = output.split('\0').filter(entry => entry !== '');
+  const entries = output.split('\0').filter(entry => entry !== '' && !hasSegmentIn(entry, rebuildable));
+  const holdsListedEntries = (folder: string): boolean => entries.some(entry => entry !== folder && entry.startsWith(folder));
   return entries.flatMap(entry => {
     if (!entry.endsWith('/')) {
       return [entry];
     }
-    return entries.some(other => other !== entry && other.startsWith(entry)) ? [] : filesIn(dir, entry, rebuildable);
+    return holdsListedEntries(entry) ? [] : filesIn(dir, entry, ...rebuildable);
   });
 };

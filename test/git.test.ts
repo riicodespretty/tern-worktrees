@@ -5,12 +5,14 @@ import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import {
   changedFileCount,
   checkoutAt,
+  commitIfAny,
   dirtyFiles,
   fetchOrigin,
   gitMust,
   gitRun,
   gitSucceeds,
-  ignoredFiles,
+  heldCommits,
+  ignoredEntries,
   isAncestor,
   repoRoot,
   requireCheckoutAt,
@@ -18,7 +20,10 @@ import {
   updateSubmodules,
   worktrees,
 } from '../src/git.ts';
-import { git, gitShim, ignoreGlobally, tempDir, tmpRepo, useSandbox } from './helpers.ts';
+import { git, gitShim, ignoreGlobally, logGitCalls, readLog, tempDir, tmpRepo, useSandbox } from './helpers.ts';
+
+/** True when the tests run as root, who can read a folder with mode `000`. */
+const AS_ROOT = process.getuid?.() === 0;
 
 const trackingRefs = async (dir: string): Promise<string> => await git(dir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/gone');
 
@@ -339,11 +344,11 @@ describe('git helpers', () => {
     });
   });
 
-  describe(ignoredFiles, () => {
+  describe(ignoredEntries, () => {
     it('gives the ignored files that git lists one by one', async () => {
       const dir = await ignoredFixture();
       const output = await git(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard');
-      const files = await ignoredFiles(dir, []);
+      const files = await ignoredEntries(dir, []);
       expect(files.toSorted()).toStrictEqual(
         output
           .split('\0')
@@ -354,22 +359,55 @@ describe('git helpers', () => {
 
     it('does not look into a folder with a rebuildable segment, and gives each file once', async () => {
       const dir = await ignoredFixture();
-      const files = await ignoredFiles(dir, ['node_modules']);
+      const files = await ignoredEntries(dir, ['node_modules']);
       expect(files.toSorted()).toStrictEqual(PRUNED);
     });
 
-    it('gives a folder that it cannot read as one entry', async () => {
+    it('leaves out a file that git lists itself when a segment of its path is rebuildable, and a file of that name in an ignored folder', async () => {
+      await ignoreGlobally('*.log', 'a/');
+      const { dir } = await tmpRepo();
+      for (const file of ['dist/x.log', 'a/dist/y.log', 'a/keep.log', 'top.log']) {
+        mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        writeFileSync(path.join(dir, file), 'x\n');
+      }
+      const files = await ignoredEntries(dir, ['dist', 'top.log']);
+      expect(files.toSorted()).toStrictEqual(['a/keep.log']);
+    });
+
+    it.skipIf(AS_ROOT)('gives a folder that it cannot read as one entry', async () => {
       const dir = await ignoredFixture();
       const locked = path.join(dir, 'a', 'locked');
       mkdirSync(locked);
       writeFileSync(path.join(locked, '.env'), 'x\n');
       chmodSync(locked, 0o000);
       try {
-        const files = await ignoredFiles(dir, ['node_modules']);
+        const files = await ignoredEntries(dir, ['node_modules']);
         expect(files.toSorted()).toStrictEqual([...PRUNED, 'a/locked/'].toSorted());
       } finally {
         chmodSync(locked, 0o755);
       }
+    });
+  });
+});
+
+describe('git reads of commits', () => {
+  beforeEach(() => {
+    useSandbox();
+  });
+
+  describe(heldCommits, () => {
+    it('gives no commit and runs no git for an empty list', async () => {
+      const log = await logGitCalls();
+      await expect(heldCommits(tempDir('plain'), [])).resolves.toStrictEqual(new Set());
+      expect(readLog(log)).toStrictEqual([]);
+    });
+  });
+
+  describe(commitIfAny, () => {
+    it('gives the commit of a ref, and null for a ref that names no commit', async () => {
+      const repo = await tmpRepo();
+      const head = await git(repo.dir, 'rev-parse', 'HEAD');
+      await expect(Promise.all([commitIfAny(repo.dir, 'refs/heads/main'), commitIfAny(repo.dir, 'refs/heads/none')])).resolves.toStrictEqual([head.trim(), null]);
     });
   });
 });
