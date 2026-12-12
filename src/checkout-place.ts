@@ -100,7 +100,9 @@ const releaseLock = (file: string, own: string): void => {
  */
 const lockFolder = (): string => {
   const folder = path.join(ternWtHome(), 'locks');
-  mkdirSync(folder, { mode: 0o700, recursive: true });
+  if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) {
+    mkdirSync(folder, { mode: 0o700, recursive: true });
+  }
   const stat = lstatSync(folder);
   if (!stat.isDirectory() || stat.uid !== userInfo().uid || /[2367]/u.test(stat.mode.toString(8).slice(-2))) {
     throw new CliError('path_conflict', `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`, { path: folder });

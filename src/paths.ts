@@ -148,9 +148,8 @@ export const ompRootDir = (base: string | null, from: OmpDirsEnv): string =>
  * Throws `omp_failed` when omp is installed but `omp config list --json` fails or prints no JSON object.
  */
 export const worktreeRoot = async (): Promise<WorktreeRoot> => {
-  const ternHome = envVar('TERN_WT_HOME');
-  if (ternHome !== undefined) {
-    return { dir: path.join(ternHome, 'worktrees'), omp: false };
+  if (envVar('TERN_WT_HOME') !== undefined) {
+    return { dir: path.join(ternWtHome(), 'worktrees'), omp: false };
   }
   const probe = await ompSettings('/');
   if (probe.omp === null) {
