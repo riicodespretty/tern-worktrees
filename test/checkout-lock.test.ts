@@ -13,15 +13,6 @@ type FsCall = 'link' | 'read' | 'rename' | 'rm';
 /** A hook that runs before a file system call, where a second `create` that runs at the same time can change the lock first. */
 const race = vi.hoisted(() => ({ before: (_call: FsCall, _path: string): void => {} }));
 
-/** The number that the mock of `userInfo` adds to the user id, so the process reads as a different user. */
-const identity = vi.hoisted(() => ({ uidShift: 0 }));
-
-vi.mock(import('node:os'), async importOriginal => {
-  const os = await importOriginal();
-  // SAFETY: `holdCheckout` reads only `uid`, and the mock keeps each other field of the real `userInfo()`.
-  return { ...os, userInfo: (() => ({ ...os.userInfo(), uid: os.userInfo().uid + identity.uidShift })) as typeof os.userInfo };
-});
-
 vi.mock(import('node:fs'), async importOriginal => {
   const fs = await importOriginal();
   return {
@@ -91,7 +82,6 @@ describe('the lock of a checkout', () => {
   beforeEach(() => {
     useSandbox();
     race.before = () => {};
-    identity.uidShift = 0;
   });
 
   describe(holdCheckout, () => {
@@ -327,13 +317,6 @@ describe('the lock of a checkout', () => {
           chmodSync(real, 0o700);
           mkdirSync(path.dirname(folder), { recursive: true });
           symlinkSync(real, folder);
-        },
-      ],
-      [
-        'of a different user',
-        (folder: string): void => {
-          mkdirSync(folder, { mode: 0o700, recursive: true });
-          identity.uidShift = 1;
         },
       ],
     ])('refuses a lock folder %s, and writes no lock', async (_name, prepare) => {

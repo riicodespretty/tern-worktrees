@@ -1,8 +1,8 @@
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { envVar, expandHome, userHome, isUnder, ompRootDir, pluginData, slug, worktreeOwner, worktreePath, worktreeRoot } from '../src/paths.ts';
+import { envVar, expandHome, userHome, isUnder, makeTernWtHome, ompRootDir, pluginData, slug, worktreeOwner, worktreePath, worktreeRoot } from '../src/paths.ts';
 import type { OmpDirsEnv, WorktreeRoot } from '../src/paths.ts';
 import { ompLog, tempDir, useOmp, useSandbox } from './helpers.ts';
 import type { Sandbox } from './helpers.ts';
@@ -278,6 +278,36 @@ describe('paths', () => {
         isUnder(path.join(dir, 'real', 'sub'), path.join(dir, 'link')),
         isUnder(path.join(dir, 'other'), path.join(dir, 'link')),
       ]).toStrictEqual([true, true, true, false]);
+    });
+  });
+
+  describe(makeTernWtHome, () => {
+    let home: string;
+
+    beforeEach(() => {
+      home = path.join(tempDir('home'), 'missing', 'tern-wt');
+      vi.stubEnv('TERN_WT_HOME', home);
+    });
+
+    it('makes a missing tern-wt folder and its missing parent, the tern-wt folder with mode 700', () => {
+      makeTernWtHome(path.join(home, 'worktrees', 'aoyama', 'feature-x'));
+      expect(statSync(home).mode.toString(8).slice(-3)).toBe('700');
+      expect(existsSync(path.join(home, 'worktrees'))).toBeFalsy();
+    });
+
+    it('keeps the mode of a tern-wt folder that exists', () => {
+      mkdirSync(home, { recursive: true });
+      chmodSync(home, 0o755);
+      makeTernWtHome(path.join(home, 'worktrees'));
+      expect(statSync(home).mode.toString(8).slice(-3)).toBe('755');
+    });
+
+    it.each([
+      ['a folder whose name starts with the name of the tern-wt folder', (): string => `${home}-other/x`],
+      ['a folder outside the tern-wt folder', (): string => path.join(path.dirname(home), 'x')],
+    ])('makes nothing for %s', (_name, dir) => {
+      makeTernWtHome(dir());
+      expect(existsSync(path.dirname(home))).toBeFalsy();
     });
   });
 });

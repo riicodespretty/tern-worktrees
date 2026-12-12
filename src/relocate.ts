@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gitMust, gitRun, updateSubmodules } from './git.ts';
 import type { Worktree } from './git.ts';
+import { makeTernWtHome } from './paths.ts';
 import { CliError } from './proc.ts';
 import { guardWorkToLose } from './work-to-lose.ts';
 
@@ -116,6 +117,7 @@ const rebuild = async (site: RelocateSite, target: RelocateTarget, cleared: Clea
  * locked worktree first, and locks it again when it stops before the move. The caller checks that the path of `target` is free.
  */
 export const relocate = async (site: RelocateSite, target: RelocateTarget, existing: Worktree, addAgain: () => Promise<void>): Promise<Relocated> => {
+  makeTernWtHome(target.path);
   mkdirSync(path.dirname(target.path), { recursive: true });
   const lockReason = existing.locked;
   if (lockReason !== null) {

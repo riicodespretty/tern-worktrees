@@ -13,7 +13,7 @@ import { ompSettings, ompWorktreeAdd } from '../omp.ts';
 import { finishLeft, holdCheckout, openCheckoutThen } from '../checkout-place.ts';
 import { checkoutBackend, checkoutName, knownCheckouts, reusableCheckout, sourceDirOf } from '../ovnfs.ts';
 import type { OvnfsCheckout } from '../ovnfs.ts';
-import { isUnder, pathConflict, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
+import { isUnder, makeTernWtHome, pathConflict, worktreeOwner, worktreePath, worktreeRoot } from '../paths.ts';
 import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from '../paths.ts';
 import { badArgs, CliError } from '../proc.ts';
 import { nameWithOwner } from '../repo-ref.ts';
@@ -252,6 +252,7 @@ const assertPlaceable = async (ctx: Context, target: Target): Promise<void> => {
 /** Adds the worktree of `target`, through omp when `ctx.clone` is the omp binary. A fork pull request gets a detached worktree, then `gh pr checkout`. */
 const addWorktree = async (ctx: Context, target: Target): Promise<void> => {
   await assertPlaceable(ctx, target);
+  makeTernWtHome(target.path);
   await addWith(ctx, target, await addSpec(ctx, target));
   if (target.forkPr === null) {
     return;

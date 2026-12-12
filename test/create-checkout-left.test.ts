@@ -173,6 +173,32 @@ describe('create command with ovnfs', () => {
       expect(hint).toStrictEqual([`${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`]);
     });
 
+    it('keeps a commit that only a remote-tracking start ref of the left checkout holds when the fetch of its origin does not write that ref', async () => {
+      const [dir, ref] = [await leaveCheckout('feature-x'), 'refs/remotes/origin/feature/x'];
+      const printed = await git(dir, 'commit-tree', 'HEAD^{tree}', '-p', ref, '-m', 'only in the checkout');
+      const only = printed.trim();
+      await git(dir, 'update-ref', ref, only);
+      await git(dir, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+      const error = await rejection(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab']));
+      expect(error.code).toBe('git_failed');
+      expect(error.message.split('; ').slice(1)).toStrictEqual([
+        `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`,
+      ]);
+      await expect(commit(dir, ref)).resolves.toBe(only);
+    });
+
+    it('finishes at the start of the main checkout when the fetch of the origin of the left checkout writes only the start ref and the default branch, and gets a newer commit', async () => {
+      const dir = await leaveCheckout('feature-x');
+      await git(dir, 'config', 'remote.origin.fetch', '+refs/heads/main:refs/remotes/origin/main');
+      await git(dir, 'config', '--add', 'remote.origin.fetch', '+refs/heads/feature/x:refs/remotes/origin/feature/x');
+      const start = await commit(repo.dir, 'origin/feature/x');
+      await pushFromElsewhere('feature/x', 'feature/x');
+      await gitShim(`if [ "$2 $3 $4" = '${repo.dir} fetch --prune' ]; then echo 'fatal: offline' >&2; exit 1; fi`);
+      await expect(run(['--repo', repo.dir, '--branch', 'feature/x', '--no-tab'])).resolves.toMatchObject({ path: dir, status: 'created' });
+      await expect(headName(dir)).resolves.toBe('feature/x');
+      await expect(commit(dir, 'HEAD')).resolves.toBe(start);
+    });
+
     it('finishes at the start of the main checkout, with no push hint, when origin moves the branch between the fetch of the main checkout and the fetch of the checkout', async () => {
       const dir = await leaveCheckout('feature-x');
       const other = await commitElsewhere('feature/x', 'feature/x');
