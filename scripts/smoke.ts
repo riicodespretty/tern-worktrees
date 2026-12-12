@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import type { CreateResult } from '../src/commands/create.ts';
 import type { ListResult } from '../src/commands/list.ts';
 import { gitMust } from '../src/git.ts';
+import { userHome } from '../src/paths.ts';
 import { run } from '../src/proc.ts';
 import type { RunOptions } from '../src/proc.ts';
 import { blocksUnder, ls, ternBin } from '../src/tern.ts';
@@ -160,7 +161,8 @@ const ovnfsSmoke = async (): Promise<void> => {
   if (process.env.TERN_WT_SMOKE_OVNFS !== '1') {
     return;
   }
-  const found = await run(['sh', '-c', 'command -v ovnfs']);
+  const ovnfsPath = `${process.env.PATH ?? ''}:${path.join(userHome(), 'Library', 'Application Support', 'Tern', 'ovnfs', 'bin')}`;
+  const found = await run(['sh', '-c', 'command -v ovnfs'], { env: { PATH: ovnfsPath } });
   const bin = found.stdout.trim();
   if (bin === '') {
     process.stdout.write('ovnfs not found: the real-ovnfs step did not run\n');
