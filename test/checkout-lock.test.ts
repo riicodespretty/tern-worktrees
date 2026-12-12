@@ -307,6 +307,20 @@ describe('the lock of a checkout', () => {
         },
       ],
       [
+        'that only the group can also write to',
+        (folder: string): void => {
+          mkdirSync(folder, { recursive: true });
+          chmodSync(folder, 0o720);
+        },
+      ],
+      [
+        'that only other users can also write to',
+        (folder: string): void => {
+          mkdirSync(folder, { recursive: true });
+          chmodSync(folder, 0o702);
+        },
+      ],
+      [
         'that is a symbolic link',
         (folder: string): void => {
           const real = tempDir('real-locks');
@@ -336,6 +350,32 @@ describe('the lock of a checkout', () => {
         message: `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`,
       });
       expect(readdirSync(folder)).toStrictEqual([]);
+    });
+
+    it.each([
+      [
+        'a file',
+        (folder: string): void => {
+          writeFileSync(folder, '');
+        },
+      ],
+      [
+        'a symbolic link to nothing',
+        (folder: string): void => {
+          symlinkSync(path.join(path.dirname(folder), 'absent'), folder);
+        },
+      ],
+    ])('refuses %s in the place of the lock folder, and writes nothing beside it', async (_name, prepare) => {
+      const folder = lockFolder();
+      mkdirSync(path.dirname(folder), { recursive: true });
+      prepare(folder);
+      await expect(
+        holdCheckout(
+          'aoyama-feature-x',
+          giving(() => 'held'),
+        ),
+      ).rejects.toMatchObject({ code: 'path_conflict', extra: { path: folder } });
+      expect(readdirSync(path.dirname(folder))).toStrictEqual(['locks']);
     });
   });
 
