@@ -103,4 +103,5 @@ via
 [Aa]void
 omp
 ovnfs
+refspecs?
 [Hh]otfix(?:es)?

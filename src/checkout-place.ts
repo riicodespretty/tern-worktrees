@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
+import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import type { Stats } from 'node:fs';
 import path from 'node:path';
-import { commitOf, gitMust, gitRun, hasRef, heldCommits, isAncestor } from './git.ts';
+import { commitOf, gitMust, gitRun, hasRef, heldCommits, isAncestor, originFetches } from './git.ts';
 import { openCheckout, removeCheckout } from './ovnfs.ts';
 import { ternWtHome } from './paths.ts';
 import { CliError, run } from './proc.ts';
@@ -94,20 +94,63 @@ const releaseLock = (file: string, own: string): void => {
 };
 
 /**
- * The folder of the checkout locks, `<tern-wt folder>/locks` ({@link ternWtHome}). It makes the folder with mode 700 when it is not there. Throws
- * `path_conflict` with the folder as `path` when it is not a folder that this user owns, or when the group or other users can write to it.
- * A different user could then make, move or remove a lock there.
+ * The codes of the file system errors for a path that cannot be a folder of this user: a parent of the path is a file, a parent folder denies
+ * access to this user, a symbolic link goes to nothing, or symbolic links make a loop.
  */
-const lockFolder = (): string => {
-  const folder = path.join(ternWtHome(), 'locks');
-  if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) {
-    mkdirSync(folder, { mode: 0o700, recursive: true });
+const NO_FOLDER: ReadonlySet<string | undefined> = new Set(['ENOTDIR', 'EACCES', 'ENOENT', 'ELOOP']);
+
+/** A path with no symbolic link that the caller follows, and what `lstatSync` gives for it. */
+interface FolderEntry {
+  path: string;
+  stat: Stats;
+}
+
+/**
+ * Makes the folder `folder` with mode 700 when nothing is at that path, then gives the entry at the path `resolve(folder)`. It gives `undefined`
+ * when the file system gives an error of {@link NO_FOLDER}.
+ */
+const folderEntry = (folder: string, resolve: (folder: string) => string): FolderEntry | undefined => {
+  try {
+    if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) {
+      mkdirSync(folder, { mode: 0o700, recursive: true });
+    }
+    const resolved = resolve(folder);
+    return { path: resolved, stat: lstatSync(resolved) };
+  } catch (error) {
+    // SAFETY: `lstatSync`, `mkdirSync` and `realpathSync` throw a Node.js system error, which has a `code`.
+    if (NO_FOLDER.has((error as NodeJS.ErrnoException).code)) {
+      return undefined;
+    }
+    throw error;
   }
-  const stat = lstatSync(folder);
-  if (!stat.isDirectory() || stat.uid !== userInfo().uid || /[2367]/u.test(stat.mode.toString(8).slice(-2))) {
+};
+
+/**
+ * Makes the folder `folder` with mode 700 when it is not there, and gives the path `resolve(folder)`. Throws `path_conflict` with `folder` as
+ * `path` when that path is not a folder that this user owns, or when the group or other users can write to it.
+ */
+const requireOwnFolder = (folder: string, resolve: (folder: string) => string): string => {
+  const entry = folderEntry(folder, resolve);
+  // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
+  const uid = (process as NodeJS.Process & { getuid: () => number }).getuid();
+  if (entry === undefined || !entry.stat.isDirectory() || entry.stat.uid !== uid || /[2367]/u.test(entry.stat.mode.toString(8).slice(-2))) {
     throw new CliError('path_conflict', `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`, { path: folder });
   }
-  return folder;
+  return entry.path;
+};
+
+/**
+ * The folder of the checkout locks, `locks` in the tern-wt folder ({@link ternWtHome}). It makes the two folders with mode 700 when they are not
+ * there. Throws `path_conflict` with the folder as `path` when the tern-wt folder or the lock folder is not a folder that this user owns, or when
+ * the group or other users can write to it. A different user could then make, move or remove a lock, or replace the lock folder with a different one.
+ *
+ * The tern-wt folder can be a symbolic link to such a folder. This function reads each link of that path one time, and gives the lock folder
+ * with no link in its path. Thus a link that changes after this check does not move the locks. The lock folder cannot be a link. The folders
+ * above the tern-wt folder are not examined.
+ */
+const lockFolder = (): string => {
+  const home = requireOwnFolder(ternWtHome(), realpathSync);
+  return requireOwnFolder(path.join(home, 'locks'), folder => folder);
 };
 
 /**
@@ -193,11 +236,11 @@ const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Pro
  *
  * The guard of work to lose runs before this copy ({@link guardCheckoutToFinish}). It fetches `origin` in the checkout, and it counts a commit
  * that no remote branch of the checkout holds after that fetch and that the main checkout does not hold. `fetched` is true when that fetch did not fail.
- * Then each remote-tracking ref of `origin` in the checkout holds what `origin` holds, so its commit is not work to lose, and it gets the copy too.
- * An example is a branch that `origin` moved after the fetch of the main checkout, or a fetch of the main checkout that failed. The branch then
- * starts at the commit that a new checkout gets, and `origin` keeps the newer commit. A remote-tracking ref of the checkout can still hold a commit
- * that the main checkout does not hold when the fetch failed, so the ref stayed as it was, or when the ref is not one of `origin`. Git refuses the
- * copy only in these cases.
+ * Then each ref of the checkout that the fetch writes ({@link originFetches}) holds what `origin` holds, so its commit is not work to lose, and it
+ * gets the copy too. An example is a branch that `origin` moved after the fetch of the main checkout, or a fetch of the main checkout that failed.
+ * The branch then starts at the commit that a new checkout gets, and `origin` keeps the newer commit. A remote-tracking ref of the checkout can
+ * still hold a commit that the main checkout does not hold when the fetch failed, or when the fetch refspecs of `origin` in the checkout do not
+ * write that ref, for example in a clone of one branch. The ref then stayed as it was. Git refuses the copy only in these cases.
  *
  * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
  * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
@@ -205,7 +248,7 @@ const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Pro
 const copyStartRef = async (dir: string, main: string, start: string, fetched: boolean): Promise<void> => {
   const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
   const ref = printed.trim();
-  const copied = ref.startsWith('refs/heads/') || (fetched && ref.startsWith('refs/remotes/origin/'));
+  const copied = ref.startsWith('refs/heads/') || (fetched && (await originFetches(dir, ref)));
   const only = copied ? null : await commitOnlyInCheckout(dir, main, ref);
   const force = only === null ? '+' : '';
   try {

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.1](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.1 "2026-12-13")
+
+### Fix
+
+- Keep a commit that only a remote-tracking ref of a left checkout holds. This applies when the fetch refspecs of `origin` in that checkout do not write the ref, for example in a clone of one branch. `create` then gives `git_failed` with the hint to push the commit. Before, the finish of the checkout set the ref to the commit of the main checkout, and no ref held the commit (#146)
+- Give `path_conflict` when the tern-wt folder (`$TERN_WT_HOME`, else `~/.tern-wt`) is not a folder of this user alone, as for its lock folder `locks`. Before, `create` examined only `locks`, so a different user with write access to the tern-wt folder could replace `locks`. The tern-wt folder can be a symbolic link to such a folder, and `create` then holds the lock in the folder that the link goes to. `create` makes the two folders with mode 700 when they are not there. `create` and Relocate also make the tern-wt folder with mode 700 before they add a linked worktree in it, and `clone` before it adds a clone in it. For a folder of your own that the group or other users can write to, run `chmod go-w <path>`. On Linux, the tern-wt folder that an earlier version made with its first linked worktree can be a folder that the group can write to (#146)
+- Give `path_conflict` with the folder as `path` when a parent of the tern-wt folder is a file. A parent folder that denies access to this user gives the same error, and so does a tern-wt folder that is a symbolic link to nothing or in a loop of links. Before, `create` gave `git_failed` (#146)
+- Read the user id of the process directly. The lock folder check then works for a user with no entry in the password file (#146)
+
+### Docs
+
+- Document that `issue-ref --stdin` does not count the spaces and line breaks around its text (#146)
+- Document the lock folder of a checkout in `docs/Usage.md` and in the skill (#146)
+
 ## [0.4.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.0 "2026-12-12")
 
 ### Feature

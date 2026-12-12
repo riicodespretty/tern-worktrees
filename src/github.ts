@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from './config.ts';
 import { checkoutAt, gitMust, gitRun } from './git.ts';
+import { makeTernWtHome } from './paths.ts';
 import { CliError, must, run } from './proc.ts';
 import type { RunOptions, RunResult } from './proc.ts';
 import { nameWithOwner, parseGithubUrl, parseRepoRef, repoKey } from './repo-ref.ts';
@@ -133,6 +134,7 @@ export const cloneRepo = async (repoRef: GithubRepoRef): Promise<GithubClone> =>
   if (state === 'clone') {
     return { cloned: false, root };
   }
+  makeTernWtHome(root);
   mkdirSync(path.dirname(root), { recursive: true });
   await ghMust('repo', 'clone', nameWithOwner(repoRef), root);
   return { cloned: true, root };

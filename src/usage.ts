@@ -4,7 +4,7 @@ interface CommandUsage {
 }
 
 /** The summary and usage lines of each command, in the order of skills/tern-worktrees/SKILL.md. `tern-wt --help` lists them in this order. Each `usage` line is, verbatim, the code span at the start of one line of that file. */
-// eslint-disable-next-line sort-keys
+// eslint-disable-next-line sort-keys -- the commands stay in the order of skills/tern-worktrees/SKILL.md, which `tern-wt --help` prints
 export const COMMAND_USAGE = {
   'create': {
     summary: 'Make or reuse the worktree of a branch, an issue or a pull request, and open its tab.',
