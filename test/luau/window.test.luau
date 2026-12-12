@@ -188,6 +188,7 @@ test("window_start writes the worktree index from list --all", function()
 	eq(feat.branch, "feat", "branch of feat")
 	eq(feat.changed, 3, "changed of feat")
 	eq(feat.owner, "tern", "owner of feat")
+	eq(feat.kind, "linked", "kind of feat")
 	local omp = plugin.kv.worktreeIndex[OMP]
 	eq(omp.main, "/r/app", "main of the omp-owned worktree")
 	eq(omp.branch, nil, "branch of the detached omp-owned worktree")
@@ -200,7 +201,7 @@ local function setup_answer(bin: string, skill: string): string
 	local vars = {
 		binLink = "/home/u/.local/bin/tern-wt",
 		binTarget = "/p/bin/tern-wt",
-		skillLink = "/home/u/.omp/agent/skills/tern-worktrees",
+		skillLink = "/home/u/.agents/skills/tern-worktrees",
 		skillTarget = "/p/skills/tern-worktrees",
 	}
 	return Stub.answer("setup", vars, function(answer: any)
@@ -279,6 +280,113 @@ do
 	)
 end
 
+local OLD_LINK_VARS = {
+	binLink = "/home/u/.local/bin/tern-wt",
+	binTarget = "/p/bin/tern-wt",
+	oldLink = "/home/u/.omp/agent/skills/tern-worktrees",
+	oldTarget = "/old/skills/tern-worktrees",
+	skillLink = "/home/u/.agents/skills/tern-worktrees",
+	skillTarget = "/p/skills/tern-worktrees",
+}
+
+-- The `setup` answer `name` with both links kept, so only the skill link of earlier versions can show a toast.
+local function old_link_answer(name: string): string
+	return Stub.answer(name, OLD_LINK_VARS, function(answer: any)
+		answer.links[1].action = "kept"
+		answer.links[2].action = "kept"
+	end)
+end
+
+-- Loads the window half over `kv`, runs its setup timer and answers `setup` with the skill link of earlier versions.
+-- Gives the harness and the cx.
+local function load_with_old_link(kv: { [string]: any }): (Stub.Harness, any)
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = kv })
+	plugin:tick(0)
+	plugin:answer("setup", old_link_answer("setup-old-skill-link"), 0, cx)
+	return plugin, cx
+end
+
+local OLD_LINK_TOAST = "info Old skill link at ~/.omp/agent/skills/tern-worktrees"
+
+-- The toasts of `cx` as `level title` lines, joined with "; ".
+local function toast_lines(cx: any): string
+	local lines: { string } = {}
+	for _, t in cx.toasts do
+		table.insert(lines, t.level .. " " .. t.title)
+	end
+	return table.concat(lines, "; ")
+end
+
+test("a setup answer with the skill link of earlier versions toasts it and asks to remove or keep it", function()
+	local _, cx = load_with_old_link({})
+	eq(toast_lines(cx), OLD_LINK_TOAST, "toasts")
+	eq(#cx.asked, 1, "pickers")
+	local ids: { string } = {}
+	for _, it in cx.asked[1].opts.items do
+		table.insert(ids, it.id .. " " .. it.label)
+	end
+	eq(table.concat(ids, "; "), "remove Remove the old skill link; keep Keep it", "items")
+end)
+
+test("Remove runs setup with --remove-old-skill-link and toasts the result", function()
+	local kv = {}
+	local plugin, cx = load_with_old_link(kv)
+	cx.asked[1].next(Stub.item(cx.asked[1], "remove"), nil, cx)
+	eq(plugin:pending_line("setup"), Stub.argv("setup-remove-old-skill-link", {}), "setup calls after Remove")
+	plugin:answer("setup", old_link_answer("setup-old-skill-link-removed"), 0, cx)
+	eq(toast_lines(cx), OLD_LINK_TOAST .. "; info Removed the old skill link", "toasts")
+	eq(#cx.asked, 1, "pickers")
+	eq(kv.keptOldSkillLink, nil, "kept answer")
+end)
+
+test("Remove toasts that the link is already gone when setup found none", function()
+	local plugin, cx = load_with_old_link({})
+	cx.asked[1].next(Stub.item(cx.asked[1], "remove"), nil, cx)
+	plugin:answer("setup", setup_answer("kept", "kept"), 0, cx)
+	eq(toast_lines(cx), OLD_LINK_TOAST .. "; info Old skill link already gone", "toasts")
+end)
+
+test("a failed Remove toasts the error of setup", function()
+	local plugin, cx = load_with_old_link({})
+	cx.asked[1].next(Stub.item(cx.asked[1], "remove"), nil, cx)
+	plugin:answer("setup", '{"error":{"code":"path_conflict","message":"/home/u/.omp cannot be used"}}', 1, cx)
+	eq(toast_lines(cx), OLD_LINK_TOAST .. "; error /home/u/.omp cannot be used", "toasts")
+end)
+
+test("Keep stores the answer, and a later load shows neither the toast nor the picker", function()
+	local kv = {}
+	local plugin, cx = load_with_old_link(kv)
+	cx.asked[1].next(Stub.item(cx.asked[1], "keep"), nil, cx)
+	eq(#plugin:pending("setup"), 0, "setup calls after Keep")
+	eq(kv.keptOldSkillLink, OLD_LINK_VARS.oldLink, "kept answer")
+	local _, again = load_with_old_link(kv)
+	eq(toast_lines(again), "", "toasts of the next load")
+	eq(#again.asked, 0, "pickers of the next load")
+end)
+
+test("a Keep whose kv write fails toasts the error", function()
+	local kv: { [string]: any } = setmetatable({}, {
+		__newindex = function()
+			error("disk full", 0)
+		end,
+	}) :: any
+	local _, cx = load_with_old_link(kv)
+	cx.asked[1].next(Stub.item(cx.asked[1], "keep"), nil, cx)
+	eq(toast_lines(cx), OLD_LINK_TOAST .. "; error Could not store the Keep answer", "toasts")
+	eq(cx.toasts[#cx.toasts].detail, "disk full", "detail")
+end)
+
+test("a cancelled choice stores nothing, so the next load asks again", function()
+	local kv = {}
+	local _, cx = load_with_old_link(kv)
+	cx.asked[1].next(nil, nil, cx)
+	eq(kv.keptOldSkillLink, nil, "kept answer")
+	local _, again = load_with_old_link(kv)
+	eq(toast_lines(again), OLD_LINK_TOAST, "toasts of the next load")
+	eq(#again.asked, 1, "pickers of the next load")
+end)
+
 -- Runs the `list` export and answers it with `stdout` and status 1. Gives the error that the call raised.
 local function list_failure(stdout: string): string
 	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
@@ -320,6 +428,18 @@ end
 test("a create answer with owner tern makes a worktree tab, and owner omp does not", function()
 	eq(pickers_after_close_of_created_tab("tern"), 1, "pickers after a close of the tab of owner tern")
 	eq(pickers_after_close_of_created_tab("omp"), 0, "pickers after a close of the tab of owner omp")
+end)
+
+test("a create answer with kind checkout writes kind checkout to the worktree index", function()
+	local X = CREATE_X_VARS.worktree
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = { [X .. "/.git"] = "" }, kv = { worktreeRoot = ROOT } })
+	plugin:pick_branch(cx, "b:x", BRANCHES)
+	plugin:answer_create(cx, Stub.fixture("create-checkout", CREATE_X_VARS))
+	local entry = plugin.kv.worktreeIndex[X]
+	eq(entry.kind, "checkout", "kind of the created entry")
+	eq(entry.owner, "tern", "owner of the created entry")
+	eq(entry.branch, "x", "branch of the created entry")
 end)
 
 -- Picks `main` in the branch picker of a window with pane 1 in `cwd`, a dir of /r/app, then answers the `create` with
@@ -419,6 +539,38 @@ for _, case in
 				plugin.exports.remove(WORKTREE, true, cx, Stub.call())
 			end,
 			argv = Stub.argv("remove-force", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with closeBusyTabs true adds --close-busy-tabs",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, nil, true, cx, Stub.call())
+			end,
+			argv = Stub.argv("remove-close-busy-tabs", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with closeBusyTabs false sends remove",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, nil, false, cx, Stub.call())
+			end,
+			argv = Stub.argv("remove", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with the string true as closeBusyTabs sends remove",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, nil, "true", cx, Stub.call())
+			end,
+			argv = Stub.argv("remove", { worktree = WORKTREE }),
+		},
+		{
+			what = "remove export with force and closeBusyTabs true adds both flags",
+			verb = "remove",
+			run = function(plugin: Stub.Harness, cx: any)
+				plugin.exports.remove(WORKTREE, true, true, cx, Stub.call())
+			end,
+			argv = Stub.argv("remove-force-close-busy-tabs", { worktree = WORKTREE }),
 		},
 	}
 do
@@ -610,6 +762,59 @@ test("command_finished outside the index starts no list", function()
 	eq(#plugin:pending("list"), 0, "list runs")
 end)
 
+test("agent_finished in an indexed worktree starts one list --all", function()
+	local plugin, cx = started(FEAT .. "/src")
+	plugin:tick(2000)
+	plugin.handlers.agent_finished({ pane = 1, result = "done" }, cx)
+	eq(plugin:pending_line("list"), LIST_ALL_ARGV, "list calls")
+end)
+
+test("agent_finished outside the index starts no list", function()
+	local plugin, cx = started("/home/u")
+	plugin:tick(2000)
+	plugin.handlers.agent_finished({ pane = 1, result = "done" }, cx)
+	plugin:tick(2000)
+	eq(#plugin:pending("list"), 0, "list runs")
+end)
+
+test("a tab that another window opened becomes a worktree tab when one of its panes gets focus", function()
+	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local cx = Stub.cx(panes, 1)
+	local plugin = Stub.load({
+		env = Stub.ENV,
+		files = { [WORKTREE .. "/.git"] = "" },
+		kv = { worktreeRoot = ROOT, worktreeIndex = { [WORKTREE] = entry_with("tern") } },
+	})
+	plugin.handlers.window_start(cx)
+	table.insert(panes, { pane = 2, tab = 2, cwd = WORKTREE })
+	plugin.handlers.focus({ pane = 2, tab = 2 }, cx)
+	local after = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	plugin.handlers.tab_closed({ tab = 2 }, after)
+	plugin:answer("config", CONFIG, 0, after)
+	eq(#after.asked, 1, "pickers after a close of the tab")
+end)
+
+test("a focus shows the queued error of an invalid options file", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = { ["/plugin-data/config.json"] = "{" } })
+	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
+	local toast = cx.toasts[#cx.toasts]
+	eq(toast ~= nil and toast.title, "tern-worktrees: invalid config.json, using defaults", "toast after the focus")
+end)
+
+test("a focus in the root on a folder that the index lacks starts a list --all, and one outside does not", function()
+	local plugin, cx = started("/home/u")
+	plugin:tick(2000)
+	cx.session:panes()[1].cwd = "/wt/worktrees/app/new"
+	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
+	eq(#plugin:pending("list"), 1, "list runs for a pane in the root that the index lacks")
+	plugin:answer("list", LISTED, 0, cx)
+	plugin:tick(2000)
+	cx.session:panes()[1].cwd = "/home/u/new"
+	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
+	eq(#plugin:pending("list"), 0, "list runs for a pane outside the root")
+end)
+
 test("a cwd under the root that is not in the index starts a list, and one in the index does not", function()
 	local plugin, cx = started("/home/u")
 	plugin:tick(2000)
@@ -621,6 +826,70 @@ test("a cwd under the root that is not in the index starts a list, and one in th
 	plugin:tick(2000)
 	plugin.handlers.cwd({ pane = 1, path = "/home/u/new" }, cx)
 	eq(#plugin:pending("list"), 0, "list runs for a cwd outside the root")
+end)
+
+local CHECKOUT_ROOT = "/c"
+local CHECKOUT = "/c/app-x"
+local CHECKOUT_LISTED = Stub.fixture(
+	"list-all-checkout",
+	{ root = ROOT, checkoutRoot = CHECKOUT_ROOT, repo = "/r/app", feat = FEAT, checkout = CHECKOUT }
+)
+-- A `list --all` answer with the checkout root `checkoutRoot` (a JSON value) and no worktree.
+local function empty_list(checkoutRoot: string): string
+	return `\{"root":"{ROOT}","checkoutRoot":{checkoutRoot},"worktrees":[]}`
+end
+
+test("a list --all answer gives the checkout root without a trailing slash", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list('"/c/"'), 0, cx)
+	eq(plugin.kv.checkoutRoot, CHECKOUT_ROOT, "remembered checkout root")
+end)
+
+test("a list --all answer with checkoutRoot null deletes the checkout root, so a cwd there starts no list", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = ROOT, checkoutRoot = CHECKOUT_ROOT } })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list("null"), 0, cx)
+	eq(plugin.kv.checkoutRoot, nil, "kept checkout root")
+	plugin:tick(2000)
+	plugin.handlers.cwd({ pane = 1, path = CHECKOUT }, cx)
+	eq(#plugin:pending("list"), 0, "list runs for a cwd in the old checkout root")
+end)
+
+test("a cwd in the checkout root that is not in the index starts a list, and one in the index does not", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/home/u" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list('"/c"'), 0, cx)
+	plugin:tick(2000)
+	plugin.handlers.cwd({ pane = 1, path = CHECKOUT }, cx)
+	eq(#plugin:pending("list"), 1, "list runs for a checkout that the index lacks")
+	plugin:answer("list", CHECKOUT_LISTED, 0, cx)
+	eq(plugin.kv.worktreeIndex[CHECKOUT].kind, "checkout", "kind of the checkout row")
+	eq(plugin.kv.worktreeIndex[CHECKOUT].owner, "tern", "owner of the checkout row")
+	eq(plugin.kv.worktreeIndex[FEAT].kind, "linked", "kind of the linked row")
+	plugin:tick(2000)
+	plugin.handlers.cwd({ pane = 1, path = CHECKOUT .. "/src" }, cx)
+	eq(#plugin:pending("list"), 0, "list runs for a cwd in an indexed checkout")
+end)
+
+test("a tab in a checkout that the plugin did not open becomes a worktree tab after one list --all", function()
+	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local cx = Stub.cx(panes, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = { [CHECKOUT .. "/.git"] = "" } })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", empty_list('"/c"'), 0, cx)
+	plugin:tick(2000)
+	table.insert(panes, { pane = 2, tab = 2, cwd = CHECKOUT })
+	plugin.handlers.tab_created({ tab = 2 }, cx)
+	eq(#plugin:pending("list"), 1, "list runs after the tab opened")
+	plugin:answer("list", CHECKOUT_LISTED, 0, cx)
+	local after = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	plugin.handlers.tab_closed({ tab = 2 }, after)
+	plugin:answer("config", CONFIG, 0, after)
+	eq(#after.asked, 1, "pickers after a close of the tab")
 end)
 
 test(

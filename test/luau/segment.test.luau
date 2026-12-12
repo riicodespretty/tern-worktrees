@@ -56,6 +56,24 @@ test("a managed worktree shows its branch and its number of changed files", func
 	eq(seg.command, NEW, "command")
 end)
 
+test("clicking the worktree segment opens the focused pane's repository", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = FEAT } }, 2)
+	local plugin = Stub.load({ env = Stub.ENV })
+	plugin.handlers.window_start(cx)
+	plugin:answer("list", LISTED, 0, cx)
+	plugin:answer("resolve", '{"repos":[]}', 0, cx)
+	local segment = segment_of(plugin, FEAT)
+	local command = string.match(segment.command, "^plugin%.tern%-worktrees%.(.+)$") :: string
+	plugin.commands[command].run(cx)
+	plugin:answer(
+		"resolve",
+		'{"repos":[{"dir":"/r/first","root":"/r/first","name":"first"},{"dir":"/wt/worktrees/app/feat","root":"/r/app","name":"app"}]}',
+		0,
+		cx
+	)
+	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = "/r/app" }), "clicked repository branches")
+end)
+
 test("an omp-owned worktree shows its branch and its number of changed files", function()
 	local plugin = started(LISTED)
 	local seg = segment_of(plugin, OMP)
@@ -75,13 +93,46 @@ test("a worktree without changed files shows its branch alone, muted", function(
 	eq(detached.tone, "muted", "tone of the detached worktree")
 end)
 
-test("the formatter never calls refresh", function()
+test("the formatter and the widget render never call refresh", function()
 	local plugin = started(LISTED)
 	local before = plugin.refreshes
 	for _, cwd in { FEAT, FEAT .. "/src", OMP, "/wt/8-def5678", "/home/u" } do
 		plugin:status(cwd)
+		plugin:view("worktree", cwd)
 	end
+	plugin:view("worktree", nil)
 	eq(plugin.refreshes, before, "refreshes while formatting")
+end)
+
+test("the Worktree widget offers its name and branch icon", function()
+	local plugin = started(LISTED)
+	eq(plugin.widgets.worktree.name, "Worktree", "name")
+	eq(plugin.widgets.worktree.icon, "branch", "icon")
+end)
+
+test("the Worktree widget shows the branch and the number of changed files", function()
+	local plugin = started(LISTED)
+	local view = plugin:view("worktree", FEAT)
+	eq(view.text, "feat · 2", "text")
+	eq(view.tone, "warn", "tone")
+	eq(view.command, NEW, "command")
+	eq(plugin:view("worktree", OMP).text, "omp/fix · 1", "text of the omp worktree")
+end)
+
+test("the Worktree widget shows a clean or detached worktree muted", function()
+	local plugin = started(LISTED)
+	local clean = plugin:view("worktree", "/wt/worktrees/app/clean")
+	eq(clean.text, "clean", "text of the clean worktree")
+	eq(clean.tone, "muted", "tone of the clean worktree")
+	local detached = plugin:view("worktree", "/wt/8-def5678")
+	eq(detached.text, "detached", "text of the detached worktree")
+	eq(detached.tone, "muted", "tone of the detached worktree")
+end)
+
+test("the Worktree widget shows nothing outside the index or with no focused pane", function()
+	local plugin = started(LISTED)
+	eq(plugin:view("worktree", "/home/u"), nil, "view outside the index")
+	eq(plugin:view("worktree", nil), nil, "view with no focused pane")
 end)
 
 test("refresh runs once after list --all adds the first entries", function()

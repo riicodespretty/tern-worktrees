@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import { loadConfig } from '../config.ts';
 import { clonePath, ghMust, ghTry } from '../github.ts';
+import { inspectItems } from '../inspection-pool.ts';
 import { parseRepoRef } from '../repo-ref.ts';
 
 /** A GitHub repository. `local` is its clone in the clone root, or null when the clone path has no clone of this repository. */
@@ -57,7 +58,10 @@ const localClone = async (cloneRoot: string, text: string): Promise<string | nul
   return state === 'clone' ? root : null;
 };
 
-/** `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. When the repository list of an organization fails, the result does not include that organization and has a warning. */
+/**
+ * `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. It looks for at most 8 local clones at the same time.
+ * When the repository list of an organization fails, the result does not include that organization and has a warning.
+ */
 export const run = async (args: string[]): Promise<ReposResult> => {
   parseArgs({ args, options: {} });
   const { cloneRoot } = loadConfig();
@@ -67,6 +71,9 @@ export const run = async (args: string[]): Promise<ReposResult> => {
   const orgs = await listOrgs(warnings);
   const ownerRepos = await Promise.all([login, ...orgs].map(async owner => await listRepos(owner, warnings)));
   const listed = ownerRepos.filter(entry => entry !== null);
-  const repos = await Promise.all(listed.flatMap(entry => entry.repos).map(async repo => ({ ...repo, local: await localClone(cloneRoot, repo.nameWithOwner) })));
+  const repos = await inspectItems(
+    listed.flatMap(entry => entry.repos),
+    async repo => ({ ...repo, local: await localClone(cloneRoot, repo.nameWithOwner) }),
+  );
   return { owners: listed.map(entry => entry.owner), repos, warnings };
 };

@@ -7,13 +7,13 @@ import { buildRepo } from '../scripts/repo-fixture.ts';
 import type { RepoFixture } from '../scripts/repo-fixture.ts';
 import { main } from '../src/cli.ts';
 import { gitMust } from '../src/git.ts';
-import { must } from '../src/proc.ts';
+import { CliError, must } from '../src/proc.ts';
 import type { TernListing } from '../src/tern.ts';
 
 /** The checkout that the tests run in. */
 export const REPO_DIR = path.resolve(import.meta.dirname, '..');
 
-/** The directory that holds the fake `gh`, `omp` and `tern`. */
+/** The directory that holds the fake `gh`, `omp`, `ovnfs` and `tern`. */
 export const FIXTURE_BIN = path.join(REPO_DIR, 'test', 'fixtures', 'bin');
 
 const created: string[] = [];
@@ -49,6 +49,8 @@ export interface Sandbox {
   ghLog: string;
   ompDir: string;
   ompLog: string;
+  ovnfsDir: string;
+  ovnfsLog: string;
   tmp: string;
 }
 
@@ -68,6 +70,8 @@ export const useSandbox = (): Sandbox => {
     ghLog: path.join(root, 'gh.log'),
     ompDir: path.join(root, 'omp'),
     ompLog: path.join(root, 'omp.log'),
+    ovnfsDir: path.join(root, 'ovnfs'),
+    ovnfsLog: path.join(root, 'ovnfs.log'),
     pluginData: path.join(root, 'plugin-data'),
     ternDir: path.join(root, 'tern'),
     ternLog: path.join(root, 'tern.log'),
@@ -83,6 +87,8 @@ export const useSandbox = (): Sandbox => {
   vi.stubEnv('TERN_PLUGIN_DATA', sandbox.pluginData);
   vi.stubEnv('TERN_CONFIG_DIR', sandbox.configDir);
   vi.stubEnv('TERN_BIN', path.join(FIXTURE_BIN, 'tern'));
+  vi.stubEnv('TERN_EXE', '');
+  vi.stubEnv('TERN_PANE', '');
   vi.stubEnv('FAKE_TERN_DIR', sandbox.ternDir);
   vi.stubEnv('FAKE_TERN_LOG', sandbox.ternLog);
   vi.stubEnv('FAKE_TERN_FAIL', '');
@@ -95,6 +101,10 @@ export const useSandbox = (): Sandbox => {
   vi.stubEnv('FAKE_OMP_LOG', sandbox.ompLog);
   vi.stubEnv('FAKE_OMP_FAIL', '');
   vi.stubEnv('FAKE_OMP_WARN', '');
+  vi.stubEnv('TERN_WT_OVNFS', path.join(root, 'no-ovnfs'));
+  vi.stubEnv('FAKE_OVNFS_DIR', sandbox.ovnfsDir);
+  vi.stubEnv('FAKE_OVNFS_LOG', sandbox.ovnfsLog);
+  vi.stubEnv('FAKE_OVNFS_FAIL', '');
   for (const name of ['OMP_WORKTREE_DIR', 'OMP_PROFILE', 'PI_PROFILE', 'PI_CONFIG_DIR', 'PI_CODING_AGENT_DIR', 'XDG_DATA_HOME']) {
     vi.stubEnv(name, '');
   }
@@ -169,6 +179,9 @@ export const ternLog = (): string[] => readLog(activeSandbox().ternLog);
 /** The lines that the fake `omp` logged, one for each call. */
 export const ompLog = (): string[] => readLog(activeSandbox().ompLog);
 
+/** The lines that the fake `ovnfs` logged, one for each call. */
+export const ovnfsLog = (): string[] => readLog(activeSandbox().ovnfsLog);
+
 /** The omp settings that {@link useOmp} gives the fake `omp`. */
 export interface FakeOmpSettings {
   clone: boolean;
@@ -193,6 +206,52 @@ export const useOmp = (settings: FakeOmpSettings): string => {
   vi.stubEnv('TERN_WT_HOME', '');
   vi.stubEnv('HOME', userHome);
   return userHome;
+};
+
+/** Installs the fake `ovnfs` as the ovnfs binary. Returns the folder that holds its checkouts. Call it after {@link useSandbox}. */
+export const useOvnfs = (): string => {
+  vi.stubEnv('TERN_WT_OVNFS', path.join(FIXTURE_BIN, 'ovnfs'));
+  return path.join(activeSandbox().ovnfsDir, 'mount');
+};
+
+/** Opens the checkout `name` of `source` at its HEAD with the fake `ovnfs`, as an agent or `create` can do. Returns its folder. */
+export const addFakeCheckout = async (source: string, name: string): Promise<string> => {
+  const stdout = await must([path.join(FIXTURE_BIN, 'ovnfs'), 'new', source, '--name', name, '--rev', 'HEAD'], 'ovnfs_failed');
+  return stdout.trim();
+};
+
+/** What {@link useOvnfsWrapper} changes in the answers of the fake `ovnfs`. */
+export interface OvnfsWrapper {
+  /** Entries that `ls --json` lists after the checkouts of the fake. */
+  extra?: Json[];
+  /** The text that `status --json` prints. Without it, the wrapper prints the answer of the fake. */
+  status?: string;
+}
+
+/**
+ * Installs a wrapper of the fake `ovnfs` as the ovnfs binary. Its `ls --json` lists the checkouts of the fake in reverse order, then `extra`.
+ * Each other call goes to the fake, which logs it. Returns the folder that holds the checkouts. Call it after {@link useSandbox}.
+ */
+export const useOvnfsWrapper = ({ extra = [], status }: OvnfsWrapper): string => {
+  const bin = path.join(tempDir('ovnfs-wrapper'), 'ovnfs');
+  writeFileSync(
+    bin,
+    `#!${process.execPath}
+const { execFileSync } = require('node:child_process');
+const args = process.argv.slice(2);
+const out = execFileSync(${JSON.stringify(path.join(FIXTURE_BIN, 'ovnfs'))}, args, { encoding: 'utf-8' });
+const status = ${JSON.stringify(status ?? null)};
+if (args[0] === 'ls') {
+  const list = JSON.parse(out);
+  process.stdout.write(JSON.stringify({ ...list, checkouts: [...list.checkouts.reverse(), ...${JSON.stringify(extra)}] }));
+} else {
+  process.stdout.write(args[0] === 'status' && status !== null ? status : out);
+}
+`,
+    { mode: 0o755 },
+  );
+  vi.stubEnv('TERN_WT_OVNFS', bin);
+  return path.join(activeSandbox().ovnfsDir, 'mount');
 };
 
 /** Makes the fake `gh` print `body` when it gets `args`. */
@@ -241,7 +300,7 @@ export const writeTernLs = (dirsBySession: Record<string, string[]>): void => {
     name,
     tabs: dirs.map(cwd => {
       const id = allDirs.indexOf(cwd) + 1;
-      return { blocks: [{ cwd, id, title: 'sh' }], id, name: 'tab' };
+      return { blocks: [{ cwd, id, program: 'sh', title: 'sh' }], id, name: 'tab' };
     }),
   }));
   writeTernListing({ sessions });
@@ -252,6 +311,59 @@ export const ignoreGlobally = async (...patterns: string[]): Promise<void> => {
   const excludes = path.join(tempDir('excludes'), 'ignore');
   writeFileSync(excludes, `${patterns.join('\n')}\n`);
   await git(path.dirname(excludes), 'config', '--global', 'core.excludesFile', excludes);
+};
+
+/** The git setting that lets a test add a submodule from a local folder. */
+export const ALLOW_FILE_PROTOCOL = 'protocol.file.allow=always';
+
+/** Adds the managed worktree of the branch `feature/s` of `repo`, which holds the initialized submodule `sub`. Returns its folder. */
+export const subWorktree = async (repo: RepoFixture): Promise<string> => {
+  const sub = await tmpRepo('sub');
+  await git(repo.dir, 'switch', '--quiet', '-c', 'feature/s');
+  await git(repo.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'add', sub.dir, 'sub');
+  await git(repo.dir, 'commit', '--quiet', '-m', 'add sub');
+  await git(repo.dir, 'push', '--quiet', 'origin', 'feature/s');
+  await git(repo.dir, 'switch', '--quiet', 'main');
+  await git(repo.dir, 'branch', '--quiet', '-D', 'feature/s');
+  const dir = managedPath('feature-s');
+  await git(repo.dir, 'worktree', 'add', '--quiet', '--track', '-b', 'feature/s', dir, 'origin/feature/s');
+  await git(dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'update', '--init');
+  return dir;
+};
+
+/** Builds a main checkout with the submodule `outer`, which holds the submodule `inner`, the two initialized and pushed. Returns its folder. */
+export const nestedSubmodules = async (): Promise<string> => {
+  const inner = await tmpRepo('inner');
+  const outer = await tmpRepo('outer');
+  await git(outer.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'add', inner.dir, 'inner');
+  await git(outer.dir, 'commit', '--quiet', '-m', 'add inner');
+  await git(outer.dir, 'push', '--quiet', 'origin', 'main');
+  const repo = await tmpRepo();
+  await git(repo.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'add', outer.origin, 'outer');
+  await git(repo.dir, '-c', ALLOW_FILE_PROTOCOL, 'submodule', '--quiet', 'update', '--init', '--recursive');
+  await git(repo.dir, 'commit', '--quiet', '-m', 'add outer');
+  return repo.dir;
+};
+
+/** Writes each file of `files`, a path relative to `dir`, with its content, and makes its parent folders. */
+export const writeFiles = (dir: string, files: Record<string, Buffer | string>): void => {
+  for (const [file, content] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), content);
+  }
+};
+
+/** The {@link CliError} that `promise` rejects with. Throws when it resolves, or when it rejects with a different error. */
+export const rejection = async (promise: Promise<unknown>): Promise<CliError> => {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof CliError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('the promise resolved');
 };
 
 /** Runs `bin/tern-wt` with `args` and returns its exit status and output. */

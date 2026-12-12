@@ -20,6 +20,13 @@ local function managed_kv(): { [string]: any }
 	}
 end
 
+-- `managed_kv()` with WORKTREE as a checkout.
+local function checkout_kv(): { [string]: any }
+	local kv = managed_kv()
+	kv.worktreeIndex[WORKTREE].kind = "checkout"
+	return kv
+end
+
 local CONFIG_VARS: { [string]: string } = { home = "/home/u" }
 local CONFIG = Stub.fixture("config", CONFIG_VARS)
 local BRANCHES = Stub.fixture("branches-offline", { repo = "/r/app" })
@@ -163,6 +170,42 @@ test("a relocate of a worktree with work to lose toasts its files", function()
 	eq(toast.detail, "1 file with work to lose: ?? junk.txt", "toast detail")
 end)
 
+-- A `dirty_worktree` answer of `create` with the `changes` and `files` `{ "?? junk.txt" }` and `message`.
+local function dirty_answer(message: string): string
+	local files = { "?? junk.txt" }
+	return serde.encode("json", {
+		error = {
+			code = "dirty_worktree",
+			message = message,
+			changes = files,
+			existing = "/c/app-x",
+			files = files,
+			hardToRebuild = {},
+		},
+	})
+end
+
+test("a create that finds an earlier checkout with work to lose toasts its files, not a relocate", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = "/wt/worktrees" } })
+	plugin:pick_branch(cx, "b:x", BRANCHES)
+	plugin:answer("create", dirty_answer("/c/app-x has work that finishing it would lose"), 1, cx)
+	local toast = cx.toasts[#cx.toasts]
+	eq(toast.level, "error", "toast level")
+	eq(toast.title, "Cannot finish the earlier worktree of x: it has work to lose", "toast title")
+	eq(toast.detail, "1 file with work to lose: ?? junk.txt", "toast detail")
+end)
+
+test("a dirty_worktree of a create that opens the main checkout toasts the message of the CLI", function()
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = "/wt/worktrees" } })
+	plugin:pick_branch(cx, "b:main", BRANCHES)
+	plugin:answer("create", dirty_answer("/r/app has work to lose"), 1, cx)
+	local toast = cx.toasts[#cx.toasts]
+	eq(toast.level, "error", "toast level")
+	eq(toast.title, "/r/app has work to lose", "toast title")
+end)
+
 test("a failed relocate toasts the error and the saved files", function()
 	local plugin, cx = open_relocate()
 	cx.asked[2].next(Stub.item(cx.asked[2], "relocate"), nil, cx)
@@ -188,6 +231,19 @@ test("closing a worktree tab lists Keep worktree first, then Tear down", functio
 	eq(opts.items[2].detail, "removes worktree, deletes branch if merged", "items[2].detail")
 end)
 
+test("closing a tab in the ~/ form of a managed worktree opens the teardown picker", function()
+	local worktree = "/home/u/wt/app/feat"
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "~/wt/app/feat/src" } }, 1)
+	local kv = {
+		worktreeIndex = { [worktree] = { main = "/r/app", branch = "feat", changed = 0, owner = "tern" } },
+	}
+	local plugin = Stub.load({ env = Stub.ENV, files = { [worktree .. "/.git"] = "" }, kv = kv, cx = cx })
+	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
+	plugin:answer("config", CONFIG, 0, cx)
+	eq(#cx.asked, 1, "pickers and prompts opened")
+	eq(cx.asked[1].opts.placeholder, "Closing worktree tab · ~/wt/app/feat", "placeholder")
+end)
+
 test("the Tear down item shows the teardown policy that tern-wt config gives", function()
 	local _, cx = close_worktree_tab(Stub.answer("config", CONFIG_VARS, { teardown = "worktree+branch" }))
 	eq(cx.asked[1].opts.items[2].detail, "removes worktree, deletes branch", "items[2].detail")
@@ -197,6 +253,60 @@ test("a failed tern-wt config still opens the close-tab picker, and the Tear dow
 	local _, cx = close_worktree_tab('{"error":{"code":"config_invalid","message":"bad"}}', 1)
 	eq(cx.asked[1].opts.items[2].id, "teardown", "items[2].id")
 	eq(cx.asked[1].opts.items[2].detail, nil, "items[2].detail")
+end)
+
+-- Presses the close key on the tab of the checkout WORKTREE, and answers `config` with `config` (default CONFIG).
+local function close_checkout_tab(config: string?): (Stub.Harness, any)
+	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = WORKTREE .. "/src" } }, 1)
+	local plugin = Stub.load({ env = Stub.ENV, files = FILES, kv = checkout_kv(), cx = cx })
+	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
+	plugin:answer("config", config or CONFIG, 0, cx)
+	eq(#cx.asked, 1, "pickers and prompts opened")
+	return plugin, cx
+end
+
+for _, case in
+	{
+		{ teardown = nil, detail = "removes worktree, deletes branch in main checkout if merged" },
+		{ teardown = "worktree+branch", detail = "removes worktree, deletes branch in main checkout" },
+		{ teardown = "worktree", detail = "removes worktree, keeps branch in main checkout" },
+	} :: { { teardown: string?, detail: string } }
+do
+	test(`the Tear down item of a checkout reads "{case.detail}"`, function()
+		local config = if case.teardown ~= nil
+			then Stub.answer("config", CONFIG_VARS, { teardown = case.teardown })
+			else nil
+		local _, cx = close_checkout_tab(config)
+		eq(cx.asked[1].opts.items[2].detail, case.detail, "items[2].detail")
+	end)
+end
+
+test(
+	"the failed teardown picker of a checkout names its unpushed commit and says that Force delete discards it",
+	function()
+		local plugin, cx = close_checkout_tab()
+		cx.asked[1].next(Stub.item(cx.asked[1], "teardown"), nil, cx)
+		plugin:answer(
+			"remove",
+			Stub.fixture("remove-checkout-dirty", { worktree = WORKTREE, commit = "abc1234" }),
+			1,
+			cx
+		)
+		eq(#cx.asked, 2, "pickers and prompts opened")
+		local title = "Teardown failed: 1 commit with work to lose: unpushed abc1234"
+		eq(cx.toasts[#cx.toasts].title, title, "toast title")
+		eq(cx.asked[2].opts.placeholder, title, "placeholder")
+		eq(cx.asked[2].opts.items[2].detail, "discards uncommitted work and unpushed commits", "items[2].detail")
+	end
+)
+
+test("a teardown whose answer gives the real path of a checkout deletes the entry of the asked path", function()
+	local plugin, cx = close_checkout_tab()
+	cx.asked[1].next(Stub.item(cx.asked[1], "teardown"), nil, cx)
+	local removed = "/private" .. WORKTREE
+	plugin:answer("remove", Stub.answer("remove-checkout-gone", { worktree = removed, repo = "/r/app" }, {}), 0, cx)
+	eq(plugin.kv.worktreeIndex[WORKTREE], nil, "entry of the asked path")
+	eq(plugin.kv.worktreeIndex[OTHER] ~= nil, true, "entry of the other worktree")
 end)
 
 test("dismissing the close-tab picker sends no remove and keeps the tab", function()
@@ -369,6 +479,16 @@ test("a failed teardown reads changes and hardToRebuild, not files", function()
 	eq(cx.toasts[#cx.toasts].title, title, "toast title")
 end)
 
+test("a failed teardown counts unpushed and stash entries as commits, not files", function()
+	local _, cx = fail_teardown(
+		'{"error":{"code":"dirty_worktree","message":"x","existing":"'
+			.. WORKTREE
+			.. '","files":[],"changes":["M a.txt","unpushed 1a2b3c4","stash 5d6e7f8"],"hardToRebuild":[]}}'
+	)
+	local title = "Teardown failed: 1 file and 2 commits with work to lose: M a.txt, unpushed 1a2b3c4, stash 5d6e7f8"
+	eq(cx.toasts[#cx.toasts].title, title, "toast title")
+end)
+
 test("a failed teardown names the worktree by its folder in the git message and keeps the saved files path", function()
 	local _, cx = fail_teardown(
 		'{"error":{"code":"git_failed","message":"fatal: \''
@@ -446,6 +566,15 @@ test("the Deleted worktree toast says in its title what happened to the branch",
 	)
 	eq(failed.title, "Deleted\u{A0}worktree, kept branch", "failed title")
 	eq(failed.detail, "branch feat not deleted", "failed detail")
+end)
+
+test("the Deleted worktree toast of a checkout says what happened to the branch of the main checkout", function()
+	local gone = deleted_toast(Stub.fixture("remove-checkout-gone", REMOVE_VARS))
+	eq(gone.title, "Deleted\u{A0}worktree and branch", "gone title")
+	eq(gone.detail, nil, "gone detail")
+	local notHeld = deleted_toast(Stub.fixture("remove-checkout-not-held", REMOVE_VARS))
+	eq(notHeld.title, "Deleted\u{A0}worktree, kept branch", "not held title")
+	eq(notHeld.detail, "branch feature/x not deleted", "not held detail")
 end)
 
 test("branchKept, not the warning text, tells the Deleted worktree toast that the branch is not merged", function()

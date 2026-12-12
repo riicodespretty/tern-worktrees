@@ -2,7 +2,7 @@ import { cpSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { run } from '../src/commands/list.ts';
-import { cliJson, contract, git, logGitCalls, readLog, tempDir, tmpRepo, useOmp, useSandbox } from './helpers.ts';
+import { cliJson, contract, git, gitShim, logGitCalls, readLog, tempDir, tmpRepo, useOmp, useSandbox } from './helpers.ts';
 import type { RepoFixture, Sandbox } from './helpers.ts';
 
 let sandbox: Sandbox;
@@ -23,7 +23,7 @@ describe('list command', () => {
   });
 
   it('lists nothing when the worktree root is missing', async () => {
-    await expect(run([])).resolves.toStrictEqual({ root: worktreeRootDir(), warnings: [], worktrees: [] });
+    await expect(run([])).resolves.toStrictEqual({ checkoutRoot: null, root: worktreeRootDir(), warnings: [], worktrees: [] });
   });
 
   it('lists the managed worktrees of every repo and skips other dirs', async () => {
@@ -39,12 +39,13 @@ describe('list command', () => {
     symlinkSync(clean, path.join(worktreeRootDir(), 'aoyama', 'link'));
     await git(repo.dir, 'clone', '--quiet', repo.origin, path.join(worktreeRootDir(), 'aoyama', 'clone'));
     await expect(run([])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: worktreeRootDir(),
       warnings: [],
       worktrees: [
-        { branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: clean, repo: repo.dir },
-        { branch: null, changed: 0, dirty: false, owner: 'tern', path: detached, repo: repo.dir },
-        { branch: 'feature/y', changed: 1, dirty: true, owner: 'tern', path: dirty, repo: other.dir },
+        { branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: clean, repo: repo.dir },
+        { branch: null, changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: detached, repo: repo.dir },
+        { branch: 'feature/y', changed: 1, dirty: true, kind: 'linked', owner: 'tern', path: dirty, repo: other.dir },
       ],
     });
   });
@@ -53,7 +54,7 @@ describe('list command', () => {
     const clone = path.join(worktreeRootDir(), 'aoyama');
     await git(repo.dir, 'clone', '--quiet', repo.origin, clone);
     await git(clone, 'worktree', 'add', '--quiet', '-b', 'feature/x', path.join(clone, 'feature-x'), 'origin/main');
-    await expect(run([])).resolves.toStrictEqual({ root: worktreeRootDir(), warnings: [], worktrees: [] });
+    await expect(run([])).resolves.toStrictEqual({ checkoutRoot: null, root: worktreeRootDir(), warnings: [], worktrees: [] });
   });
 
   it('does not look inside the checkout at the root of --repo', async () => {
@@ -63,7 +64,7 @@ describe('list command', () => {
     await git(clone, 'worktree', 'add', '--quiet', '-b', 'feature/x', inner, 'origin/main');
     const index = await git(inner, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
     writeFileSync(index.trim(), 'not an index');
-    await expect(run(['--repo', repo.dir])).resolves.toStrictEqual({ root: worktreeRootDir(), warnings: [], worktrees: [] });
+    await expect(run(['--repo', repo.dir])).resolves.toStrictEqual({ checkoutRoot: null, root: worktreeRootDir(), warnings: [], worktrees: [] });
   });
 
   it('counts each changed file once', async () => {
@@ -73,9 +74,10 @@ describe('list command', () => {
     writeFileSync(path.join(dir, 'staged.txt'), 'y\n');
     writeFileSync(path.join(dir, 'junk.txt'), 'x\n');
     await expect(run([])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: worktreeRootDir(),
       warnings: [],
-      worktrees: [{ branch: 'feature/x', changed: 2, dirty: true, owner: 'tern', path: dir, repo: repo.dir }],
+      worktrees: [{ branch: 'feature/x', changed: 2, dirty: true, kind: 'linked', owner: 'tern', path: dir, repo: repo.dir }],
     });
   });
 
@@ -84,9 +86,10 @@ describe('list command', () => {
     await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'pr-7', path.join(worktreeRootDir(), '7-abc1234'), 'origin/main');
     await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'wt/1', path.join(worktreeRootDir(), 'aoyama', 'plain', 'feature-z'), 'origin/main');
     await expect(run(['--all'])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: worktreeRootDir(),
       warnings: [],
-      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: mine, repo: repo.dir }],
+      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: mine, repo: repo.dir }],
     });
   });
 
@@ -95,9 +98,10 @@ describe('list command', () => {
     const mine = await addWorktree(repo, 'feature-x', '-b', 'feature/x');
     await addWorktree(other, 'feature-y', '-b', 'feature/y');
     await expect(run(['--repo', mine])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: worktreeRootDir(),
       warnings: [],
-      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: mine, repo: repo.dir }],
+      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: mine, repo: repo.dir }],
     });
   });
 
@@ -106,9 +110,10 @@ describe('list command', () => {
     const mine = await addWorktree(repo, 'feature-x', '-b', 'feature/x');
     await addWorktree(twin, 'feature-y', '-b', 'feature/y');
     await expect(run(['--repo', repo.dir])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: worktreeRootDir(),
       warnings: [],
-      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: mine, repo: repo.dir }],
+      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: mine, repo: repo.dir }],
     });
   });
 
@@ -120,9 +125,10 @@ describe('list command', () => {
     await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'pr-7', path.join(base, '7-abc1234'), 'origin/main');
     await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'wt/1', path.join(base, 'sandbox', 'feature-z'), 'origin/main');
     await expect(run([])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: base,
       warnings: [],
-      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: mine, repo: repo.dir }],
+      worktrees: [{ branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: mine, repo: repo.dir }],
     });
   });
 
@@ -147,14 +153,15 @@ describe('list command', () => {
       await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'wt/2', deeper, 'origin/main');
       writeFileSync(path.join(deep, 'junk.txt'), 'x\n');
       await expect(run(['--all'])).resolves.toStrictEqual({
+        checkoutRoot: null,
         root: base,
         warnings: [],
         worktrees: [
-          { branch: 'pr-7', changed: 0, dirty: false, owner: 'omp', path: shallow, repo: repo.dir },
-          { branch: null, changed: 0, dirty: false, owner: 'omp', path: detached, repo: repo.dir },
-          { branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: mine, repo: repo.dir },
-          { branch: 'wt/2', changed: 0, dirty: false, owner: 'omp', path: deeper, repo: repo.dir },
-          { branch: 'wt/1', changed: 1, dirty: true, owner: 'omp', path: deep, repo: repo.dir },
+          { branch: 'pr-7', changed: 0, dirty: false, kind: 'linked', owner: 'omp', path: shallow, repo: repo.dir },
+          { branch: null, changed: 0, dirty: false, kind: 'linked', owner: 'omp', path: detached, repo: repo.dir },
+          { branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: mine, repo: repo.dir },
+          { branch: 'wt/2', changed: 0, dirty: false, kind: 'linked', owner: 'omp', path: deeper, repo: repo.dir },
+          { branch: 'wt/1', changed: 1, dirty: true, kind: 'linked', owner: 'omp', path: deep, repo: repo.dir },
         ],
       });
     });
@@ -167,9 +174,10 @@ describe('list command', () => {
       await git(repo.dir, 'clone', '--quiet', repo.origin, clone);
       await git(clone, 'worktree', 'add', '--quiet', '-b', 'nested', path.join(clone, 'nested'), 'origin/main');
       await expect(run(['--all'])).resolves.toStrictEqual({
+        checkoutRoot: null,
         root: base,
         warnings: [],
-        worktrees: [{ branch: 'pr-7', changed: 1, dirty: true, owner: 'omp', path: outer, repo: repo.dir }],
+        worktrees: [{ branch: 'pr-7', changed: 1, dirty: true, kind: 'linked', owner: 'omp', path: outer, repo: repo.dir }],
       });
     });
 
@@ -179,9 +187,10 @@ describe('list command', () => {
       await git(repo.dir, 'worktree', 'add', '--quiet', '-b', 'pr-7', mine, 'origin/main');
       await git(other.dir, 'worktree', 'add', '--quiet', '-b', 'pr-8', path.join(base, '8-def5678'), 'origin/main');
       await expect(run(['--all', '--repo', repo.dir])).resolves.toStrictEqual({
+        checkoutRoot: null,
         root: base,
         warnings: [],
-        worktrees: [{ branch: 'pr-7', changed: 0, dirty: false, owner: 'omp', path: mine, repo: repo.dir }],
+        worktrees: [{ branch: 'pr-7', changed: 0, dirty: false, kind: 'linked', owner: 'omp', path: mine, repo: repo.dir }],
       });
     });
 
@@ -228,14 +237,15 @@ describe('list command with a worktree that git cannot read', () => {
     const index = await git(broken, 'rev-parse', '--path-format=absolute', '--git-path', 'index');
     writeFileSync(index.trim(), 'not an index');
     writeFileSync(path.join(broken, 'junk.txt'), 'x\n');
-    const listed = { branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: mine, repo: repo.dir };
+    const listed = { branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: mine, repo: repo.dir };
     await expect(run([])).resolves.toStrictEqual({
+      checkoutRoot: null,
       root: worktreeRootDir(),
       warnings: [`changed files not counted in ${broken}: fatal: ${index.trim()}: index file smaller than expected`],
-      worktrees: [listed, { branch: 'feature/y', changed: 0, dirty: false, owner: 'tern', path: broken, repo: other.dir }],
+      worktrees: [listed, { branch: 'feature/y', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: broken, repo: other.dir }],
     });
     const log = await logGitCalls();
-    await expect(run(['--repo', repo.dir])).resolves.toStrictEqual({ root: worktreeRootDir(), warnings: [], worktrees: [listed] });
+    await expect(run(['--repo', repo.dir])).resolves.toStrictEqual({ checkoutRoot: null, root: worktreeRootDir(), warnings: [], worktrees: [listed] });
     expect(readLog(log).filter(call => call.includes(broken))).toStrictEqual([]);
   });
 
@@ -249,14 +259,53 @@ describe('list command with a worktree that git cannot read', () => {
     cpSync(path.join(repo.dir, 'sub'), path.join(broken, 'sub'), { recursive: true });
     writeFileSync(path.join(broken, 'junk.txt'), 'x\n');
     const expected = {
+      checkoutRoot: null,
       root: worktreeRootDir(),
-      warnings: [`changed files not counted in ${broken}: fatal: not a git repository: sub/../.git/modules/sub`],
+      warnings: [
+        expect.stringMatching(
+          /^changed files not counted in .+: fatal: (?:not a git repository: sub\/\.\.\/\.git\/modules\/sub|gitfile does not point to a valid repository: sub\/\.git)$/u,
+        ),
+      ],
       worktrees: [
-        { branch: 'feature/x', changed: 0, dirty: false, owner: 'tern', path: clean, repo: repo.dir },
-        { branch: 'feature/y', changed: 1, dirty: true, owner: 'tern', path: broken, repo: repo.dir },
+        { branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: clean, repo: repo.dir },
+        { branch: 'feature/y', changed: 1, dirty: true, kind: 'linked', owner: 'tern', path: broken, repo: repo.dir },
       ],
     };
-    await expect(run([])).resolves.toStrictEqual(expected);
-    await expect(run(['--repo', repo.dir])).resolves.toStrictEqual(expected);
+    const listed = await run([]);
+    expect(listed).toStrictEqual(expected);
+    expect(listed.warnings[0]).toContain(`changed files not counted in ${broken}: fatal: `);
+    const byRepo = await run(['--repo', repo.dir]);
+    expect(byRepo).toStrictEqual(expected);
+    expect(byRepo.warnings[0]).toContain(`changed files not counted in ${broken}: fatal: `);
+  });
+});
+
+/** Adds a worktree for each name, one after the other, and gives their folders in the order of `names`. */
+const addWorktrees = async (names: string[]): Promise<string[]> =>
+  names.length === 0 ? [] : [await addWorktree(repo, `worktree-${names[0]}`, '-b', `branch-${names[0]}`), ...(await addWorktrees(names.slice(1)))];
+
+describe('list command with many worktrees', () => {
+  beforeEach(async () => {
+    sandbox = useSandbox();
+    repo = await tmpRepo('aoyama');
+  });
+
+  it('reads at most 8 worktrees at a time and keeps the order of the walk', async () => {
+    const dirs = await addWorktrees(Array.from({ length: 12 }, (_, index) => String(index).padStart(2, '0')));
+    const log = path.join(tempDir('concurrent-reads'), 'reads.log');
+    await gitShim(`printf 'start\\n' >> '${log}'
+sleep 0.15
+printf 'end\\n' >> '${log}'`);
+    const result = await run(['--all']);
+    let open = 0;
+    let peak = 0;
+    for (const event of readLog(log)) {
+      open += event === 'start' ? 1 : -1;
+      peak = Math.max(peak, open);
+    }
+    expect(result.worktrees.map(worktree => worktree.path)).toStrictEqual(dirs);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(open).toBe(0);
   });
 });

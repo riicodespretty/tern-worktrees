@@ -1,0 +1,7 @@
+{
+  "links": [
+    { "action": "created", "path": "{{binLink}}", "target": "{{binTarget}}" },
+    { "action": "created", "path": "{{skillLink}}", "target": "{{skillTarget}}" }
+  ],
+  "oldSkillLink": { "action": "kept", "path": "{{oldLink}}", "target": "{{oldTarget}}" }
+}

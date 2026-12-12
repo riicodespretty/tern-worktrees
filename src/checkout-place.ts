@@ -1,0 +1,257 @@
+import { randomUUID } from 'node:crypto';
+import { linkSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { userInfo } from 'node:os';
+import path from 'node:path';
+import { commitOf, gitMust, gitRun, hasRef, heldCommits, isAncestor } from './git.ts';
+import { openCheckout, removeCheckout } from './ovnfs.ts';
+import { ternWtHome } from './paths.ts';
+import { CliError, run } from './proc.ts';
+import { guardCheckoutToFinish } from './work-to-lose.ts';
+
+/** The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id. */
+const startOf = async (pid: string): Promise<string | null> => {
+  const result = await run(['ps', '-o', 'lstart=', '-p', pid]);
+  return result.status === 0 ? result.stdout.trim() : null;
+};
+
+/**
+ * The process id that the lock text `text` names when that process runs with the start time that the text records, else null. A process of
+ * a different user counts too. A different start time, or none, is a process that got the id of a holder that stopped.
+ */
+const liveHolder = async (text: string): Promise<string | null> => {
+  const [pid, start] = text.split('\n');
+  return (await startOf(pid)) === start ? pid : null;
+};
+
+/**
+ * Takes away the lock file `file` when it is stale, one time. It reads the lock, moves it to `aside`, and removes it there when it still holds
+ * the text it read. A different text is the lock of a second `create` that got the stale lock first, so it puts that lock back. Throws
+ * `path_conflict` with `file` as `path` when the process that the lock names runs, and when a third `create` got the lock before the put-back.
+ * It removes `aside` in each case.
+ */
+const takeOver = async (file: string, aside: string, name: string): Promise<void> => {
+  const seen = readFileSync(file, 'utf-8');
+  const holder = await liveHolder(seen);
+  if (holder !== null) {
+    throw new CliError('path_conflict', `${file} holds the checkout ${name} for the tern-wt process ${holder}`, { path: file });
+  }
+  renameSync(file, aside);
+  try {
+    if (readFileSync(aside, 'utf-8') !== seen) {
+      linkSync(aside, file);
+    }
+  } catch (error) {
+    // SAFETY: `readFileSync` and `linkSync` throw a Node.js system error, which has a `code`.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw error;
+    }
+    throw new CliError('path_conflict', `${file} holds the checkout ${name} for a different tern-wt process`, { path: file });
+  } finally {
+    rmSync(aside);
+  }
+};
+
+/**
+ * Links the lock file `file` to `draft`, which holds the text of the lock of this process, so no reader sees the lock without its text. A
+ * lock on disk that is stale goes first ({@link takeOver}). A lock that goes away while this process reads or moves it lets it try again.
+ */
+const takeLock = async (file: string, draft: string, name: string): Promise<void> => {
+  try {
+    linkSync(draft, file);
+    return;
+  } catch (error) {
+    // SAFETY: `linkSync` throws a Node.js system error, which has a `code`.
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      throw error;
+    }
+  }
+  try {
+    await takeOver(file, `${draft}.stale`, name);
+  } catch (error) {
+    // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  await takeLock(file, draft, name);
+};
+
+/** Removes the lock file `file` when it holds `own`, the text of the lock of this process. It does nothing when the lock file is gone. */
+const releaseLock = (file: string, own: string): void => {
+  let text: string;
+  try {
+    text = readFileSync(file, 'utf-8');
+  } catch (error) {
+    // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+    return;
+  }
+  if (text === own) {
+    rmSync(file, { force: true });
+  }
+};
+
+/**
+ * The folder of the checkout locks, `<tern-wt folder>/locks` ({@link ternWtHome}). It makes the folder with mode 700 when it is not there. Throws
+ * `path_conflict` with the folder as `path` when it is not a folder that this user owns, or when the group or other users can write to it.
+ * A different user could then make, move or remove a lock there.
+ */
+const lockFolder = (): string => {
+  const folder = path.join(ternWtHome(), 'locks');
+  if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) {
+    mkdirSync(folder, { mode: 0o700, recursive: true });
+  }
+  const stat = lstatSync(folder);
+  if (!stat.isDirectory() || stat.uid !== userInfo().uid || /[2367]/u.test(stat.mode.toString(8).slice(-2))) {
+    throw new CliError('path_conflict', `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`, { path: folder });
+  }
+  return folder;
+};
+
+/**
+ * Runs `work` while this process holds the lock of the checkout `name`: the file `<name>.lock` of the lock folder ({@link lockFolder}), which holds
+ * the process id of the `create` and the start time of that process. Throws `path_conflict` with the lock file as `path` when a running process
+ * holds the lock. A lock of a process that stopped is stale, and this process gets it. When `work` stops, it removes the lock if the lock still
+ * holds its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does not finish a
+ * checkout that this one opens.
+ */
+export const holdCheckout = async <T>(name: string, work: (name: string) => Promise<T>): Promise<T> => {
+  const file = path.join(lockFolder(), `${name}.lock`);
+  const own = `${process.pid}\n${await startOf(String(process.pid))}`;
+  const draft = `${file}.${randomUUID()}`;
+  writeFileSync(draft, own);
+  try {
+    await takeLock(file, draft, name);
+  } finally {
+    rmSync(draft);
+  }
+  try {
+    return await work(name);
+  } finally {
+    releaseLock(file, own);
+  }
+};
+
+/** `failed` with `; <detail>` added to its message, and its code and its fields kept. `detail` tells the user what to do with the checkout. */
+const withRecovery = (failed: CliError, detail: string): CliError => new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
+
+/**
+ * Opens the checkout `name` of `main` at the commit of the ref `start` of `main` with {@link openCheckout}, then runs `step` in it, and gives
+ * the path of the checkout. When `step` throws, it removes the checkout with {@link removeCheckout} and throws the error of `step`. When the
+ * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
+ * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. A different error stays as it is.
+ */
+export const openCheckoutThen = async (bin: string, main: string, name: string, start: string, step: (dir: string) => Promise<void>): Promise<string> => {
+  const dir = await openCheckout(bin, main, name, await commitOf(main, start));
+  try {
+    await step(dir);
+  } catch (error) {
+    try {
+      await removeCheckout(bin, name);
+    } catch (removalError) {
+      if (!(error instanceof CliError)) {
+        throw error;
+      }
+      // SAFETY: `removeCheckout` throws a CliError only.
+      throw withRecovery(error, `checkout ${name} not removed: ${(removalError as CliError).message}; run create again to finish it, or remove ${dir}`);
+    }
+    throw error;
+  }
+  return dir;
+};
+
+/** The branch that `create` puts a checkout that an earlier `create` left on. */
+export interface LeftPlace {
+  /** The branch of the checkout. */
+  branch: string;
+  /** True for `--new`: the branch is a new name. */
+  isNew: boolean;
+  /** True when the branch step gets its own commits, as `gh pr checkout` does. */
+  ownFetch: boolean;
+  /** The ref of the main checkout that the branch starts at. */
+  start: string;
+}
+
+/** The commit of the ref `ref` of the checkout at `dir` when the main checkout `main` does not hold it ({@link heldCommits}). Null when it holds it, or when the checkout has no such ref. */
+const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Promise<string | null> => {
+  const own = await gitRun(dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+  if (own.status !== 0) {
+    return null;
+  }
+  const commit = own.stdout.trim();
+  const held = await heldCommits(main, [commit]);
+  return held.has(commit) ? null : commit;
+};
+
+/**
+ * Copies the ref `start` of `main` into the checkout at `dir`, with its full ref name. A local branch of that name that the checkout has is set
+ * to the commit of `main`, also when that is not a fast-forward. A remote-tracking ref of the checkout gets the same copy when the main checkout
+ * holds its commit, for example after a force push of the branch. A remote-tracking ref of the checkout that holds a commit that the main
+ * checkout does not hold moves only by a fast-forward, so the copy keeps that commit. Git then refuses the copy.
+ *
+ * The guard of work to lose runs before this copy ({@link guardCheckoutToFinish}). It fetches `origin` in the checkout, and it counts a commit
+ * that no remote branch of the checkout holds after that fetch and that the main checkout does not hold. `fetched` is true when that fetch did not fail.
+ * Then each remote-tracking ref of `origin` in the checkout holds what `origin` holds, so its commit is not work to lose, and it gets the copy too.
+ * An example is a branch that `origin` moved after the fetch of the main checkout, or a fetch of the main checkout that failed. The branch then
+ * starts at the commit that a new checkout gets, and `origin` keeps the newer commit. A remote-tracking ref of the checkout can still hold a commit
+ * that the main checkout does not hold when the fetch failed, so the ref stayed as it was, or when the ref is not one of `origin`. Git refuses the
+ * copy only in these cases.
+ *
+ * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
+ * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
+ */
+const copyStartRef = async (dir: string, main: string, start: string, fetched: boolean): Promise<void> => {
+  const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
+  const ref = printed.trim();
+  const copied = ref.startsWith('refs/heads/') || (fetched && ref.startsWith('refs/remotes/origin/'));
+  const only = copied ? null : await commitOnlyInCheckout(dir, main, ref);
+  const force = only === null ? '+' : '';
+  try {
+    await gitMust(dir, 'fetch', '--no-tags', main, `${force}${ref}:${ref}`);
+  } catch (error) {
+    if (only === null) {
+      throw error;
+    }
+    // SAFETY: `gitMust` throws a CliError only.
+    throw withRecovery(error as CliError, `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`);
+  }
+};
+
+/**
+ * Puts the checkout at `dir`, that an earlier `create` left, on `place.branch`, and gives the warnings of that step. The caller holds the lock of
+ * the checkout ({@link holdCheckout}). It first throws `dirty_worktree` when the checkout has work to lose. It keeps the checkout when a step
+ * throws, because the checkout was on disk before. Then:
+ * - When `place.ownFetch` is true, it runs `step` and stops.
+ * - Else it copies the start ref of the main checkout `main` into the checkout, which has the refs of the time when ovnfs opened it. Then:
+ *   - With `place.isNew`, it deletes a local branch of the name that the checkout has, then runs `step`.
+ *   - With no local branch of the name, it runs `step`.
+ *   - With a local branch of the name, it switches to that branch and does not run `step`. It fast-forwards the branch to the start commit when
+ *     the branch is behind. Else it keeps the branch as it is and gives the warning
+ *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
+ */
+export const finishLeft = async (main: string, dir: string, place: LeftPlace, step: (dir: string) => Promise<void>): Promise<string[]> => {
+  const fetched = await guardCheckoutToFinish(dir, main);
+  if (place.ownFetch) {
+    await step(dir);
+    return [];
+  }
+  const commit = await commitOf(main, place.start);
+  await copyStartRef(dir, main, place.start, fetched);
+  const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
+  if (hasOwn && place.isNew) {
+    await gitMust(dir, 'branch', '-D', '--', place.branch);
+  }
+  if (!hasOwn || place.isNew) {
+    await step(dir);
+    return [];
+  }
+  await gitMust(dir, 'switch', '--quiet', place.branch);
+  if (await isAncestor(dir, 'HEAD', commit)) {
+    await gitMust(dir, 'merge', '--ff-only', '--quiet', commit);
+    return [];
+  }
+  const tip = await commitOf(dir, 'HEAD');
+  return [`branch ${place.branch} not moved to ${place.start}: its tip ${tip} has commits that ${place.start} does not hold`];
+};

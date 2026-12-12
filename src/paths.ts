@@ -16,6 +16,9 @@ export const envVar = (name: string): string | undefined => {
 /** The home directory of the user: `$HOME`, else the one the OS reports. */
 export const userHome = (): string => envVar('HOME') ?? homedir();
 
+/** The folder of tern-wt: `$TERN_WT_HOME`, else `~/.tern-wt`. */
+export const ternWtHome = (): string => envVar('TERN_WT_HOME') ?? path.join(userHome(), '.tern-wt');
+
 const ternStateDir = (platform: NodeJS.Platform): string => {
   const configured = envVar('TERN_CONFIG_DIR');
   if (configured !== undefined) {
@@ -39,7 +42,7 @@ export const expandHome = (target: string): string => {
 };
 
 /** The real path of `target`, also when `target` is not on disk: it resolves the nearest parent on disk, then adds back the missing segments. */
-const realpathOfExistingPart = (target: string): string => {
+export const realpathOfExistingPart = (target: string): string => {
   try {
     return realpathSync.native(target);
   } catch {
@@ -63,6 +66,12 @@ export interface WorktreeRoot {
 
 /** Who owns a worktree: `tern` for a tern-managed worktree, `omp` for an omp-owned one, null for a worktree that is not in the worktree root. */
 export type WorktreeOwner = 'tern' | 'omp' | null;
+
+/** The type of a managed worktree: `linked`, a linked worktree in the worktree root, or `checkout`, an ovnfs checkout of the main checkout. */
+export type WorktreeKind = 'linked' | 'checkout';
+
+/** The `path_conflict` error for `dir`, a path on disk that is not the worktree of `branch`. */
+export const pathConflict = (dir: string, branch: string): CliError => new CliError('path_conflict', `${dir} exists and is not the worktree of ${branch}`, { path: dir });
 
 /** What the omp worktree root depends on: the env vars, the platform, the home directory that omp reads from the OS, and a test for a path on disk. */
 export interface OmpDirsEnv {
@@ -127,7 +136,7 @@ const ompDataRoot = ({ env, exists, home, platform }: OmpDirsEnv): string => {
 };
 
 /**
- * The omp worktree root, as omp 18.8.6 resolves it: `$OMP_WORKTREE_DIR`, else `base`, the omp setting `worktree.base`, else `<omp data root>/wt`.
+ * The omp worktree root, as omp resolves it (last examined on omp 19.4.0): `$OMP_WORKTREE_DIR`, else `base`, the omp setting `worktree.base`, else `<omp data root>/wt`.
  * An override that is empty or relative after `~` expansion does not count.
  */
 export const ompRootDir = (base: string | null, from: OmpDirsEnv): string =>
@@ -139,13 +148,12 @@ export const ompRootDir = (base: string | null, from: OmpDirsEnv): string =>
  * Throws `omp_failed` when omp is installed but `omp config list --json` fails or prints no JSON object.
  */
 export const worktreeRoot = async (): Promise<WorktreeRoot> => {
-  const ternHome = envVar('TERN_WT_HOME');
-  if (ternHome !== undefined) {
-    return { dir: path.join(ternHome, 'worktrees'), omp: false };
+  if (envVar('TERN_WT_HOME') !== undefined) {
+    return { dir: path.join(ternWtHome(), 'worktrees'), omp: false };
   }
   const probe = await ompSettings('/');
   if (probe.omp === null) {
-    return { dir: path.join(userHome(), '.tern-wt', 'worktrees'), omp: false };
+    return { dir: path.join(ternWtHome(), 'worktrees'), omp: false };
   }
   if (probe.settings === null) {
     throw new CliError('omp_failed', `${probe.warning}; the omp worktree root is unknown`);

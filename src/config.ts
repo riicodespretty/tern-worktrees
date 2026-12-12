@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { isJsonObject, isString } from './json.ts';
+import { isJsonObject, isString, isStringList } from './json.ts';
 import { expandHome, pluginData } from './paths.ts';
 import { CliError } from './proc.ts';
 import { parseRepoRef, repoKey } from './repo-ref.ts';
@@ -9,30 +9,43 @@ import type { GithubRepoRef } from './repo-ref.ts';
 /** What closing a worktree tab removes: the worktree only, the worktree and its branch when merged, or the worktree and its branch. */
 export type Teardown = 'worktree' | 'worktree+merged-branch' | 'worktree+branch';
 
-/** The setup commands of each repository, keyed by its name with owner in lowercase. */
-export type SetupCommands = Record<string, string[]>;
+/** The type of each new worktree that `create` makes: `auto`, a checkout when the ovnfs binary is found, else a linked worktree, or `linked`, always a linked worktree. */
+export type CheckoutMode = 'auto' | 'linked';
+
+/** Lists keyed by repository name with owner in lowercase: the `setup` commands, or the `rebuildable` path segments. */
+export type RepoLists = Record<string, string[]>;
 
 /** The plugin settings from `config.json` in the plugin data directory. */
 export interface Config {
+  checkout: CheckoutMode;
   teardown: Teardown;
   cloneRoot: string;
   hotkeys: { new: string[] };
-  setup: SetupCommands;
+  issueBranch: { fixLabels: string[] };
+  rebuildable: RepoLists;
+  setup: RepoLists;
 }
 
 /** Each value that `teardown` of the options file accepts. */
 export const TEARDOWNS: readonly Teardown[] = ['worktree', 'worktree+merged-branch', 'worktree+branch'];
 
+const CHECKOUT_MODES: readonly CheckoutMode[] = ['auto', 'linked'];
+
 const DEFAULT_NEW_TAB_HOTKEYS: readonly string[] = ['cmd+shift+w'];
+
+const DEFAULT_FIX_LABELS: readonly string[] = ['bug', 'fix', 'regression', 'hotfix'];
 
 const EXPECTED_OBJECT = 'expected an object';
 
 type Fail = (key: string, reason: string) => never;
 
 interface RawOptions {
+  checkout?: unknown;
   teardown?: unknown;
   cloneRoot?: unknown;
   hotkeys?: unknown;
+  issueBranch?: unknown;
+  rebuildable?: unknown;
   setup?: unknown;
 }
 
@@ -40,7 +53,9 @@ interface RawHotkeys {
   new?: unknown;
 }
 
-const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every(isString);
+interface RawIssueBranch {
+  fixLabels?: unknown;
+}
 
 const isCommandList = (value: unknown): value is string[] => isStringList(value) && value.every(command => command !== '');
 
@@ -56,6 +71,13 @@ const readTeardown = (raw: RawOptions, fail: Fail): Teardown => {
     return 'worktree+merged-branch';
   }
   return TEARDOWNS.find(teardown => teardown === raw.teardown) ?? fail('teardown', `expected one of ${TEARDOWNS.join(', ')}`);
+};
+
+const readCheckout = (raw: RawOptions, fail: Fail): CheckoutMode => {
+  if (!('checkout' in raw)) {
+    return 'auto';
+  }
+  return CHECKOUT_MODES.find(mode => mode === raw.checkout) ?? fail('checkout', `expected one of ${CHECKOUT_MODES.join(', ')}`);
 };
 
 const readCloneRoot = (raw: RawOptions, fail: Fail): string => {
@@ -84,33 +106,69 @@ const readNewTabHotkeys = (raw: RawOptions, fail: Fail): string[] => {
   return isStringList(hotkeys.new) ? hotkeys.new : fail('hotkeys.new', 'expected an array of strings');
 };
 
-const readSetup = (raw: RawOptions, fail: Fail): SetupCommands => {
-  if (!('setup' in raw)) {
+const readIssueBranch = (raw: RawOptions, fail: Fail): Config['issueBranch'] => {
+  if (!('issueBranch' in raw)) {
+    return { fixLabels: [...DEFAULT_FIX_LABELS] };
+  }
+  if (!isJsonObject(raw.issueBranch)) {
+    return fail('issueBranch', EXPECTED_OBJECT);
+  }
+  rejectUnknownKeys(Object.keys(raw.issueBranch), ['fixLabels'], 'issueBranch.', fail);
+  const issueBranch: RawIssueBranch = raw.issueBranch;
+  if (!('fixLabels' in issueBranch)) {
+    return { fixLabels: [...DEFAULT_FIX_LABELS] };
+  }
+  return isStringList(issueBranch.fixLabels) ? { fixLabels: issueBranch.fixLabels } : fail('issueBranch.fixLabels', 'expected an array of strings');
+};
+
+/** One check of the list of one repository in the options file: the lists that it accepts, and the error for each other value. */
+interface ListCheck {
+  accepts: (list: unknown) => list is string[];
+  reason: string;
+}
+
+/** How the options file checks the list of one repository: each check in order. The error is the text of the first check that fails. */
+type ListRule = readonly ListCheck[];
+
+const readRepoLists = (raw: RawOptions, key: 'rebuildable' | 'setup', rule: ListRule, fail: Fail): RepoLists => {
+  if (!(key in raw)) {
     return {};
   }
-  if (!isJsonObject(raw.setup)) {
-    return fail('setup', EXPECTED_OBJECT);
+  const value = raw[key];
+  if (!isJsonObject(value)) {
+    return fail(key, EXPECTED_OBJECT);
   }
   const firstKeyByRepoKey = new Map<string, string>();
   return Object.fromEntries(
-    Object.entries(raw.setup).map(([key, commands]) => {
-      const repoRef = parseRepoRef(key) ?? fail(`setup.${key}`, 'expected <owner>/<name>');
-      if (!isCommandList(commands)) {
-        return fail(`setup.${key}`, 'expected an array of non-empty strings');
-      }
-      if (commands.some(command => /[\n\r]/u.test(command))) {
-        fail(`setup.${key}`, 'expected commands without line breaks');
+    Object.entries(value).map(([name, list]) => {
+      const repoRef = parseRepoRef(name) ?? fail(`${key}.${name}`, 'expected <owner>/<name>');
+      const failed = rule.find(check => !check.accepts(list));
+      if (failed) {
+        return fail(`${key}.${name}`, failed.reason);
       }
       const refKey = repoKey(repoRef);
       const firstKey = firstKeyByRepoKey.get(refKey);
       if (firstKey !== undefined) {
-        fail(`setup.${key}`, `duplicates setup.${firstKey}`);
+        fail(`${key}.${name}`, `duplicates ${key}.${firstKey}`);
       }
-      firstKeyByRepoKey.set(refKey, key);
-      return [refKey, commands] as const;
+      firstKeyByRepoKey.set(refKey, name);
+      // SAFETY: each check of `rule` accepted `list`, and a check accepts only a list of strings.
+      return [refKey, list as string[]] as const;
     }),
   );
 };
+
+const isSingleLineCommandList = (value: unknown): value is string[] => isCommandList(value) && !value.some(command => /[\n\r]/u.test(command));
+
+const SETUP_RULE: ListRule = [
+  { accepts: isCommandList, reason: 'expected an array of non-empty strings' },
+  { accepts: isSingleLineCommandList, reason: 'expected commands without line breaks' },
+];
+
+const isSegmentList = (value: unknown): value is string[] =>
+  isStringList(value) && value.every(segment => segment !== '' && segment !== '.' && segment !== '..' && !segment.includes('/'));
+
+const REBUILDABLE_RULE: ListRule = [{ accepts: isSegmentList, reason: 'expected an array of path segments, each not empty, without "/", and not "." or ".."' }];
 
 const decode = (file: string, fail: Fail): RawOptions => {
   let decoded: unknown;
@@ -132,11 +190,14 @@ export const loadConfig = (): Config => {
     throw new CliError('config_invalid', `${file}: ${key}: ${reason}`);
   };
   const raw = existsSync(file) ? decode(file, fail) : {};
-  rejectUnknownKeys(Object.keys(raw), ['teardown', 'cloneRoot', 'hotkeys', 'setup'], '', fail);
+  rejectUnknownKeys(Object.keys(raw), ['checkout', 'teardown', 'cloneRoot', 'hotkeys', 'issueBranch', 'rebuildable', 'setup'], '', fail);
   return {
+    checkout: readCheckout(raw, fail),
     cloneRoot: readCloneRoot(raw, fail),
     hotkeys: { new: readNewTabHotkeys(raw, fail) },
-    setup: readSetup(raw, fail),
+    issueBranch: readIssueBranch(raw, fail),
+    rebuildable: readRepoLists(raw, 'rebuildable', REBUILDABLE_RULE, fail),
+    setup: readRepoLists(raw, 'setup', SETUP_RULE, fail),
     teardown: readTeardown(raw, fail),
   };
 };
@@ -146,3 +207,9 @@ export const loadConfig = (): Config => {
  * The match ignores the difference between uppercase and lowercase letters. It gives an empty list when `options` lists no commands for `repoRef`.
  */
 export const setupCommands = (options: Config, repoRef: GithubRepoRef): string[] => options.setup[repoKey(repoRef)] ?? [];
+
+/**
+ * The path segments that the options file `options` adds to the built-in `REBUILDABLE` list for the repository with the GitHub owner and name
+ * `repoRef`. The match ignores the difference between uppercase and lowercase letters. Empty when `repoRef` is null or the file lists none.
+ */
+export const rebuildableSegments = (options: Config, repoRef: GithubRepoRef | null): string[] => (repoRef === null ? [] : (options.rebuildable[repoKey(repoRef)] ?? []));

@@ -15,10 +15,10 @@ const windowDefaultKeys = (): string[] => {
   return [...literal.matchAll(/"(?<key>[^"]*)"/gu)].map(match => match.groups?.key ?? '');
 };
 
-/** The keys of the `POLICY` literal in `window.luau`, the teardown policy text that the window half shows before a teardown. */
-const windowPolicyKeys = (): string[] => {
+/** The keys of the Luau table that `name` names in `window.luau` (`POLICY` or `CHECKOUT_POLICY`): the teardown policy text that the window half shows before a teardown. */
+const windowPolicyKeys = (name: 'CHECKOUT_POLICY' | 'POLICY'): string[] => {
   const source = readFileSync(path.join(REPO_DIR, 'window.luau'), 'utf-8');
-  const literal = /^local POLICY = \{(?<entries>[^}]*)\}$/mu.exec(source)?.groups?.entries ?? '';
+  const literal = new RegExp(`^local ${name} = \\{(?<entries>[^}]*)\\}$`, 'mu').exec(source)?.groups?.entries ?? '';
   return [...literal.matchAll(/^\s*(?:\["(?<quoted>[^"]*)"\]|(?<bare>\w+))\s*=/gmu)].map(match => match.groups?.quoted ?? match.groups?.bare ?? '');
 };
 
@@ -33,8 +33,27 @@ describe('config command', () => {
   });
 
   it('gives the values of the options file', () => {
-    writeFileSync(file, JSON.stringify({ cloneRoot: '/src', hotkeys: { new: ['ctrl+g'] }, setup: { 'o/n': ['npm ci'] }, teardown: 'worktree+branch' }));
-    expect(run([])).toStrictEqual({ cloneRoot: '/src', hotkeys: { new: ['ctrl+g'] }, setup: { 'o/n': ['npm ci'] }, teardown: 'worktree+branch' });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        checkout: 'linked',
+        cloneRoot: '/src',
+        hotkeys: { new: ['ctrl+g'] },
+        issueBranch: { fixLabels: ['defect'] },
+        rebuildable: { 'o/n': ['dist'] },
+        setup: { 'o/n': ['npm ci'] },
+        teardown: 'worktree+branch',
+      }),
+    );
+    expect(run([])).toStrictEqual({
+      checkout: 'linked',
+      cloneRoot: '/src',
+      hotkeys: { new: ['ctrl+g'] },
+      issueBranch: { fixLabels: ['defect'] },
+      rebuildable: { 'o/n': ['dist'] },
+      setup: { 'o/n': ['npm ci'] },
+      teardown: 'worktree+branch',
+    });
   });
 
   it('prints the options as one JSON line through main', async () => {
@@ -42,7 +61,15 @@ describe('config command', () => {
     await expect(main(['config'])).resolves.toStrictEqual({
       code: 0,
       stderr: '',
-      stdout: `${JSON.stringify({ cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree' })}\n`,
+      stdout: `${JSON.stringify({
+        checkout: 'auto',
+        cloneRoot: '/home/me/Developer',
+        hotkeys: { new: ['cmd+shift+w'] },
+        issueBranch: { fixLabels: ['bug', 'fix', 'regression', 'hotfix'] },
+        rebuildable: {},
+        setup: {},
+        teardown: 'worktree',
+      })}\n`,
     });
   });
 
@@ -60,7 +87,7 @@ describe('config command', () => {
     expect(windowDefaultKeys()).toStrictEqual(loadConfig().hotkeys.new);
   });
 
-  it('keeps the keys of POLICY in window.luau equal to the teardown values of the options file', () => {
-    expect(new Set(windowPolicyKeys())).toStrictEqual(new Set(TEARDOWNS));
+  it.each(['POLICY', 'CHECKOUT_POLICY'] as const)('keeps the keys of %s in window.luau equal to the teardown values of the options file', name => {
+    expect(new Set(windowPolicyKeys(name))).toStrictEqual(new Set(TEARDOWNS));
   });
 });

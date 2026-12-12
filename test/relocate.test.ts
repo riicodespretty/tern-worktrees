@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, readlinkSy
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { run } from '../src/commands/create.ts';
+import type { CreateResult } from '../src/commands/create.ts';
 import { cliJson, contract, headName, ghPrView, git, ignoreGlobally, managedPath, ompLog, tempDir, tmpRepo, useGithubOrigin, useOmp, useSandbox } from './helpers.ts';
 import type { RepoFixture, Sandbox } from './helpers.ts';
 
@@ -200,7 +201,8 @@ describe('create command', () => {
         symlinkSync('.env', path.join(old, '.env.link'));
         mkdirSync(path.join(old, 'node_modules'));
         writeFileSync(path.join(old, 'node_modules', 'x.js'), 'x\n');
-        const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab']);
+        // SAFETY: without --suggest, run gives a CreateResult.
+        const result = (await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab'])) as CreateResult;
         const target = managedPath('feature-s');
         const read = (file: string): string => readFileSync(path.join(target, file), 'utf-8');
         expect({
@@ -226,6 +228,20 @@ describe('create command', () => {
           status: 'relocated',
           warnings: [SUBMODULE_REFUSED],
         });
+      });
+
+      it('does not carry the files under a segment that the options file lists for the repository', async () => {
+        allowFileProtocol();
+        await useGithubOrigin();
+        writeFileSync(path.join(sandbox.pluginData, 'config.json'), JSON.stringify({ rebuildable: { 'virtusize/aoyama': ['test-results'] } }));
+        await ignoreGlobally('.env', 'test-results');
+        const old = await submoduleWorktree();
+        writeFileSync(path.join(old, '.env'), 'SECRET=1\n');
+        mkdirSync(path.join(old, 'test-results'));
+        writeFileSync(path.join(old, 'test-results', 'r.xml'), '<testsuite/>\n');
+        const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab']);
+        expect(result).toMatchObject({ carried: ['.env'], status: 'relocated' });
+        expect(existsSync(path.join(managedPath('feature-s'), 'test-results'))).toBeFalsy();
       });
 
       it('keeps the staged copy of a carried file that the new worktree already has', async () => {
@@ -350,12 +366,52 @@ describe('create command', () => {
 
       it('warns when the submodule update fails and keeps the worktree', async () => {
         const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--no-tab']);
-        expect(result.status).toBe('created');
+        expect(result).toMatchObject({ status: 'created' });
         expect(result.warnings).toHaveLength(1);
         expect(result.warnings[0]).toMatch(/^submodule update failed: .*transport 'file' not allowed.*\S$/su);
         await expect(headName(managedPath('feature-s'))).resolves.toBe('feature/s');
         await expect(run(['--repo', repo.dir, '--branch', 'feature/s', '--no-tab'])).resolves.toMatchObject({ status: 'reused', warnings: [] });
       });
+    });
+
+    describe('with a submodule folder that is not initialized', () => {
+      beforeEach(async () => {
+        await pushSubmoduleBranch('feature/s');
+      });
+
+      it('stops on a file there, and carries nothing', async () => {
+        allowFileProtocol();
+        const vendor = await tmpRepo('vendor');
+        const old = await submoduleWorktree();
+        await git(old, 'submodule', '--quiet', 'add', vendor.origin, 'vendor');
+        await git(old, 'commit', '--quiet', '-m', 'add vendor');
+        await git(old, 'submodule', '--quiet', 'deinit', '--force', 'vendor');
+        writeFileSync(path.join(old, 'vendor', 'notes.md'), 'notes\n');
+        await expect(run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab'])).rejects.toMatchObject({
+          code: 'dirty_worktree',
+          extra: { changes: [], existing: old, files: ['!! vendor/notes.md'], hardToRebuild: ['vendor/notes.md'] },
+        });
+        expect(existsSync(path.join(old, 'vendor', 'notes.md'))).toBeTruthy();
+        expect(existsSync(managedPath('feature-s'))).toBeFalsy();
+        expect(stagingDirs()).toStrictEqual([]);
+      });
+    });
+  });
+
+  describe('relocation of a worktree with an ignored nested repository', () => {
+    it('carries an ignored folder that holds a repository of its own as one folder', async () => {
+      await pushSubmoduleBranch('feature/s');
+      allowFileProtocol();
+      await ignoreGlobally('vendor-repo');
+      const old = await submoduleWorktree();
+      await git(old, 'init', '--quiet', 'vendor-repo');
+      writeFileSync(path.join(old, 'vendor-repo', 'notes.md'), 'notes\n');
+      const result = await run(['--repo', repo.dir, '--branch', 'feature/s', '--relocate', '--no-tab']);
+      const nested = path.join(managedPath('feature-s'), 'vendor-repo');
+      expect(result).toMatchObject({ carried: ['vendor-repo/'], status: 'relocated' });
+      expect(readFileSync(path.join(nested, 'notes.md'), 'utf-8')).toBe('notes\n');
+      expect(existsSync(path.join(nested, '.git', 'HEAD'))).toBeTruthy();
+      expect(stagingDirs()).toStrictEqual([]);
     });
   });
 });
