@@ -1,4 +1,4 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { ompSettings } from './omp.ts';
@@ -56,6 +56,17 @@ export const isUnder = (child: string, parent: string): boolean => {
   const realParent = realpathOfExistingPart(path.resolve(parent));
   const prefix = realParent.endsWith(path.sep) ? realParent : realParent + path.sep;
   return realChild === realParent || realChild.startsWith(prefix);
+};
+
+/**
+ * Makes the tern-wt folder with mode 700 when `dir` is that folder or in it, and the folder is not there. Git, omp and gh make `dir` with its
+ * missing parents, and they give each folder they make the default mode of the process. A tern-wt folder that is there keeps its mode.
+ */
+export const makeTernWtHome = (dir: string): void => {
+  const home = ternWtHome();
+  if (isUnder(dir, home)) {
+    mkdirSync(home, { mode: 0o700, recursive: true });
+  }
 };
 
 /** The worktree root, the directory that holds the tern-managed worktrees. `omp` is true when it is the omp worktree root. */

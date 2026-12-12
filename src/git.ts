@@ -32,10 +32,33 @@ export const gitSucceeds = async (dir: string, ...args: string[]): Promise<boole
 /** Tells if `ref` names an object in the repository at `dir`. */
 export const hasRef = async (dir: string, ref: string): Promise<boolean> => await gitSucceeds(dir, 'rev-parse', '--verify', '--quiet', ref);
 
+const lines = (output: string): string[] => output.split('\n').filter(line => line !== '');
+
+/**
+ * Tells if the fetch refspec `spec` writes the ref `ref`: its destination, the text after its `:`, is `ref`, or is a pattern with one `*` that
+ * `ref` matches. The `*` can stand for no text. A refspec with no `:` has no destination, so it writes no ref.
+ */
+const writesRef = (spec: string, ref: string): boolean => {
+  const [, destination] = spec.split(':');
+  if (!destination) {
+    return false;
+  }
+  const [head, tail] = destination.split('*');
+  return tail === undefined ? head === ref : ref.length >= head.length + tail.length && ref.startsWith(head) && ref.endsWith(tail);
+};
+
+/**
+ * Tells if a fetch of `origin` in the repository at `dir` writes the ref `ref`: a fetch refspec of `remote.origin.fetch` has `ref` as its
+ * destination. It gives false when a refspec starts with `^`, which keeps refs out of the fetch, and when `origin` has no fetch refspec.
+ */
+export const originFetches = async (dir: string, ref: string): Promise<boolean> => {
+  const config = await gitRun(dir, 'config', '--get-all', 'remote.origin.fetch');
+  const specs = lines(config.stdout);
+  return specs.every(spec => !spec.startsWith('^')) && specs.some(spec => writesRef(spec, ref));
+};
+
 /** Tells if `commit` is an ancestor of `of` in the repository at `dir`, or the same commit. */
 export const isAncestor = async (dir: string, commit: string, of: string): Promise<boolean> => await gitSucceeds(dir, 'merge-base', '--is-ancestor', commit, of);
-
-const lines = (output: string): string[] => output.split('\n').filter(line => line !== '');
 
 /**
  * What `git rev-parse` tells of a directory. A field is undefined where git prints no line for it: each field for a folder in no repository, and

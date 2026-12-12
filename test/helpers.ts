@@ -81,6 +81,7 @@ export const useSandbox = (): Sandbox => {
   for (const dir of [sandbox.configDir, sandbox.ghDir, sandbox.ompDir, sandbox.pluginData, sandbox.ternDir, sandbox.tmp]) {
     mkdirSync(dir, { recursive: true });
   }
+  mkdirSync(sandbox.wtHome, { mode: 0o700 });
   const gitConfig = path.join(root, 'gitconfig');
   writeFileSync(gitConfig, '');
   vi.stubEnv('TERN_WT_HOME', sandbox.wtHome);

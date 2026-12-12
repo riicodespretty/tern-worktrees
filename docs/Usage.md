@@ -105,3 +105,13 @@ The name is `fix/<n>-<words>` when the issue type is `Bug` or a label is in `iss
 `create` reuses a related branch: a local or `origin` branch `fix/<n>` or `feat/<n>`, with or without words after `-`, or the branch that the HEAD of a managed checkout is on, and the name of the checkout does not count. `create` first reuses a related branch with a `ternIssue` that names this issue, then a related branch with no `ternIssue`. It does not reuse a related branch with a `ternIssue` that names a different issue, or that is not an issue reference. When a branch that `create` does not reuse has the name, the name gets `-2`, `-3` and so on.
 
 `--branch` sets the name. `--suggest` prints the name and changes nothing. A pull request URL opens the pull request. `create` records the issue URL in the git setting `branch.<branch>.ternIssue` and writes nothing on GitHub. For a checkout, the setting is in the git folder of the checkout. A closed issue adds an `issue closed:` warning.
+
+`tern-wt issue-ref --stdin` reads one issue or pull request reference on standard input and prints it as JSON. Spaces and line breaks around that text do not count, so `echo '#342' | tern-wt issue-ref --stdin` works.
+
+## The lock of a checkout
+
+While `create` opens or finishes a checkout, it holds a lock file in the lock folder. The lock folder is `<tern-wt folder>/locks`, and the tern-wt folder is `$TERN_WT_HOME`, else `~/.tern-wt`. `create` makes each of the two folders with mode 700 when it is not there. `create` and Relocate also make the tern-wt folder with mode 700 before they add a linked worktree in it, and `clone` before it adds a clone in it. A second `create` of the same checkout gives `path_conflict` with the lock file as `path`. Wait for the first `create` to end, then run `create` again.
+
+`create` also gives `path_conflict`, with the folder as `path`, when the tern-wt folder or the lock folder is not safe for locks. That is a path that is not a folder, a folder that a different user owns, and a folder that the group or other users can write to. A tern-wt folder below a file, or below a folder that denies access to you, gives the same error. The tern-wt folder can be a symbolic link to a safe folder. `create` then holds the lock in the folder that the link goes to, and a lock file `path` is in that folder. A link to nothing, or links that make a loop, give the same error. The lock folder cannot be a link. `create` does not examine the folders above the tern-wt folder.
+
+For a folder of your own that the group or other users can write to, run `chmod go-w <path>`, then run `create` again. On Linux, the tern-wt folder that an earlier version made with its first linked worktree can be a folder that the group can write to.
