@@ -30,6 +30,14 @@ describe('proc', () => {
       await expect(run(['cat'])).resolves.toStrictEqual({ status: 0, stderr: '', stdout: '' });
     });
 
+    it('writes input to the stdin of the program', async () => {
+      await expect(run(['cat'], { input: 'a\nb\n' })).resolves.toStrictEqual({ status: 0, stderr: '', stdout: 'a\nb\n' });
+    });
+
+    it('gives the status of a program that exits before it reads a large input', async () => {
+      await expect(run(['sh', '-c', 'exit 5'], { input: 'x'.repeat(4_000_000) })).resolves.toStrictEqual({ status: 5, stderr: '', stdout: '' });
+    });
+
     it('keeps multibyte text whole', async () => {
       await expect(run(['sh', '-c', 'printf "\\303"; sleep 0.05; printf "\\251 ok"'])).resolves.toStrictEqual({ status: 0, stderr: '', stdout: 'é ok' });
     });

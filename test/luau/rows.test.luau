@@ -24,7 +24,9 @@ local LIB_BRANCHES = Stub.answer(
 local OFFLINE = Stub.answer("branches-offline", { repo = REPO }, {
 	default = "dev",
 	branches = { "main", "x", "y" },
-	worktrees = { { branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false } },
+	worktrees = {
+		{ branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false, kind = "linked" },
+	},
 })
 local FAILED = '{"error":{"code":"git_failed","message":"fetch failed"}}'
 -- The `branches` answer of the CLI when `gh pr list` fails, for REPO with a worktree of x.
@@ -164,6 +166,23 @@ test("an answer for one repository keeps the worktree rows of another repository
 	plugin:answer("branches", STALE, 0, cx)
 	eq(shown(plugin, cx), "app: #7 Fix login; app: main", "rows of app after its offline answer")
 	eq(shown(plugin, libCx), "lib: main", "rows of lib after the app answer")
+end)
+
+test("the worktree rows decide where they show from tables, with no pane record and no agent list", function()
+	local plugin, cx = window(0)
+	trigger(plugin, cx)
+	plugin:answer("branches", BRANCHES, 0, cx)
+	local calls: { string } = {}
+	cx.session.pane = function(_self: any, _id: number): any
+		table.insert(calls, "session:pane")
+		error("session:pane called")
+	end
+	cx.agents.list = function(_self: any): { any }
+		table.insert(calls, "agents:list")
+		error("agents:list called")
+	end
+	eq(shown(plugin, cx), "app: #7 Fix login; app: main; app: x · worktree", "rows for a pane in /r/app")
+	eq(table.concat(calls, "; "), "", "calls of session:pane and agents:list")
 end)
 
 test("the row of a branch with a worktree sends create with --branch=<name>", function()

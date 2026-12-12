@@ -1,5 +1,10 @@
 import { existsSync } from 'node:fs';
 import { repoRoot } from './git.ts';
+import { inspectItems } from './inspection-pool.ts';
+import { isJsonObject, isString, isStringList } from './json.ts';
+import { isExecutableFile } from './omp.ts';
+import { sourceDirOf } from './ovnfs.ts';
+import type { OvnfsCheckout } from './ovnfs.ts';
 import { envVar, isUnder } from './paths.ts';
 import { CliError, must, run } from './proc.ts';
 
@@ -8,12 +13,15 @@ export interface TernBlock {
   id: number;
   cwd: string | null;
   title: string;
+  /** The program of a terminal. Tern gives an empty string for a block that is not a terminal, for example a browser. */
+  program: string;
 }
 
 /** A tab of a Tern session. */
 export interface TernTab {
   id: number;
-  name: string;
+  /** Tern lists an unnamed tab with `null`. */
+  name: string | null;
   blocks: TernBlock[];
 }
 
@@ -27,13 +35,21 @@ export interface TernSession {
 /** The output of `tern ls --json`. */
 export interface TernListing {
   sessions: TernSession[];
+  /** The parked panes, which are in no tab. */
+  detached?: TernBlock[];
 }
 
-/** A block with the session and tab that hold it. */
+/** A block with the session and tab that hold it. A parked pane has neither. */
 export interface PlacedBlock {
+  session: TernSession | null;
+  tab: TernTab | null;
+  block: TernBlock;
+}
+
+/** A block in a tab, with the session and tab that hold it. */
+export interface TabBlock extends PlacedBlock {
   session: TernSession;
   tab: TernTab;
-  block: TernBlock;
 }
 
 interface CreatedBlock {
@@ -43,8 +59,14 @@ interface CreatedBlock {
 /** Where the macOS app bundle keeps the Tern binary. */
 export const TERN_APP_BIN = '/Applications/Tern.app/Contents/MacOS/tern';
 
-/** The Tern binary: `$TERN_BIN`, else the binary of the app bundle when the bundle is on disk, else `tern` from `PATH`. */
-export const ternBin = (appBin: string = TERN_APP_BIN): string => envVar('TERN_BIN') ?? (existsSync(appBin) ? appBin : 'tern');
+/** The executable that `$TERN_EXE` names, else undefined. */
+const ternExe = (): string | undefined => {
+  const exe = envVar('TERN_EXE');
+  return isString(exe) && isExecutableFile(exe) ? exe : undefined;
+};
+
+/** The Tern binary: `$TERN_BIN`, else `$TERN_EXE` (the `tern` that started the pane) when it names an executable file, else the binary of the app bundle when the bundle is on disk, else `tern` from `PATH`. */
+export const ternBin = (appBin: string = TERN_APP_BIN): string => envVar('TERN_BIN') ?? ternExe() ?? (existsSync(appBin) ? appBin : 'tern');
 
 const tern = async (args: string[]): Promise<string> => await must([ternBin(), ...args, '--json'], 'tern_failed');
 
@@ -52,6 +74,66 @@ const tern = async (args: string[]): Promise<string> => await must([ternBin(), .
 export const ls = async (): Promise<TernListing> =>
   // SAFETY: `tern ls --json` prints the TernListing layout.
   JSON.parse(await tern(['ls'])) as TernListing;
+
+/** A process that `tern process --json` reports. */
+export interface TernProcess {
+  pid: number;
+  name: string;
+  argv: string[];
+  cwd: string | null;
+}
+
+/** The program that Tern started in a block (`child`) and the process that holds its terminal (`foreground`). */
+export interface TernProcessSnapshot {
+  child: TernProcess | null;
+  foreground: TernProcess | null;
+}
+
+/** A block that `remove` found busy, with its tab, its session, and the name and the `pid` of the process that keeps it busy. A parked pane has no tab and no session. */
+export interface BusyBlock {
+  block: number;
+  tab: number | null;
+  session: number | null;
+  process: Pick<TernProcess, 'name' | 'pid'>;
+}
+
+/** One process of the output of `tern process --json`, before {@link isProcess} checks its fields. */
+interface RawProcess {
+  argv?: unknown;
+  cwd?: unknown;
+  name?: unknown;
+  pid?: unknown;
+}
+
+/** The part of the output of `tern process --json` that `tern-wt` reads. */
+interface RawSnapshot {
+  child?: unknown;
+  foreground?: unknown;
+}
+
+const isStringOrNull = (value: unknown): value is string | null => value === null || isString(value);
+
+/** Tells if `raw` has a safe integer `pid`, a string `name`, an array of strings `argv`, and a string or null `cwd`. */
+const isProcess = (raw: RawProcess): raw is TernProcess => Number.isSafeInteger(raw.pid) && isString(raw.name) && isStringList(raw.argv) && isStringOrNull(raw.cwd);
+
+const isProcessOrNull = (value: unknown): value is TernProcess | null => value === null || (isJsonObject(value) && isProcess(value));
+
+/** Reads what runs in `block` with `tern process <block> --json`. Each failure is `tern_failed` with `Cannot inspect block <block>: <cause>`. */
+export const processOf = async (block: number): Promise<TernProcessSnapshot> => {
+  try {
+    // SAFETY: `tern process --json` prints an object. JSON of a different type gives no `child` and no `foreground` below.
+    const raw = JSON.parse(await tern(['process', String(block)])) as RawSnapshot | null;
+    const child = raw?.child;
+    const foreground = raw?.foreground;
+    if (!isProcessOrNull(child) || !isProcessOrNull(foreground)) {
+      throw new Error('Invalid Tern process snapshot');
+    }
+    return { child, foreground };
+  } catch (error) {
+    // SAFETY: `tern` throws a CliError, `JSON.parse` a SyntaxError, and the check an Error.
+    throw new CliError('tern_failed', `Cannot inspect block ${block}: ${(error as Error).message}`);
+  }
+};
 
 const newBlock = async (args: string[]): Promise<number> => {
   // SAFETY: `tern new --json` prints the id of the new block in the `block` field.
@@ -98,21 +180,31 @@ export const waitForPrompt = async (block: number, seconds: number): Promise<boo
   return true;
 };
 
-const placedBlocks = (listing: TernListing): PlacedBlock[] => listing.sessions.flatMap(session => session.tabs.flatMap(tab => tab.blocks.map(block => ({ block, session, tab }))));
+const tabBlocks = (listing: TernListing): TabBlock[] => listing.sessions.flatMap(session => session.tabs.flatMap(tab => tab.blocks.map(block => ({ block, session, tab }))));
 
 const cwdOf = (block: TernBlock): string | null => (block.cwd === '' ? null : block.cwd);
 
-/** All blocks of `listing` whose `cwd` is `dir` or a directory in it. */
-export const blocksUnder = (listing: TernListing, dir: string): PlacedBlock[] =>
-  placedBlocks(listing).filter(({ block }) => {
-    const cwd = cwdOf(block);
-    return cwd !== null && isUnder(cwd, dir);
-  });
+const isIn = (dir: string, block: TernBlock): boolean => {
+  const cwd = cwdOf(block);
+  return cwd !== null && isUnder(cwd, dir);
+};
 
-/** The first session of `listing` with a block whose `cwd` is in the repository at `root`, or null. It calls `repoRoot` one time for each different `cwd`, not one time for each block. */
-export const sessionForRepo = async (listing: TernListing, root: string): Promise<TernSession | null> => {
-  const placed = placedBlocks(listing);
+/** All blocks of the tabs of `listing` whose `cwd` is `dir` or a directory in it. */
+export const blocksUnder = (listing: TernListing, dir: string): TabBlock[] => tabBlocks(listing).filter(({ block }) => isIn(dir, block));
+
+/** All blocks of `listing` whose `cwd` is `dir` or a directory in it: the blocks of the tabs, then the parked panes. */
+export const placedUnder = (listing: TernListing, dir: string): PlacedBlock[] => [
+  ...blocksUnder(listing, dir),
+  ...(listing.detached ?? []).filter(block => isIn(dir, block)).map(block => ({ block, session: null, tab: null })),
+];
+
+/**
+ * The first session of `listing` with a block that has its `cwd` in the repository at `root`, or null. A `cwd` in a checkout of `checkouts` counts for the repository
+ * of the folder that ovnfs opened the checkout on. It calls `repoRoot` one time for each different `cwd`, not one time for each block, at most 8 at the same time.
+ */
+export const sessionForRepo = async (listing: TernListing, root: string, checkouts: readonly OvnfsCheckout[]): Promise<TernSession | null> => {
+  const placed = tabBlocks(listing);
   const cwds = [...new Set(placed.map(({ block }) => cwdOf(block)))];
-  const roots = new Map(await Promise.all(cwds.map(async cwd => [cwd, cwd === null ? null : await repoRoot(cwd)] as const)));
+  const roots = new Map(await inspectItems(cwds, async cwd => [cwd, cwd === null ? null : await repoRoot(sourceDirOf(checkouts, cwd))] as const));
   return placed.find(({ block }) => roots.get(cwdOf(block)) === root)?.session ?? null;
 };

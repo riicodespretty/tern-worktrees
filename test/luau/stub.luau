@@ -20,6 +20,8 @@ export type CxOptions = {
 }
 export type Run = {
 	argv: { string },
+	-- The options of `tern.process.run`, such as `stdin`.
+	opts: any,
 	cb: (result: any, cx: any) -> (),
 	-- Calls `cb` with `stdout`, `stderr` (default empty) and `status` (default 0), and passes `cx` as given, also when
 	-- it is nil.
@@ -48,8 +50,10 @@ export type Harness = {
 	kv: { [string]: any },
 	clock: number,
 	timers: { Timer },
-	-- The `tern.chrome.status` formatter, and how many times `tern.chrome.refresh` ran.
+	-- The `tern.chrome.status` formatter, the widgets that `tern.chrome.widget` registered by id, and how many times
+	-- `tern.chrome.refresh` ran.
 	formatter: ((pane: any) -> any)?,
+	widgets: { [string]: any },
 	refreshes: number,
 	answer: (self: Harness, verb: string, stdout: string, status: number?, cx: any?, stderr: string?) -> (),
 	take: (self: Harness, verb: string) -> { Run },
@@ -61,6 +65,7 @@ export type Harness = {
 	pending: (self: Harness, verb: string) -> { string },
 	pending_line: (self: Harness, verb: string) -> string,
 	status: (self: Harness, cwd: string?) -> any,
+	view: (self: Harness, id: string, cwd: string?) -> any,
 }
 
 -- The overrides of `Stub.answer`: top-level keys and their values, or a function that changes the decoded answer.
@@ -78,7 +83,7 @@ type Record = { id: number, name: string, tabs: { number } }
 -- Returns a fake WindowCx for the panes in `panes`. Each `pick` and `prompt` request goes into `cx.asked`. A
 -- request keeps its options in `opts` and its `:next` callback in `next`. To answer a request, the test calls
 -- `next` with `(result, err, cx)`. Each `cx:run(pane, text)` goes into `cx.typed`. `cx.settings:get(key)` returns
--- `opts.settings[key]`, else nil.
+-- `opts.settings[key]`, else nil. `cx.agents:list()` returns `cx.agentBlocks`, else `{}`.
 --
 -- The fake window keeps its state over `panes`, which holds the panes and their tabs:
 -- - `cx.records`: the sessions from `opts.sessions` (default one session `{ id = 1, name = "main" }`), each with its
@@ -247,6 +252,11 @@ function Stub.cx(panes: { Pane }, focused: number?, opts: CxOptions?): any
 		settings = {
 			get = function(_self: any, key: string): any
 				return settings[key]
+			end,
+		},
+		agents = {
+			list = function(_self: any): { any }
+				return cx.agentBlocks or {}
 			end,
 		},
 		session = {
@@ -544,6 +554,16 @@ function Stub.load(opts: Options): Harness
 	local files: { [string]: string } = opts.files or {}
 	local defaultCx = opts.cx
 	local formatting = false
+	-- Runs a chrome formatter with `pane`. `tern.chrome.refresh` raises an error while it runs, as it does in Tern.
+	local function run_formatter(fn: (pane: any) -> any, pane: any): any
+		formatting = true
+		local ok, result = pcall(fn, pane)
+		formatting = false
+		if not ok then
+			error(result, 0)
+		end
+		return result
+	end
 	local loaded: Harness = {
 		commands = {},
 		overrides = {},
@@ -553,6 +573,7 @@ function Stub.load(opts: Options): Harness
 		kv = opts.kv or {},
 		clock = 0,
 		timers = {},
+		widgets = {},
 		refreshes = 0,
 		answer = function(self: Harness, verb: string, stdout: string, status: number?, cx: any?, stderr: string?)
 			local answerCx = cx or defaultCx or lastCx
@@ -635,18 +656,20 @@ function Stub.load(opts: Options): Harness
 		pending_line = function(self: Harness, verb: string): string
 			return table.concat(self:pending(verb), "; ")
 		end,
-		-- Runs the status formatter for a focused pane in `cwd`. `tern.chrome.refresh` raises an error while the
-		-- formatter runs, as it does in Tern.
+		-- Runs the status formatter for a focused pane in `cwd`.
 		status = function(self: Harness, cwd: string?): any
 			local formatter = self.formatter
 			assert(formatter ~= nil, "no status formatter registered")
-			formatting = true
-			local ok, result = pcall(formatter, { pane = 1, cwd = cwd, program = "zsh", busy = false })
-			formatting = false
-			if not ok then
-				error(result, 0)
-			end
-			return result
+			return run_formatter(formatter, { pane = 1, cwd = cwd, program = "zsh", busy = false })
+		end,
+		-- Runs the `render` of widget `id` for a focused pane in `cwd`, or for no focused pane when `cwd` is nil.
+		view = function(self: Harness, id: string, cwd: string?): any
+			local spec = self.widgets[id]
+			assert(spec ~= nil, `no widget {id} registered`)
+			return run_formatter(
+				spec.render,
+				if cwd == nil then nil else { pane = 1, cwd = cwd, program = "zsh", busy = false }
+			)
 		end,
 	}
 	if opts.cx ~= nil then
@@ -702,8 +725,8 @@ function Stub.load(opts: Options): Harness
 			end,
 		},
 		process = {
-			run = function(argv: { string }, _opts: any, cb: (result: any, cx: any) -> ())
-				table.insert(loaded.runs, { argv = argv, cb = cb, respond = respond })
+			run = function(argv: { string }, opts: any, cb: (result: any, cx: any) -> ())
+				table.insert(loaded.runs, { argv = argv, opts = opts, cb = cb, respond = respond })
 			end,
 		},
 		json = {
@@ -732,6 +755,15 @@ function Stub.load(opts: Options): Harness
 		chrome = {
 			status = function(fn: (pane: any) -> any)
 				loaded.formatter = fn
+			end,
+			-- Raises on a bad id, a missing name or a missing render, as Tern does.
+			widget = function(id: string, spec: any)
+				assert(string.match(id, "^[a-z][a-z0-9%-]*$") ~= nil and #id <= 32, `tern.chrome.widget: bad id {id}`)
+				assert(
+					type(spec) == "table" and type(spec.name) == "string" and type(spec.render) == "function",
+					"tern.chrome.widget: missing name or render"
+				)
+				loaded.widgets[id] = spec
 			end,
 			refresh = function()
 				if formatting then

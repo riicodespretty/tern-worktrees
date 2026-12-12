@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="850" height="220" viewBox="0 0 850 220" role="img" aria-labelledby="title desc">
+  <title id="title">tern-worktrees</title>
+  <desc id="desc">Git worktrees as Tern tabs, for you and your agents.</desc>
+  <defs>
+    <linearGradient id="glyph" gradientUnits="userSpaceOnUse" x1="3" y1="21" x2="21" y2="3">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#ff7eb6"/>
+    </linearGradient>
+    <linearGradient id="word" gradientUnits="userSpaceOnUse" x1="210" y1="0" x2="810" y2="0">
+      <stop offset="0" stop-color="#ff7eb6"/>
+      <stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(40 38) scale(6)" fill="none" stroke="url(#glyph)" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="6" y1="3" x2="6" y2="15"/>
+    <circle cx="18" cy="6" r="3"/>
+    <circle cx="6" cy="18" r="3"/>
+    <path d="M18 9a9 9 0 0 1-9 9"/>
+  </g>
+  <text x="210" y="124" textLength="600" lengthAdjust="spacingAndGlyphs" fill="url(#word)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="72" font-weight="700" letter-spacing="-1">tern-worktrees</text>
+  <text x="212" y="172" textLength="596" lengthAdjust="spacing" fill="#9da7b3" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="24">Git worktrees as Tern tabs, for you and your agents.</text>
+</svg>

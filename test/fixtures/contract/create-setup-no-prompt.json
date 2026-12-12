@@ -1,6 +1,7 @@
 {
   "branch": "feature/x",
   "carried": [],
+  "kind": "linked",
   "owner": "tern",
   "path": "{{worktree}}",
   "repo": "{{repo}}",

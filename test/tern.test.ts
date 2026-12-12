@@ -4,9 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { repoRoot } from '../src/git.ts';
 import type { TernBlock } from '../src/tern.ts';
 import { blocksUnder, close, focus, ls, newSession, newTab, rename, sessionForRepo, TERN_APP_BIN, ternBin, typeInto, waitForPrompt } from '../src/tern.ts';
-import { FIXTURE_BIN, tempDir, ternLog, tmpRepo, useSandbox, writeTernListing } from './helpers.ts';
+import { addFakeCheckout, FIXTURE_BIN, tempDir, ternLog, tmpRepo, useSandbox, writeTernListing } from './helpers.ts';
 
-const block = (id: number, cwd: string | null): TernBlock => ({ cwd, id, title: `block ${id}` });
+const block = (id: number, cwd: string | null): TernBlock => ({ cwd, id, program: 'sh', title: `block ${id}` });
 
 describe('tern', () => {
   beforeEach(() => {
@@ -14,9 +14,23 @@ describe('tern', () => {
   });
 
   describe(ternBin, () => {
-    it('prefers TERN_BIN, then the app bundle, then PATH', () => {
+    it('prefers TERN_BIN, then TERN_EXE, then the app bundle, then PATH', () => {
+      const exe = path.join(FIXTURE_BIN, 'omp');
+      expect(ternBin()).toBe(path.join(FIXTURE_BIN, 'tern'));
+      vi.stubEnv('TERN_EXE', exe);
       expect(ternBin()).toBe(path.join(FIXTURE_BIN, 'tern'));
       vi.stubEnv('TERN_BIN', '');
+      expect(ternBin(path.join(FIXTURE_BIN, 'gh'))).toBe(exe);
+      vi.stubEnv('TERN_EXE', '');
+      expect([ternBin(path.join(FIXTURE_BIN, 'gh')), ternBin('/nonexistent/tern')]).toStrictEqual([path.join(FIXTURE_BIN, 'gh'), 'tern']);
+    });
+
+    it.each([
+      ['a missing file', '/nonexistent/tern'],
+      ['a directory', FIXTURE_BIN],
+    ])('skips a TERN_EXE that names %s', (_name, exe) => {
+      vi.stubEnv('TERN_BIN', '');
+      vi.stubEnv('TERN_EXE', exe);
       expect([ternBin(path.join(FIXTURE_BIN, 'gh')), ternBin('/nonexistent/tern')]).toStrictEqual([path.join(FIXTURE_BIN, 'gh'), 'tern']);
     });
 
@@ -122,7 +136,7 @@ describe('tern', () => {
       const cwdRoot = await repoRoot(process.cwd());
       expect(cwdRoot).not.toBeNull();
       expect(blocksUnder(listing, process.cwd())).toStrictEqual([]);
-      await expect(sessionForRepo(listing, String(cwdRoot))).resolves.toBeNull();
+      await expect(sessionForRepo(listing, String(cwdRoot), [])).resolves.toBeNull();
     });
   });
 
@@ -135,11 +149,18 @@ describe('tern', () => {
       const second = { id: 3, name: 'second', tabs: [{ blocks: [block(20, plain), block(21, repo.dir)], id: 4, name: 'b' }] };
       const third = { id: 5, name: 'third', tabs: [{ blocks: [block(30, repo.dir)], id: 6, name: 'c' }] };
       const listing = { sessions: [first, second, third] };
-      await expect(Promise.all([sessionForRepo(listing, repo.dir), sessionForRepo(listing, otherRepo.dir), sessionForRepo(listing, tempDir('none'))])).resolves.toStrictEqual([
-        second,
-        first,
-        null,
-      ]);
+      await expect(
+        Promise.all([sessionForRepo(listing, repo.dir, []), sessionForRepo(listing, otherRepo.dir, []), sessionForRepo(listing, tempDir('none'), [])]),
+      ).resolves.toStrictEqual([second, first, null]);
+    });
+
+    it('finds a session whose only block is in a checkout of the repo when that checkout is passed', async () => {
+      const repo = await tmpRepo('aoyama');
+      const checkout = await addFakeCheckout(repo.dir, 'aoyama-b');
+      const work = { id: 1, name: 'work', tabs: [{ blocks: [block(10, checkout)], id: 2, name: 'a' }] };
+      const listing = { sessions: [work] };
+      const checkouts = [{ git: true, name: 'aoyama-b', path: checkout, source: repo.dir }];
+      await expect(Promise.all([sessionForRepo(listing, repo.dir, checkouts), sessionForRepo(listing, repo.dir, [])])).resolves.toStrictEqual([work, null]);
     });
   });
 });

@@ -31,17 +31,20 @@ export const isExecutableFile = (file: string): boolean => {
   }
 };
 
-/** The omp binary: `$TERN_WT_OMP` when it is set, else `omp` from the absolute directories of `PATH`. Null when that file is not an executable file. */
-export const findOmp = (): string | null => {
-  const configured = process.env.TERN_WT_OMP;
+/** The executable `name`: `$<envVar>` when it is set and not empty, else `name` from the absolute directories of `PATH`. Null when that file is not an executable file. */
+export const findExecutable = (envVar: string, name: string): string | null => {
+  const configured = process.env[envVar];
   const candidates =
     configured !== undefined && configured !== ''
       ? [configured]
       : process.env.PATH?.split(path.delimiter)
           .filter(dir => path.isAbsolute(dir))
-          .map(dir => path.join(dir, 'omp'));
+          .map(dir => path.join(dir, name));
   return candidates?.find(isExecutableFile) ?? null;
 };
+
+/** The omp binary: `$TERN_WT_OMP` when it is set and not empty, else `omp` from the absolute directories of `PATH`. Null when that file is not an executable file. */
+export const findOmp = (): string | null => findExecutable('TERN_WT_OMP', 'omp');
 
 const parseSettings = (stdout: string): OmpSettings | null => {
   try {

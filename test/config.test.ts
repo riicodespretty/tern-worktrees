@@ -1,9 +1,13 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { loadConfig, setupCommands } from '../src/config.ts';
+import { loadConfig, rebuildableSegments, setupCommands } from '../src/config.ts';
 import { CliError } from '../src/proc.ts';
 import { useSandbox } from './helpers.ts';
+
+const SEGMENTS = 'expected an array of path segments, each not empty, without "/", and not "." or ".."';
+
+const FIX_LABELS = ['bug', 'fix', 'regression', 'hotfix'];
 
 let file = '';
 
@@ -28,7 +32,15 @@ describe('config', () => {
 
   describe(loadConfig, () => {
     it('gives the defaults without a file', () => {
-      expect(loadConfig()).toStrictEqual({ cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' });
+      expect(loadConfig()).toStrictEqual({
+        checkout: 'auto',
+        cloneRoot: '/home/me/Developer',
+        hotkeys: { new: ['cmd+shift+w'] },
+        issueBranch: { fixLabels: FIX_LABELS },
+        rebuildable: {},
+        setup: {},
+        teardown: 'worktree+merged-branch',
+      });
     });
 
     it('gives fresh default arrays', () => {
@@ -41,27 +53,68 @@ describe('config', () => {
     });
 
     it.each([
-      ['{"teardown":"worktree"}', { cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree' }],
-      ['{"teardown":"worktree+merged-branch"}', { cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"teardown":"worktree"}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree' }],
+      [
+        '{"teardown":"worktree+merged-branch"}',
+        { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' },
+      ],
       [
         '{"cloneRoot":"/src","hotkeys":{"new":["ctrl+g","alt+w"]},"teardown":"worktree+branch"}',
-        { cloneRoot: '/src', hotkeys: { new: ['ctrl+g', 'alt+w'] }, setup: {}, teardown: 'worktree+branch' },
+        { checkout: 'auto', cloneRoot: '/src', hotkeys: { new: ['ctrl+g', 'alt+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+branch' },
       ],
-      ['{"cloneRoot":"~/src"}', { cloneRoot: '/home/me/src', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"hotkeys":{}}', { cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, setup: {}, teardown: 'worktree+merged-branch' }],
-      ['{"hotkeys":{"new":[]}}', { cloneRoot: '/home/me/Developer', hotkeys: { new: [] }, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"cloneRoot":"~/src"}', { checkout: 'auto', cloneRoot: '/home/me/src', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"hotkeys":{}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' }],
+      ['{"hotkeys":{"new":[]}}', { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: [] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' }],
+      [
+        '{"checkout":"linked"}',
+        { checkout: 'linked', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' },
+      ],
+      [
+        '{"checkout":"auto"}',
+        { checkout: 'auto', cloneRoot: '/home/me/Developer', hotkeys: { new: ['cmd+shift+w'] }, rebuildable: {}, setup: {}, teardown: 'worktree+merged-branch' },
+      ],
       [
         '{"setup":{"Virtusize/Aoyama":["npm ci","npm test"],"me/empty":[]}}',
         {
+          checkout: 'auto',
           cloneRoot: '/home/me/Developer',
           hotkeys: { new: ['cmd+shift+w'] },
+          rebuildable: {},
           setup: { 'me/empty': [], 'virtusize/aoyama': ['npm ci', 'npm test'] },
+          teardown: 'worktree+merged-branch',
+        },
+      ],
+      [
+        '{"rebuildable":{"Virtusize/Aoyama":["test-results","server.log"],"me/empty":[]}}',
+        {
+          checkout: 'auto',
+          cloneRoot: '/home/me/Developer',
+          hotkeys: { new: ['cmd+shift+w'] },
+          rebuildable: { 'me/empty': [], 'virtusize/aoyama': ['test-results', 'server.log'] },
+          setup: {},
           teardown: 'worktree+merged-branch',
         },
       ],
     ])('overrides only the keys in %s', (text, expected) => {
       write(text);
-      expect(loadConfig()).toStrictEqual(expected);
+      expect(loadConfig()).toStrictEqual({ ...expected, issueBranch: { fixLabels: FIX_LABELS } });
+    });
+
+    it.each([
+      ['{}', FIX_LABELS],
+      ['{"fixLabels":["Defect","urgent"]}', ['Defect', 'urgent']],
+      ['{"fixLabels":[]}', []],
+    ])('reads the issue branch options %s', (options, fixLabels) => {
+      write(`{"issueBranch":${options}}`);
+      expect(loadConfig().issueBranch).toStrictEqual({ fixLabels });
+    });
+
+    it('gives fresh default fix labels for missing and partial issue branch options', () => {
+      loadConfig().issueBranch.fixLabels.push('first');
+      write('{"issueBranch":{}}');
+      expect(loadConfig().issueBranch.fixLabels).toStrictEqual(FIX_LABELS);
+      loadConfig().issueBranch.fixLabels.push('second');
+      expect(loadConfig().issueBranch.fixLabels).toStrictEqual(FIX_LABELS);
     });
 
     it('rejects invalid JSON', () => {
@@ -90,6 +143,8 @@ describe('config', () => {
       ['"text"', '(root): expected an object'],
       ['{"teardown":"all"}', 'teardown: expected one of worktree, worktree+merged-branch, worktree+branch'],
       ['{"teardown":1}', 'teardown: expected one of worktree, worktree+merged-branch, worktree+branch'],
+      ['{"checkout":"ovnfs"}', 'checkout: expected one of auto, linked'],
+      ['{"checkout":true}', 'checkout: expected one of auto, linked'],
       ['{"cloneRoot":""}', 'cloneRoot: expected a non-empty string'],
       ['{"cloneRoot":3}', 'cloneRoot: expected a non-empty string'],
       ['{"cloneRoot":"relative/dir"}', 'cloneRoot: expected an absolute path or a path that starts with ~'],
@@ -100,6 +155,14 @@ describe('config', () => {
       ['{"hotkeys":{"new":"ctrl+b>w"}}', 'hotkeys.new: expected an array of strings'],
       ['{"hotkeys":{"new":["ctrl+b>w",2]}}', 'hotkeys.new: expected an array of strings'],
       ['{"hotkeys":{"new":[],"close":[]}}', 'hotkeys.close: unknown key'],
+      ['{"issueBranch":null}', 'issueBranch: expected an object'],
+      ['{"issueBranch":[]}', 'issueBranch: expected an object'],
+      ['{"issueBranch":true}', 'issueBranch: expected an object'],
+      ['{"issueBranch":{"fixLabels":"bug"}}', 'issueBranch.fixLabels: expected an array of strings'],
+      ['{"issueBranch":{"fixLabels":["bug",2]}}', 'issueBranch.fixLabels: expected an array of strings'],
+      ['{"issueBranch":{"fixLabels":null}}', 'issueBranch.fixLabels: expected an array of strings'],
+      ['{"issueBranch":{"linkOnGitHub":true}}', 'issueBranch.linkOnGitHub: unknown key'],
+      ['{"issueBranch":{"extra":true}}', 'issueBranch.extra: unknown key'],
       ['{"setup":[]}', 'setup: expected an object'],
       ['{"setup":null}', 'setup: expected an object'],
       ['{"setup":"npm ci"}', 'setup: expected an object'],
@@ -111,6 +174,16 @@ describe('config', () => {
       ['{"setup":{"me/aoyama":["npm ci\\nnpm test"]}}', 'setup.me/aoyama: expected commands without line breaks'],
       ['{"setup":{"me/aoyama":["npm ci","npm test\\r"]}}', 'setup.me/aoyama: expected commands without line breaks'],
       ['{"setup":{"Me/Aoyama":["npm ci"],"me/aoyama":["npm test"]}}', 'setup.me/aoyama: duplicates setup.Me/Aoyama'],
+      ['{"rebuildable":[]}', 'rebuildable: expected an object'],
+      ['{"rebuildable":null}', 'rebuildable: expected an object'],
+      ['{"rebuildable":{"aoyama":["x"]}}', 'rebuildable.aoyama: expected <owner>/<name>'],
+      ['{"rebuildable":{"me/aoyama":"x"}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x",3]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x",""]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x","."]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x",".."]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"me/aoyama":["x","a/b"]}}', `rebuildable.me/aoyama: ${SEGMENTS}`],
+      ['{"rebuildable":{"Me/Aoyama":["x"],"me/aoyama":["y"]}}', 'rebuildable.me/aoyama: duplicates rebuildable.Me/Aoyama'],
       ['{"teardown":"worktree","extra":true}', 'extra: unknown key'],
     ])('rejects %s', (text, reason) => {
       write(text);
@@ -132,6 +205,23 @@ describe('config', () => {
     it('gives an empty list for an empty command list', () => {
       write('{"setup":{"me/empty":[]}}');
       expect(setupCommands(loadConfig(), { name: 'empty', owner: 'me' })).toStrictEqual([]);
+    });
+  });
+
+  describe(rebuildableSegments, () => {
+    it('matches the name with owner and ignores the difference between uppercase and lowercase letters', () => {
+      write('{"rebuildable":{"Virtusize/Aoyama":["test-results"]}}');
+      expect(rebuildableSegments(loadConfig(), { name: 'aoyama', owner: 'VIRTUSIZE' })).toStrictEqual(['test-results']);
+    });
+
+    it('gives an empty list for a repository without a GitHub origin', () => {
+      write('{"rebuildable":{"Virtusize/Aoyama":["test-results"]}}');
+      expect(rebuildableSegments(loadConfig(), null)).toStrictEqual([]);
+    });
+
+    it('gives an empty list for a repository that the options file does not list', () => {
+      write('{"rebuildable":{"Virtusize/Aoyama":["test-results"]}}');
+      expect(rebuildableSegments(loadConfig(), { name: 'repo', owner: 'other' })).toStrictEqual([]);
     });
   });
 });

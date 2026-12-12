@@ -1,6 +1,9 @@
 {
+  "checkout": "auto",
   "cloneRoot": "{{home}}/Developer",
   "hotkeys": { "new": ["cmd+shift+w"] },
+  "issueBranch": { "fixLabels": ["bug", "fix", "regression", "hotfix"] },
+  "rebuildable": {},
   "setup": {},
   "teardown": "worktree+merged-branch"
 }

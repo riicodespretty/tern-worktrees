@@ -1,5 +1,6 @@
 import { loadConfig } from './config.ts';
 import { CliError } from './proc.ts';
+import { commandHelp, overview } from './usage.ts';
 
 /** What the process prints and how it exits. */
 export interface CliResult {
@@ -56,10 +57,34 @@ const toCliError = (cause: unknown): CliError => {
   return new CliError(code?.startsWith('ERR_PARSE_ARGS_') === true ? 'bad_args' : 'git_failed', cause.message);
 };
 
-/** Runs one `tern-wt` command and returns its JSON output and exit code. A failure gives the error envelope. */
+const HELP_FLAGS = new Set(['--help', '-h']);
+
+/** The help text that `name` and `args` ask for, or null when they ask for none. `help <topic>` with a topic that is not a command throws `bad_args`. A help flag after `--` belongs to the command. */
+const helpFor = (name: string, args: string[]): string | null => {
+  if (name === '' || name === 'help' || HELP_FLAGS.has(name)) {
+    const topic = name === 'help' ? args.at(0) : undefined;
+    if (topic === undefined) {
+      return overview();
+    }
+    const help = commandHelp(topic);
+    if (help === null) {
+      throw new CliError('bad_args', `unknown command ${topic}`);
+    }
+    return help;
+  }
+  const end = args.indexOf('--');
+  const flags = end === -1 ? args : args.slice(0, end);
+  return flags.some(arg => HELP_FLAGS.has(arg)) ? commandHelp(name) : null;
+};
+
+/** Runs one `tern-wt` command and returns its JSON output and exit code, or the help text that `argv` asks for. A failure gives the error envelope. */
 export const main = async (argv: string[], load: CommandLoader = loadCommand): Promise<CliResult> => {
   const [name = '', ...args] = argv;
   try {
+    const help = helpFor(name, args);
+    if (help !== null) {
+      return { code: 0, stderr: '', stdout: help };
+    }
     loadConfig();
     const command = await load(name);
     const result = await command.run(args);

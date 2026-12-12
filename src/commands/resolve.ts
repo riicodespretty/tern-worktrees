@@ -1,33 +1,44 @@
 import path from 'node:path';
 import { parseArgs } from 'node:util';
+import { loadConfig } from '../config.ts';
 import { repoRoot } from '../git.ts';
 import { readOrigin } from '../github.ts';
+import { inspectItems } from '../inspection-pool.ts';
+import { knownCheckouts, sourceDirOf } from '../ovnfs.ts';
+import type { OvnfsCheckout } from '../ovnfs.ts';
+import { expandHome } from '../paths.ts';
+import { repoKey } from '../repo-ref.ts';
 
-/** The repository that holds a directory, with null values when the directory is not in a repository. */
+/**
+ * The repository that holds a directory, with null values when the directory is not in a repository. `origin` is the name with owner of the
+ * GitHub repository that the `origin` remote names, in lowercase, or null for a repository without a GitHub `origin`.
+ */
 export interface ResolvedDir {
   dir: string;
   root: string | null;
   name: string | null;
+  origin: string | null;
   owner: string | null;
 }
 
-const resolveDir = async (dir: string): Promise<ResolvedDir> => {
-  const root = await repoRoot(dir);
+const resolveDir = async (all: readonly OvnfsCheckout[], dir: string): Promise<ResolvedDir> => {
+  const root = await repoRoot(sourceDirOf(all, expandHome(dir)));
   if (root === null) {
-    return { dir, name: null, owner: null, root: null };
+    return { dir, name: null, origin: null, owner: null, root: null };
   }
   const { github } = await readOrigin(root);
-  return { dir, name: path.basename(root), owner: github?.owner ?? null, root };
+  return { dir, name: path.basename(root), origin: github === null ? null : repoKey(github), owner: github?.owner ?? null, root };
 };
 
-/** `resolve <dir>...`: the repository root, name and GitHub owner of each directory. Each distinct directory resolves once. */
+/**
+ * `resolve <dir>...`: for each directory, the root and name of its repository, and the GitHub owner and origin. A leading `~` is the home
+ * directory, and `dir` gives the directory as passed. Each distinct directory resolves once, at most 8 at the same time.
+ * A dir in an ovnfs checkout gives the main checkout of the folder that ovnfs opened the checkout on.
+ */
 export const run = async (args: string[]): Promise<{ repos: ResolvedDir[] }> => {
   const { positionals } = parseArgs({ allowPositionals: true, args, options: {} });
-  const byDir = new Map<string, Promise<ResolvedDir>>();
-  const repos = positionals.map(async dir => {
-    const resolving = byDir.get(dir) ?? resolveDir(dir);
-    byDir.set(dir, resolving);
-    return await resolving;
-  });
-  return { repos: await Promise.all(repos) };
+  const all = await knownCheckouts(loadConfig());
+  const unique = [...new Set(positionals)];
+  const resolved = await inspectItems(unique, async dir => await resolveDir(all, dir));
+  return { repos: positionals.map(dir => resolved[unique.indexOf(dir)]) };
 };

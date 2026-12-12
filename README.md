@@ -1,29 +1,56 @@
-# tern-worktrees
+<div align="center">
 
-Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, in three parts:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.svg">
+  <img src="docs/assets/banner-light.svg" alt="tern-worktrees" width="800">
+</picture>
 
-- The `tern-worktrees` Tern plugin. `cmd+shift+w` (W for worktree) opens the branch picker, and the branch you pick opens as a worktree tab. The command palette also lists the branches and pull requests of the current repository as worktree rows. When you close a worktree tab, a Tern picker offers to keep the worktree or tear it down.
-- The `tern-wt` CLI, the one implementation of each git and GitHub step. The plugin runs it, and agents run it directly.
-- The `tern-worktrees` omp skill, the contract that agents follow.
+Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your agents.
 
-Each tern-managed worktree lives in the worktree root, at `<root>/<repo>/<slug>`. The slug is the branch name with each `/` changed to `-`. The worktree root is `$TERN_WT_HOME/worktrees` when you set `TERN_WT_HOME`, else the omp worktree root when omp is installed, else `~/.tern-wt/worktrees`. See [Work with omp](#work-with-omp).
+[![Latest release](https://img.shields.io/github/v/release/riicodespretty/tern-worktrees?style=for-the-badge&color=ff7eb6&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/releases/latest)
+[![CI status](https://img.shields.io/github/actions/workflow/status/riicodespretty/tern-worktrees/ci.yml?event=push&label=CI&style=for-the-badge&color=ed81c4&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/riicodespretty/tern-worktrees?style=for-the-badge&color=dc83d1&labelColor=1e1b2e)](LICENSE)
+[![Tern 0.9.40+](https://img.shields.io/badge/Tern-0.9.40%2B-ca86df?style=for-the-badge&labelColor=1e1b2e)](https://docs.stencil.so/tern)
+[![100% coverage · 100% mutation score](https://img.shields.io/badge/100%25%20coverage%20%C2%B7%20100%25%20mutation%20score-b988ec?style=for-the-badge&labelColor=1e1b2e)](stryker.config.json)
+[![Agent skill included](https://img.shields.io/badge/Agent%20skill%20included-a78bfa?style=for-the-badge&labelColor=1e1b2e)](skills/tern-worktrees/SKILL.md)
 
-## Requirements
+[Usage](docs/Usage.md) · [Options file](docs/Options-file.md) · [Worktree variables](docs/Worktree-variables.md) · [omp and ovnfs](docs/Work-with-omp-and-ovnfs.md) · [Command line](docs/Command-line.md)
 
-- Tern 0.8.0 or a newer version.
-- [bun](https://bun.sh).
-- git.
-- [gh](https://cli.github.com), logged in (`gh auth login`).
+</div>
 
-## Install
+<p align="center">
+  <img src="docs/assets/hero.gif" alt="cmd+shift+w opens the branch picker, the user selects a branch, and its worktree opens as a new Tern tab" width="800">
+</p>
+
+## ✨ Features
+
+<table>
+  <tr>
+    <td width="33%" valign="top">🌿 <b>Branch picker</b><br>Press <code>cmd+shift+w</code> to see the branches of a repository and its pull requests that are still open. The one you pick opens as a worktree tab.</td>
+    <td width="33%" valign="top">🎫 <b>From an issue</b><br>Select <code>From issue…</code> to turn a GitHub issue into a <code>fix/</code> or <code>feat/</code> branch with its worktree tab.</td>
+    <td width="33%" valign="top">⚡ <b>ovnfs checkouts</b><br>With ovnfs installed, each new worktree is a checkout that starts with the ignored files of the main checkout, for example <code>.env</code>. Set <code>checkout</code> to <code>linked</code> in the options file to turn this off.</td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">🛡️ <b>Teardown that keeps your work</b><br>Close a worktree tab to keep or tear down the worktree, and work to lose, for example an ignored <code>.env</code>, stops the teardown.</td>
+    <td width="33%" valign="top">📍 <b>Worktree widget</b><br>Put the worktree widget in the widget bar to see the branch and the number of changed files of the worktree that has the focus.</td>
+    <td width="33%" valign="top">🤖 <b>Same CLI for agents</b><br>A worktree that an agent makes with <code>tern-wt create</code> opens as a tab that you see, unless the agent passes <code>--no-tab</code>.</td>
+  </tr>
+</table>
+
+## 🚀 Quick start
+
+Install Tern 0.9.40, [Bun](https://bun.sh), git 2.36 and [gh](https://cli.github.com) 2.94.0, or a newer version of each. Run `gh auth login` one time. omp and ovnfs are optional.
 
 ```sh
 tern plugin install github.com/riicodespretty/tern-worktrees
 ```
 
-Each time Tern loads the plugin in a window, the plugin runs `tern-wt setup` from its installed copy: when the window starts, and when `tern plugin install` adds or updates the plugin in an open window. `setup` links `~/.local/bin/tern-wt` to the CLI and `~/.omp/agent/skills/tern-worktrees` to the skill, the two in that copy. When it makes or changes a link, the toast `Linked tern-wt and the tern-worktrees skill` shows. When the links are correct, no toast shows. When a file or a folder that is not a symbolic link is at a link path, `setup` changes nothing, and a `Setup failed: …` toast gives the path.
+1. When Tern loads the plugin, it links `~/.local/bin/tern-wt` and the agent skill. The toast `Linked tern-wt and the tern-worktrees skill` then shows. Put `~/.local/bin` on your `PATH`. Then your shell and your agents find `tern-wt`.
+2. In a Tern pane of a git repository, press `cmd+shift+w` to open the branch picker.
+3. Select a branch or a pull request and press Enter. Its worktree opens as a tab in the session of the repository.
 
-Put `~/.local/bin` on your `PATH`, so that your shell and your agents find `tern-wt`.
+<details>
+<summary>Update or remove the plugin, and where tern-wt finds Bun</summary>
 
 To update the plugin, run:
 
@@ -35,182 +62,85 @@ To remove the plugin, remove it from Tern, then delete the two links:
 
 ```sh
 tern plugin remove tern-worktrees
-rm ~/.local/bin/tern-wt ~/.omp/agent/skills/tern-worktrees
+rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 ```
 
-## Usage
+An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. When that link is there, the plugin offers to remove it. `tern plugin remove` keeps the plugin data folder with the options file.
 
-### Open a worktree tab
+`bin/tern-wt` runs the `bun` of `PATH`. Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of your login shell. When that `PATH` has no `bun`, `bin/tern-wt` looks for `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
 
-1. Press `cmd+shift+w`. The branch picker opens over the focused pane, for the repository of the current session. When the current session has no repository, the repo picker opens first.
-2. Type to filter. The branch picker lists `New branch…`, `Other repo…`, the open pull requests, then the branches. The label of a pull request row is `#<n> <title> · <branch>`, so you can also find the row when you type part of its branch name. A branch with a worktree shows `worktree` in dim text adjacent to its name. The filter reads only the row name, not the dim text.
-3. Press Enter on a branch or a pull request. To start a new branch from `origin/<default>`, press Enter on `New branch…`. Type the branch name, then press Enter. When `tern-wt` refuses the name, a toast tells you why. The prompt then opens again and shows the name that you typed. If you press Escape, or press Enter with no name, the plugin makes no branch.
+</details>
 
-The first open of the branch picker for a repository in a Tern window waits for its branches and pull requests, with a `Loading branches…` toast. When the list is ready, a `Branches loaded` toast replaces it. Each subsequent open shows the last list at once and gets a new list in the background, with a `Refreshing branches…` toast. When the new list is ready, a toast tells you to reopen the picker to see the changes, or that it found no changes. When the refresh fails, an error toast gives the cause.
+## 📸 Screenshots
 
-While `tern-wt` makes the worktree, a `Creating worktree <branch>…` toast shows, or `Reusing worktree <branch>…` when the branch has a worktree. When it is done, a `Created worktree` or `Reused worktree` toast replaces it. The worktree tab opens with the name of the branch, in the session of its repository, else in a new session named after the repository. When the worktree has a tab, the plugin focuses that tab. The `Created worktree` or `Reused worktree` toast shows when the tab opens, before the plugin types the setup line. When the setup line cannot run, a `Setup not run: …` toast then replaces it and stays.
+<p align="center">
+  <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="800">
+</p>
 
-When the main checkout of the repository has the branch that you picked, the plugin opens the main checkout. An `Opening main checkout…` toast shows, then an `Opened main checkout` toast replaces it. The plugin focuses the tab of the main checkout, else it opens a tab there. The plugin does not move the main checkout, and the tab of the main checkout is not a worktree tab, so its close opens no teardown picker.
+The branch picker shows `New branch…`, `From issue…`, `Other repo…` and `Refresh list` first, then the open pull requests and the branches.
 
-Each picker, prompt and confirmation of the plugin uses the Tern picker or the Tern prompt. In a picker, a path in your home folder starts with `~`.
+<p align="center">
+  <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the worktree widget showing feat/checkout-flow · 2" width="800">
+</p>
 
-### Open a worktree from the command palette
+The worktree widget shows the branch of the worktree that has the focus, with its 2 changed files.
 
-In a pane of a repository or of one of its worktrees, the command palette (`cmd+shift+p`) shows the `Worktrees` group. This group has a worktree row for each branch and each open pull request:
+<p align="center">
+  <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="800">
+</p>
 
-- `<repo>: <branch>`, with ` · worktree` at the end when the branch has a worktree.
-- `<repo>: #<n> <title>` for a pull request.
+When you close a worktree tab, the teardown picker opens. Keep worktree is the first item, so Enter keeps the worktree.
 
-Press Enter on a row to open its worktree tab, as the branch picker does. The rows of a repository show only in its panes.
+<p align="center">
+  <img src="docs/assets/teardown.gif" alt="A worktree tab closes, the teardown picker opens, and a toast reports the deleted worktree" width="800">
+</p>
 
-The rows refresh from local refs, with no network traffic. This refresh runs when a shell command ends in a pane of the repository and when one of its panes gets focus. It also runs after the plugin makes or removes a worktree, for the repository of that worktree only. The fetch from `origin` and the list of open pull requests run at most one time in each Tern auto-fetch interval, the Tern setting `git.auto_fetch_minutes` (5 by default). The rows and the branch picker share one list of branches and pull requests. Each open of the branch picker fetches and lists the pull requests, and the auto-fetch interval starts again from it. Thus the pull request rows also update after an open of the branch picker. When you set `git.auto_fetch_minutes` to 0, Tern auto-fetch is off, the rows refresh from local refs only, and the pull request rows update only after an open of the branch picker.
+## 🤖 For agents
 
-`cmd+shift+w` also opens the branch picker. Use the branch picker to select `New branch…` or `Other repo…`.
+The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-worktrees`, where omp finds it. Agents and the plugin run one `tern-wt` CLI. Each command prints one JSON object, and `tern-wt --help` shows the commands.
 
-### Select a different repository
+```sh
+tern-wt create --repo . --branch feat/checkout-flow --no-tab
+```
 
-In the branch picker, select `Other repo…`. The repo picker shows:
-
-- Each repository open in a session, in the `Open sessions` group.
-- In the `GitHub` group, `Browse GitHub repos…`: the repositories of your GitHub user and organizations, grouped by owner. `tern-wt` clones the one you select to the clone root, or reuses the clone there. When GitHub lists no repository, a toast says so.
-- In the `GitHub` group, `Create new GitHub repo…`, which asks for the owner, the name and the visibility (`Private` or `Public`), then makes the repository and clones it. When the name is empty, the plugin makes no repository.
-
-The branch picker of that repository opens next.
-
-### Relocate
-
-A branch can have a worktree that is not in the worktree root, for example from Orca, or from `tern-wt` before you installed omp, in `~/.tern-wt/worktrees`. When you pick that branch, a picker reads `Worktree of this branch is at <path>` and offers `Relocate to <path>`. Enter relocates, and Escape keeps the worktree where it is. Relocate moves the worktree into the root.
-
-When git refuses the move, `tern-wt` makes the worktree again in the root with plain `git worktree add`, also in omp clone mode. Of the work to lose in the first worktree, only a change, a new file that git does not track or a submodule commit that no remote holds stops the rebuild. Then the worktree stays where it is, and a message lists that work.
-
-An omp-owned worktree of the branch needs no relocation: `tern-wt` opens its tab where it is.
-
-Ignored files that are hard to rebuild, for example `.env` or `*.pem`, do not stop the rebuild: `tern-wt` copies them into the new worktree, in the submodules too, and lists them in `carried`. An ignored file is a build or install output when a part of its path is `node_modules`, `dist`, `build`, `coverage`, `.DS_Store`, `.cache`, `.next`, `.nuxt`, `.output` or `.turbo`. Those files stay behind. When a step after the copy fails, the error names the temporary folder that keeps the copies.
-
-### Close a worktree tab
-
-When you close a worktree tab, a picker opens with the placeholder `Closing worktree tab · <path>`. It shows two items. Keep worktree is the first item, so Enter keeps the worktree:
-
-- Keep worktree: closes the tab and keeps the worktree.
-- Tear down: removes the worktree, applies the teardown policy to its branch, then closes the tab. Its dim text says what the teardown policy does with the branch, from `tern-wt config` when the picker opens. When the options file is invalid, it has no dim text. Ignored build and install output goes with the worktree. Ignored files that are hard to rebuild stop the teardown, as uncommitted changes do. A copy goes with the worktree: an ignored file with the same bytes as the file at the same path in the main checkout, for example the `.env` that an omp clone copied. A changed copy stops the teardown.
-
-Escape keeps the tab and the worktree. The picker has no `⌫` or `⌘⌫` keys. To select an item, type to filter the list or use the arrow keys. Then press Enter. When the picker fails to open, a toast shows the error. The tab closes, and the worktree stays.
-
-While a teardown runs, a `Deleting worktree <branch>…` toast shows. After the teardown, the toast title tells you what the teardown did with the branch: `Deleted worktree and branch`, `Deleted worktree, kept branch: not merged`, or `Deleted worktree, kept branch`. Its second line names the steps that failed, for example `fetch failed`.
-
-When the tab closes before the picker opens, for example from the tab bar, the picker reads `Worktree tab closed · <path>` and offers the same two items. Escape keeps the worktree. This picker gets the focus, so a key press meant for a pane goes to the picker. A typed letter can hide Keep worktree, so check the selected item before you press Enter.
-
-When the teardown fails, for example because of uncommitted changes, a new file that git does not track, or an ignored `.env` file, an error toast gives the cause, `Teardown failed: <cause>`. For a worktree with work to lose, the cause lists the files, at most 10. The ignored files that are hard to rebuild get the first positions in the 10. For the files that it does not show, the cause adds `and <n> more`. A second picker then shows the same `Teardown failed: <cause>` in its placeholder, for example `Teardown failed: 1 file with work to lose: ?? .setup-ran`, and offers:
-
-- Retry: runs the teardown again.
-- Force delete: removes the worktree and discards its uncommitted work.
-
-Escape keeps the tab and the worktree.
-
-### Worktree variables
-
-A shell that starts in a worktree in the worktree root, or in a folder of one, gets three environment variables. The worktree can be tern-managed or omp-owned. The variables are:
-
-- `TERN_WT_PATH`: the path of the worktree.
-- `TERN_WT_MAIN`: the path of its main checkout.
-- `TERN_WT_BRANCH`: its branch. A shell in a worktree with a detached `HEAD` does not get it.
-
-A shell that starts in a folder that is not in the worktree root gets none of them. The values come from the last refresh of the plugin's list of worktrees, `tern-wt list --all`. The refresh runs at these times:
-
-- A Tern window starts.
-- A pane moves into a worktree in the root that is not on the list.
-- A tab or pane opens in a worktree in the root that is not on the list, for example a tab from `tern-wt create` in a shell. After the refresh, a close of that tab opens the teardown picker when the worktree is tern-managed.
-- A shell command ends, or a pane gets focus, in a worktree on the list.
-
-A refresh from a pane or a shell command runs at most one time in 2 seconds. When the plugin makes or tears down a worktree, the list changes immediately. After a branch switch, a new shell gets the new branch after the next refresh. A shell keeps the variables it started with.
-
-### Worktree segment
-
-When the pane with the focus is in a worktree in the worktree root, or in a folder of one, the Tern status line shows the worktree segment. The worktree can be tern-managed or omp-owned. The segment shows the branch icon and the branch. When the worktree has `n` changed files, the segment adds `· <n>` and shows in the warning color, for example `⎇ feat · 2`. Without changed files, the segment shows the branch alone, in the muted color. A worktree with a detached `HEAD` shows `detached`.
-
-A pane in a folder that is not in the worktree root shows no segment. The count is the number of changed files that `tern-wt list --all` gives. The count includes changes to tracked files, staged or not, new files that git does not track, and submodule changes. Ignored files do not count. The segment changes when the plugin's list of worktrees changes, at the times that [Worktree variables](#worktree-variables) gives.
-
-Click the segment to open the branch picker, as `cmd+shift+w` does.
-
-## Work with omp
-
-When omp is on `PATH` and `TERN_WT_HOME` is not set, `tern-wt` shares omp's default worktree root, usually `~/.omp/wt`. It resolves the root as omp 18.8.6 does: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else the `wt` folder of the omp data folder. omp removes the spaces at the two ends of each override, a leading `~` becomes the home folder, and a value that is still relative does not count. The omp data folder is `~/.omp`, or `~/$PI_CONFIG_DIR`, with `profiles/<profile>` added for the profile in `OMP_PROFILE` or `PI_PROFILE`. On Linux and macOS, `$XDG_DATA_HOME/omp` replaces it when that folder is on disk (`$XDG_DATA_HOME/omp/profiles/<profile>` for a profile). `tern-wt` reads the omp settings with `omp config list --json` run in `/`, so the config of a project does not move the root.
-
-- A tern-managed worktree is at `<root>/<repo>/<slug>`, two levels below the root, where `<repo>` is the folder name of the main checkout.
-- Each other worktree in the root is omp-owned, for example the `<n>-<hash>` folder of a pull request checkout or the folder of a `/wt` session. `list` shows omp-owned worktrees only with `--all`, `branches` marks them with `owner: "omp"`, `create` opens them where they are, and `remove` refuses them with `not_managed`.
-- `create` finds an omp-owned worktree by its branch. omp checks out each pull request on the branch `pr-<n>`, so `create --pr <n>` reuses that checkout. For a pull request from the same repository, it does so when no worktree has the head branch and the git config key `branch.pr-<n>.ompPrHeadRef` that omp writes, when set, names that head branch.
-
-When omp is on disk but `omp config list --json` fails in `/`, the worktree root is unknown, so `create`, `remove`, `list` and `branches` fail with `omp_failed` rather than use a different root. `tern-wt` uses `~/.tern-wt/worktrees` only when no omp binary is on disk.
-
-Clone mode applies when omp is installed, also when `TERN_WT_HOME` is set: when the omp setting `worktree.clone` is true in the repository, project config included, `create` makes each new worktree with `omp worktree add`. A rebuilt relocation uses plain git. The new worktree starts as a copy-on-write clone of the main checkout, with its ignored files, for example `.env` and `node_modules`. The clone also copies the `.git` file of each submodule, and that file then points to no git folder. `create` deletes each of these files, copies the submodule git folders of the main checkout into the git folder of the new worktree, and runs `git submodule update`. Thus git works in each submodule, each submodule is at the commit that the branch records, and the files of the clone stay. A new branch gets the same upstream as with plain `git worktree add -b`. When the clone falls back to a plain checkout, the omp message shows in `warnings`. When `omp config list --json` fails in the repository, `create` uses plain git and adds a warning. omp 18.8.6 moves an invalid `.omp/config.yml` aside to `.omp/config.yml.broken-<id>` when it reads it, so that probe can change the repository.
-
-`omp worktree clear` deletes each worktree in the root that omp sees as orphaned, also without `--all`. omp can see a live tern-managed worktree as orphaned, for example when git has `worktree.useRelativePaths=true` or when you moved the main checkout. Run `omp worktree clear --dry-run` first, and check its list.
-
-## Options file
-
-The options file is `config.json` in the first of these folders:
-
-1. `$TERN_PLUGIN_DATA`, when you set it.
-2. `$TERN_CONFIG_DIR/plugin-data/tern-worktrees`, when you set `TERN_CONFIG_DIR`.
-3. `~/Library/Application Support/Tern/plugin-data/tern-worktrees` on macOS, and `${XDG_STATE_HOME:-~/.local/state}/tern/plugin-data/tern-worktrees` on other systems.
-
-Each key in the file replaces its default:
-
-| Key           | Default                    | Value                                                                                                                                                                                                  |
-| ------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `teardown`    | `"worktree+merged-branch"` | The teardown policy. `"worktree"` keeps the branch. `"worktree+merged-branch"` deletes the branch when it is merged. `"worktree+branch"` deletes the branch.                                           |
-| `cloneRoot`   | `"~/Developer"`            | The clone root, an absolute path or a path that starts with `~`. `tern-wt` clones a GitHub repository to `<cloneRoot>/<owner>/<name>`.                                                                 |
-| `hotkeys.new` | `["cmd+shift+w"]`          | The Tern key chords that open the branch picker. A change applies after `tern plugin reload`.                                                                                                          |
-| `setup`       | `{}`                       | The setup commands of each repository: its name with owner maps to a list of shell commands without line breaks. Uppercase and lowercase letters in the name are the same. An empty list runs nothing. |
-
-A branch is merged when it is an ancestor of `origin/<default>`, or when its tip is the head commit of a merged pull request or an ancestor of that commit.
-
-For a new worktree only, `tern-wt` types the commands of its repository into the new worktree tab as one line, with `&&` between them. The name with owner comes from the GitHub URL of `origin`, so a repository without a GitHub origin gets no setup commands. `tern-wt` waits a maximum of 30 s for the shell prompt of the tab before it types the line. When the tab was open before, no tab opens, the tab holds no new shell or no prompt shows, the commands do not run. A toast or a `create` warning shows why.
+On a machine with no ovnfs and no omp, `create` makes a linked worktree in `~/.tern-wt/worktrees`. The paths in this answer are from a home folder `/Users/you`:
 
 ```json
 {
-  "teardown": "worktree",
-  "cloneRoot": "~/src",
-  "hotkeys": { "new": ["cmd+shift+w", "ctrl+b>w"] },
-  "setup": { "virtusize/aoyama": ["npm ci", "npm run build"] }
+  "branch": "feat/checkout-flow",
+  "carried": [],
+  "kind": "linked",
+  "owner": "tern",
+  "path": "/Users/you/.tern-wt/worktrees/app/feat-checkout-flow",
+  "repo": "/Users/you/code/app",
+  "setup": null,
+  "status": "created",
+  "tab": null,
+  "warnings": []
 }
 ```
 
-An invalid file, an unknown key or an incorrect value makes each `tern-wt` command fail with `config_invalid`.
+Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy with no tab, the skill tells agents to run `ovnfs new` directly. `tern-wt` does not list or remove that checkout.
 
-### Bind `cmd+shift+w` in Tern settings
+## ⚖️ Comparison
 
-A Tern key preset or a different plugin can bind the chord first. When `cmd+shift+w` opens no picker, add the binding to the Tern `settings.json`:
+|                                | tern-worktrees                                                                | `git worktree` by hand                                 | A worktree app apart from Tern                        |
+| ------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
+| Where a worktree opens         | As a tab in the Tern session of its repository                                | In a folder, where you open a shell yourself           | In its own app, apart from the terminal               |
+| Where you see your worktrees   | One: the tabs of Tern                                                         | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
+| A worktree that an agent makes | With `tern-wt create`, a tab that you see, unless the agent passes `--no-tab` | A folder with no tab                                   | An entry in the app, with no Tern tab                 |
 
-```json
-{
-  "keybinds": { "cmd+shift+w": "plugin.tern-worktrees.new" }
-}
-```
+## 📚 Docs
 
-## The `tern-wt` CLI and the agent skill
-
-[`skills/tern-worktrees/SKILL.md`](skills/tern-worktrees/SKILL.md) is the reference for each command: its arguments, its output fields, the next step for each error code, and the rules agents follow for teardown. The commands:
-
-- `create`: makes or reuses the tern-managed worktree of a branch or a pull request, or reuses its omp-owned worktree or the main checkout, and opens its tab. Its `owner` field is `tern`, `omp` or `main`. For a new worktree, its `setup` field holds the setup commands. `create` types them into the tab that it opened.
-- `remove`: tears down a tern-managed worktree as the teardown policy says, and closes its tabs.
-- `list`: lists the tern-managed worktrees, each with its `owner` and its number of `changed` files. `--all` adds the omp-owned worktrees. When git cannot count the changes of a worktree, for example because a submodule has a broken `.git` file, `list` still shows that worktree and adds a warning.
-- `branches`: lists the branches, the open pull requests and the worktrees of a repository, with the owner of each worktree and `main` true for the main checkout. `--offline` reads only local refs, with no fetch and no pull requests.
-- `resolve`: gives the repository root, name and owner of each directory.
-- `repos`: lists the GitHub repositories of your user and organizations.
-- `clone`: clones a GitHub repository to the clone root.
-- `new-repo`: makes a GitHub repository, then clones it.
-- `config`: prints the options file with each default filled in.
-- `setup`: links `~/.local/bin/tern-wt` and the skill to the package that it runs from. The plugin runs it each time it loads in a Tern window.
-
-Each command prints one JSON object. On failure it exits 1 with one of these error codes: `bad_args`, `config_invalid`, `not_a_repo`, `not_managed`, `path_conflict`, `worktree_exists_elsewhere`, `dirty_worktree`, `git_failed`, `gh_failed`, `omp_failed`, `tern_failed`.
-
-The plugin also gives Carly the exports `create`, `list` and `remove`, which run the CLI commands of the same names. For a new worktree with setup commands, the `create` export replies when the plugin typed them into the tab or gave up, at most 30 s after the tab opened, so `setup.typed` and `warnings` mean what they mean in the CLI output.
-
-## Design and glossary
-
-[`docs/`](docs/README.md) holds the design and the glossary. CI publishes it to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
+- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment and the worktree widget.
+- [Options file](docs/Options-file.md): the keys of `config.json` and the `cmd+shift+w` binding.
+- [Worktree variables](docs/Worktree-variables.md): the environment variables that a shell in a worktree gets.
+- [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md): the worktree root and clone mode of omp, and the ovnfs checkouts.
+- [Command line](docs/Command-line.md): the `tern-wt` commands, the error codes and the Carly exports. The [agent skill](skills/tern-worktrees/SKILL.md) is the full reference.
+- [Glossary](docs/GLOSSARY.md), [design](docs/README.md) and [changelog](CHANGELOG.md). CI publishes `docs/` to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
 
 ## License
 
 MIT, in [`LICENSE`](LICENSE).
+
+<p align="center">Made pretty by <a href="https://github.com/riicodespretty">@riicodespretty</a></p>

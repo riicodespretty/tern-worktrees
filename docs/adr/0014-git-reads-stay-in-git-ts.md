@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Decision
 
-`ignoredFiles`, `unpushedCommits` and `submodules` stay in `src/git.ts`. `src/work-to-lose.ts` holds the rules of work to lose and calls them. A deepening pass does not move them into `work-to-lose.ts`.
+`ignoredEntries`, `unpushedCommits` and `submodules` stay in `src/git.ts`. `src/work-to-lose.ts` holds the rules of work to lose and calls them. A deepening pass does not move them into `work-to-lose.ts`.
 
 ## Why
 

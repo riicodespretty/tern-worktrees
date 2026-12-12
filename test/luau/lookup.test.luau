@@ -37,6 +37,14 @@ local CASES: { Case } = {
 	{ what = "a cwd outside every worktree path", index = { "/r/a/feature" }, cwd = "/tmp" },
 	{ what = "a cwd above a worktree path", index = { "/r/a/feature" }, cwd = "/r/a" },
 	{ what = "a pane without a cwd", index = { "/r/a/feature" } },
+	{
+		what = "a cwd in the ~/ form of a worktree path",
+		index = { "/home/u/wt/feature" },
+		cwd = "~/wt/feature/src",
+		path = "/home/u/wt/feature",
+	},
+	{ what = "a cwd of ~ alone", index = { "/home/u" }, cwd = "~", path = "/home/u" },
+	{ what = "a cwd of ~ and a user name", index = { "/home/uu/feature" }, cwd = "~u/feature" },
 }
 
 -- The worktree index of `paths`, with each path as the branch of its entry.

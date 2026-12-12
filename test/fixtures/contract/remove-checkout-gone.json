@@ -1,0 +1,9 @@
+{
+  "branch": "feature/x",
+  "branchDeleted": true,
+  "branchKept": null,
+  "closedBlocks": [2],
+  "removed": "{{worktree}}",
+  "repo": "{{repo}}",
+  "warnings": []
+}

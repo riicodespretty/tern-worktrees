@@ -1,14 +1,18 @@
-import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import {
   changedFileCount,
   checkoutAt,
+  commitIfAny,
   dirtyFiles,
   fetchOrigin,
   gitMust,
   gitRun,
   gitSucceeds,
+  heldCommits,
+  ignoredEntries,
   isAncestor,
   repoRoot,
   requireCheckoutAt,
@@ -16,7 +20,10 @@ import {
   updateSubmodules,
   worktrees,
 } from '../src/git.ts';
-import { git, gitShim, tempDir, tmpRepo, useSandbox } from './helpers.ts';
+import { git, gitShim, ignoreGlobally, logGitCalls, readLog, tempDir, tmpRepo, useSandbox } from './helpers.ts';
+
+/** True when the tests run as root, who can read a folder with mode `000`. */
+const AS_ROOT = process.getuid?.() === 0;
 
 const trackingRefs = async (dir: string): Promise<string> => await git(dir, 'for-each-ref', '--format=%(refname)', 'refs/remotes/origin/gone');
 
@@ -40,6 +47,46 @@ const brokenSubmodules = async (dir: string): Promise<string[]> => {
   await git(dir, 'init', '--quiet', '--separate-git-dir', path.join(tempDir('gitdirs'), 'valid'), path.join(dir, 'valid'));
   return [outer, inner];
 };
+
+/**
+ * A repository with ignored files: an ignored folder `a` with a nested repository, a symbolic link and a FIFO in it, ignored folders that hold
+ * only `node_modules` files, a folder that is not ignored with one ignored file (`notes`) or only ignored files (`only`), an ignored nested
+ * repository, a nested repository that is not ignored, an empty ignored folder, and an ignored folder with a tracked file (`kept`).
+ */
+const ignoredFixture = async (): Promise<string> => {
+  await ignoreGlobally('.env', 'a/', 'node_modules', 'vendor-repo/', 'empty/', 'kept/', '*.fifo');
+  const { dir } = await tmpRepo();
+  const files = [
+    '.env',
+    'a/.env',
+    'a/deep/key.pem',
+    'a/r/file',
+    'a/node_modules/x/.env',
+    'node_modules/x/.env',
+    'notes/todo.txt',
+    'notes/.env',
+    'only/.env',
+    'only/node_modules/y.js',
+    'vendor-repo/file',
+    'plain-repo/.env',
+    'kept/tracked.txt',
+    'kept/local.txt',
+  ];
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+    writeFileSync(path.join(dir, file), 'x\n');
+  }
+  symlinkSync('missing', path.join(dir, 'a', 'link'));
+  execFileSync('/usr/bin/mkfifo', [path.join(dir, 'a', 'p.fifo')]);
+  mkdirSync(path.join(dir, 'empty'));
+  await Promise.all(['a/r', 'vendor-repo', 'plain-repo'].map(async repo => await git(path.join(dir, repo), 'init', '--quiet')));
+  await git(dir, 'add', '-f', 'kept/tracked.txt');
+  await git(dir, 'commit', '--quiet', '-m', 'kept');
+  return dir;
+};
+
+/** The ignored files of {@link ignoredFixture} that are not in `node_modules`, with a nested repository as one entry. */
+const PRUNED = ['.env', 'a/.env', 'a/deep/key.pem', 'a/link', 'a/r/', 'kept/local.txt', 'notes/.env', 'only/.env', 'vendor-repo/'];
 
 describe('git helpers', () => {
   beforeEach(() => {
@@ -294,6 +341,73 @@ describe('git helpers', () => {
         `submodule repair failed: ENOENT: no such file or directory, lstat '${path.join(root.dir, '.git', 'modules')}'`,
         'submodule update failed: x',
       ]);
+    });
+  });
+
+  describe(ignoredEntries, () => {
+    it('gives the ignored files that git lists one by one', async () => {
+      const dir = await ignoredFixture();
+      const output = await git(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard');
+      const files = await ignoredEntries(dir, []);
+      expect(files.toSorted()).toStrictEqual(
+        output
+          .split('\0')
+          .filter(file => file !== '')
+          .toSorted(),
+      );
+    });
+
+    it('does not look into a folder with a rebuildable segment, and gives each file once', async () => {
+      const dir = await ignoredFixture();
+      const files = await ignoredEntries(dir, ['node_modules']);
+      expect(files.toSorted()).toStrictEqual(PRUNED);
+    });
+
+    it('leaves out a file that git lists itself when a segment of its path is rebuildable, and a file of that name in an ignored folder', async () => {
+      await ignoreGlobally('*.log', 'a/');
+      const { dir } = await tmpRepo();
+      for (const file of ['dist/x.log', 'a/dist/y.log', 'a/keep.log', 'top.log']) {
+        mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+        writeFileSync(path.join(dir, file), 'x\n');
+      }
+      const files = await ignoredEntries(dir, ['dist', 'top.log']);
+      expect(files.toSorted()).toStrictEqual(['a/keep.log']);
+    });
+
+    it.skipIf(AS_ROOT)('gives a folder that it cannot read as one entry', async () => {
+      const dir = await ignoredFixture();
+      const locked = path.join(dir, 'a', 'locked');
+      mkdirSync(locked);
+      writeFileSync(path.join(locked, '.env'), 'x\n');
+      chmodSync(locked, 0o000);
+      try {
+        const files = await ignoredEntries(dir, ['node_modules']);
+        expect(files.toSorted()).toStrictEqual([...PRUNED, 'a/locked/'].toSorted());
+      } finally {
+        chmodSync(locked, 0o755);
+      }
+    });
+  });
+});
+
+describe('git reads of commits', () => {
+  beforeEach(() => {
+    useSandbox();
+  });
+
+  describe(heldCommits, () => {
+    it('gives no commit and runs no git for an empty list', async () => {
+      const log = await logGitCalls();
+      await expect(heldCommits(tempDir('plain'), [])).resolves.toStrictEqual(new Set());
+      expect(readLog(log)).toStrictEqual([]);
+    });
+  });
+
+  describe(commitIfAny, () => {
+    it('gives the commit of a ref, and null for a ref that names no commit', async () => {
+      const repo = await tmpRepo();
+      const head = await git(repo.dir, 'rev-parse', 'HEAD');
+      await expect(Promise.all([commitIfAny(repo.dir, 'refs/heads/main'), commitIfAny(repo.dir, 'refs/heads/none')])).resolves.toStrictEqual([head.trim(), null]);
     });
   });
 });

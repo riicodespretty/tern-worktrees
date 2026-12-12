@@ -1,14 +1,17 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { CreateResult } from '../src/commands/create.ts';
 import type { ListResult } from '../src/commands/list.ts';
 import { gitMust } from '../src/git.ts';
+import { userHome } from '../src/paths.ts';
 import { run } from '../src/proc.ts';
+import type { RunOptions } from '../src/proc.ts';
 import { blocksUnder, ls, ternBin } from '../src/tern.ts';
+import { within } from './exit-wait.ts';
 import { buildRepo } from './repo-fixture.ts';
 import type { RepoFixture } from './repo-fixture.ts';
 
@@ -27,6 +30,7 @@ const env = {
   TERN_PLUGIN_DATA: path.join(tempRoot, 'plugin-data'),
   TERN_WT_HOME: path.join(tempRoot, 'home'),
   TERN_WT_OMP: path.join(tempRoot, 'no-omp'),
+  TERN_WT_OVNFS: path.join(tempRoot, 'no-ovnfs'),
 };
 Object.assign(process.env, env);
 
@@ -36,12 +40,14 @@ const check = (ok: boolean, message: string): void => {
   }
 };
 
-const cli = async <T>(...args: string[]): Promise<T> => {
-  const result = await run([CLI, ...args]);
+const cliWith = async <T>(opts: RunOptions, ...args: string[]): Promise<T> => {
+  const result = await run([CLI, ...args], opts);
   check(result.status === 0, `tern-wt ${args.join(' ')} exited ${result.status}: ${result.stdout.trim()}`);
   // SAFETY: the CLI prints one JSON object for each command.
   return JSON.parse(result.stdout) as T;
 };
+
+const cli = async <T>(...args: string[]): Promise<T> => await cliWith<T>({}, ...args);
 
 const makeClone = async (): Promise<RepoFixture> => {
   const repo = await buildRepo(gitMust, tempRoot, smokeName, 'smoke\n');
@@ -93,6 +99,114 @@ const smoke = async (): Promise<void> => {
   check(blocksLeft.length === 0, `remove: ${blocksLeft.length} blocks left under ${created.path}`);
 };
 
+/** The real ovnfs binary, the scratch folders and the env vars of the real-ovnfs step. */
+interface OvnfsScratch {
+  bin: string;
+  env: Record<string, string>;
+  ghDir: string;
+  mount: string;
+  root: string;
+  state: string;
+}
+
+/** True while a mount of the real-ovnfs step stays, so the smoke test keeps its scratch folder. */
+let mountLeft = false;
+
+/** Makes a repository with a submodule, opens a checkout of it with `create --issue`, then checks `list --all`, `remove` and `remove --force` against the real ovnfs. */
+const checkoutSmoke = async ({ bin, env: ovnfsEnv, ghDir, mount, root }: OvnfsScratch): Promise<void> => {
+  const opts = { env: ovnfsEnv };
+  const subBase = path.join(root, 'sub');
+  const mainBase = path.join(root, 'main');
+  mkdirSync(subBase, { recursive: true });
+  mkdirSync(mainBase, { recursive: true });
+  const sub = await buildRepo(gitMust, subBase, 'sub', 'sub\n');
+  const repo = await buildRepo(gitMust, mainBase, smokeName, 'smoke\n');
+  await gitMust(repo.dir, 'submodule', '--quiet', 'add', sub.origin, 'sub');
+  await gitMust(repo.dir, 'commit', '--quiet', '-m', 'add sub');
+  await gitMust(repo.dir, 'push', '--quiet', 'origin', 'main');
+  await gitMust(repo.dir, 'remote', 'set-url', 'origin', 'https://github.com/smoke/twt-smoke-ovnfs.git');
+  writeFileSync(
+    path.join(ghDir, 'issue_view_5_--repo_smoke_twt-smoke-ovnfs_--json_number,title,labels,issueType,state.json'),
+    JSON.stringify({ issueType: null, labels: [], number: 5, state: 'OPEN', title: 'Smoke check' }),
+  );
+  const created = await cliWith<CreateResult>(opts, 'create', '--repo', repo.dir, '--issue', '#5', '--no-tab');
+  check(created.kind === 'checkout' && created.path.startsWith(`${mount}/`), `create --issue: kind ${created.kind} at ${created.path}, not a checkout in ${mount}`);
+  const key = `branch.${created.branch}.ternIssue`;
+  const issueInCheckout = await gitMust(created.path, 'config', '--get', key);
+  check(issueInCheckout.trim() !== '', `create --issue: no ${key} in the checkout`);
+  const issueInMain = await run(['git', '-C', repo.dir, 'config', '--get', key]);
+  check(issueInMain.status === 1, `create --issue: ${key} is in the main checkout`);
+  const subDir = path.join(created.path, 'sub');
+  const subTop = await gitMust(subDir, 'rev-parse', '--show-toplevel');
+  check(subTop.trim() === subDir, `create --issue: the submodule ${subDir} is not initialized`);
+  const listed = await cliWith<ListResult>(opts, 'list', '--all');
+  check(listed.checkoutRoot !== null && created.path.startsWith(`${listed.checkoutRoot}/`), `list: checkoutRoot ${listed.checkoutRoot} does not hold ${created.path}`);
+  check(
+    listed.worktrees.some(row => row.path === created.path && row.kind === 'checkout'),
+    `list: no checkout row for ${created.path}`,
+  );
+  await gitMust(created.path, 'commit', '--quiet', '--allow-empty', '-m', 'only in the checkout');
+  await gitMust(repo.dir, 'remote', 'set-url', 'origin', repo.origin);
+  const refused = await run([CLI, 'remove', created.path], opts);
+  check(refused.status === 1 && refused.stdout.includes('"dirty_worktree"'), `remove: ${refused.stdout.trim()}, not dirty_worktree`);
+  await cliWith(opts, 'remove', '--force', created.path);
+  check(!existsSync(created.path), `remove --force: ${created.path} still exists`);
+  const listing = await run([bin, 'ls', '--json'], opts);
+  check(listing.status === 0 && !listing.stdout.includes(created.path), `remove --force: ovnfs ls still lists ${created.path}`);
+  const remotes = await gitMust(repo.dir, 'remote');
+  check(!remotes.includes('ovnfs/'), `remove --force: the main checkout keeps the remotes ${remotes.trim()}`);
+};
+
+/** Runs {@link checkoutSmoke} with the real ovnfs on an `ovnfs serve` of its own, with its state and mount in the scratch folder, when `TERN_WT_SMOKE_OVNFS=1` and ovnfs is found. */
+const ovnfsSmoke = async (): Promise<void> => {
+  if (process.env.TERN_WT_SMOKE_OVNFS !== '1') {
+    return;
+  }
+  const ovnfsPath = `${process.env.PATH ?? ''}:${path.join(userHome(), 'Library', 'Application Support', 'Tern', 'ovnfs', 'bin')}`;
+  const found = await run(['sh', '-c', 'command -v ovnfs'], { env: { PATH: ovnfsPath } });
+  const bin = found.stdout.trim();
+  if (bin === '') {
+    process.stdout.write('ovnfs not found: the real-ovnfs step did not run\n');
+    return;
+  }
+  const root = path.join(tempRoot, 'ovnfs');
+  const ghBin = path.join(root, 'gh-bin');
+  const scratch = { bin, ghDir: path.join(root, 'gh'), mount: path.join(root, 'checkouts'), root, state: path.join(root, 'state') };
+  const ovnfs: OvnfsScratch = {
+    ...scratch,
+    env: { FAKE_GH_DIR: scratch.ghDir, OVNFS_MOUNT: scratch.mount, OVNFS_STATE: scratch.state, PATH: `${ghBin}:${process.env.PATH ?? ''}`, TERN_WT_OVNFS: bin },
+  };
+  mkdirSync(ghBin, { recursive: true });
+  mkdirSync(scratch.ghDir, { recursive: true });
+  symlinkSync(path.resolve(import.meta.dirname, '..', 'test', 'fixtures', 'bin', 'gh'), path.join(ghBin, 'gh'));
+  const mounted = async (): Promise<string[]> => {
+    const table = await run(['mount']);
+    return table.stdout.split('\n').filter(line => line.includes(root));
+  };
+  const serve = spawn(bin, ['serve'], { env: { ...process.env, ...ovnfs.env }, stdio: 'ignore' });
+  serve.unref();
+  try {
+    await waitFor(async () => {
+      const lines = await mounted();
+      return lines.length > 0;
+    }, `no ovnfs mount at ${scratch.mount}`);
+    await checkoutSmoke(ovnfs);
+    process.stdout.write('real-ovnfs step ok\n');
+  } finally {
+    if (serve.exitCode === null && serve.signalCode === null) {
+      const exited = once(serve, 'exit');
+      await run([bin, 'stop'], { env: ovnfs.env });
+      await within(exited, 10_000);
+    }
+    const left = await mounted();
+    mountLeft = left.length > 0;
+    check(
+      !mountLeft,
+      `mounts left under ${root}: ${left.join('; ')}. Clean up with: OVNFS_STATE='${scratch.state}' OVNFS_MOUNT='${scratch.mount}' '${bin}' stop && rm -rf '${tempRoot}'`,
+    );
+  }
+};
+
 mkdirSync(env.TERN_PLUGIN_DATA, { recursive: true });
 mkdirSync(env.TERN_CONFIG_DIR, { recursive: true });
 const daemon = spawn(ternBin(), ['daemon', '--socket', env.TERN_DAEMON_SOCKET], { stdio: 'ignore' });
@@ -108,6 +222,7 @@ try {
     return existsSync(env.TERN_DAEMON_SOCKET);
   }, `no Tern daemon socket at ${env.TERN_DAEMON_SOCKET}`);
   await smoke();
+  await ovnfsSmoke();
   process.stdout.write('smoke ok\n');
 } catch (error) {
   process.stderr.write(`smoke failed: ${error instanceof Error ? error.message : String(error)}\n`);
@@ -118,5 +233,7 @@ try {
     daemon.kill();
     await exited;
   }
-  rmSync(tempRoot, { force: true, recursive: true });
+  if (!mountLeft) {
+    rmSync(tempRoot, { force: true, recursive: true });
+  }
 }
