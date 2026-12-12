@@ -21,6 +21,8 @@ import { CliError } from './proc.ts';
 /** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
 export type Guarded = 'recreating' | { removing: WorktreeKind };
 
+const REMOVING: Record<WorktreeKind, 'removing'> = { checkout: 'removing', linked: 'removing' };
+
 /**
  * The path segments of ignored build, install and tool output. An ignored file with one of them in its path, or with a name that ends in
  * `.tsbuildinfo`, is not hard to rebuild.
@@ -241,7 +243,7 @@ export const guardWorkToLose = async (dir: string, operation: Guarded, main: str
       : {
           blocking: [...found.ignored, ...found.uninitialized].filter(file => !sameFile(path.join(dir, file), path.join(main, file))),
           carried: [],
-          doing: 'removing',
+          doing: REMOVING[kind],
         };
   const files = [...changes, ...blocking.map(file => `!! ${file}`)];
   if (files.length > 0) {

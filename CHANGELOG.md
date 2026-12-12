@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [0.4.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.0 "2026-12-12")
 
 ### Feature
 
