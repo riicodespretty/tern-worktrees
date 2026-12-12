@@ -11,8 +11,7 @@ const stoppable = async (ms: number, signal: AbortSignal): Promise<void> => {
 };
 
 /**
- * Waits until `done` settles, for at most `ms` milliseconds. The timer keeps Node running, so a caller that waits for the exit of a child it
- * called `unref` on still runs its next statement. When `done` settles first, the timer stops at once.
+ * Waits until `done` settles, for at most `ms` milliseconds. The wait keeps the Node process alive. When `done` settles first, its timer stops at once.
  */
 export const within = async (done: Promise<unknown>, ms: number): Promise<void> => {
   const timer = new AbortController();
