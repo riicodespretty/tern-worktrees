@@ -11,6 +11,7 @@ import { userHome } from '../src/paths.ts';
 import { run } from '../src/proc.ts';
 import type { RunOptions } from '../src/proc.ts';
 import { blocksUnder, ls, ternBin } from '../src/tern.ts';
+import { within } from './exit-wait.ts';
 import { buildRepo } from './repo-fixture.ts';
 import type { RepoFixture } from './repo-fixture.ts';
 
@@ -195,7 +196,7 @@ const ovnfsSmoke = async (): Promise<void> => {
     if (serve.exitCode === null && serve.signalCode === null) {
       const exited = once(serve, 'exit');
       await run([bin, 'stop'], { env: ovnfs.env });
-      await Promise.race([exited, sleep(10_000, undefined, { ref: false })]);
+      await within(exited, 10_000);
     }
     const left = await mounted();
     mountLeft = left.length > 0;
