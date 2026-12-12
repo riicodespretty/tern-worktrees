@@ -1,7 +1,7 @@
 schema = 1
 id = "tern-worktrees"
 name = "Tern Worktrees"
-version = "0.3.2"
+version = "0.4.0"
 description = "Opens git worktrees and ovnfs checkouts as Tern tabs, and creates, relocates and tears them down."
 icon = "branch"
 host = "host.luau"
