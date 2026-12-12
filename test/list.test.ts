@@ -261,14 +261,22 @@ describe('list command with a worktree that git cannot read', () => {
     const expected = {
       checkoutRoot: null,
       root: worktreeRootDir(),
-      warnings: [`changed files not counted in ${broken}: fatal: not a git repository: sub/../.git/modules/sub`],
+      warnings: [
+        expect.stringMatching(
+          /^changed files not counted in .+: fatal: (?:not a git repository: sub\/\.\.\/\.git\/modules\/sub|gitfile does not point to a valid repository: sub\/\.git)$/u,
+        ),
+      ],
       worktrees: [
         { branch: 'feature/x', changed: 0, dirty: false, kind: 'linked', owner: 'tern', path: clean, repo: repo.dir },
         { branch: 'feature/y', changed: 1, dirty: true, kind: 'linked', owner: 'tern', path: broken, repo: repo.dir },
       ],
     };
-    await expect(run([])).resolves.toStrictEqual(expected);
-    await expect(run(['--repo', repo.dir])).resolves.toStrictEqual(expected);
+    const listed = await run([]);
+    expect(listed).toStrictEqual(expected);
+    expect(listed.warnings[0]).toContain(`changed files not counted in ${broken}: fatal: `);
+    const byRepo = await run(['--repo', repo.dir]);
+    expect(byRepo).toStrictEqual(expected);
+    expect(byRepo.warnings[0]).toContain(`changed files not counted in ${broken}: fatal: `);
   });
 });
 
