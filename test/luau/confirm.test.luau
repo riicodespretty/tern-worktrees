@@ -536,7 +536,7 @@ test("Force delete shows a deleting toast, then a Deleted worktree toast", funct
 	plugin:answer("remove", Stub.fixture("remove-detached", REMOVE_VARS), 0, cx)
 	eq(#cx.toasts, 2, "toasts after remove answers")
 	eq(cx.toasts[2].level, "success", "done toast level")
-	eq(cx.toasts[2].title, "Deleted\u{A0}worktree", "done toast title")
+	eq(cx.toasts[2].title, "Deleted\194\160worktree", "done toast title")
 end)
 
 local function deleted_toast(answer: string): any
@@ -548,32 +548,32 @@ end
 
 test("the Deleted worktree toast says in its title what happened to the branch", function()
 	local kept = deleted_toast(Stub.fixture("remove-kept-not-merged", REMOVE_VARS))
-	eq(kept.title, "Deleted\u{A0}worktree, kept branch: not merged", "kept title")
+	eq(kept.title, "Deleted\194\160worktree, kept branch: not merged", "kept title")
 	eq(kept.detail, "merge check failed", "kept detail")
 	local deleted = deleted_toast(Stub.fixture("remove-deleted", REMOVE_VARS))
-	eq(deleted.title, "Deleted\u{A0}worktree and branch", "deleted title")
+	eq(deleted.title, "Deleted\194\160worktree and branch", "deleted title")
 	eq(deleted.detail, nil, "deleted detail")
 	local policy = deleted_toast(Stub.fixture("remove-kept-policy", REMOVE_VARS))
-	eq(policy.title, "Deleted\u{A0}worktree, kept branch", "policy title")
+	eq(policy.title, "Deleted\194\160worktree, kept branch", "policy title")
 	eq(policy.detail, nil, "policy detail")
 	local detached = deleted_toast(Stub.fixture("remove-detached", REMOVE_VARS))
-	eq(detached.title, "Deleted\u{A0}worktree", "detached title")
+	eq(detached.title, "Deleted\194\160worktree", "detached title")
 	local failed = deleted_toast(
 		'{"removed":"'
 			.. WORKTREE
 			.. '","repo":"/r/app","branch":"feat","branchDeleted":false,"branchKept":"not_deleted",'
 			.. '"warnings":["branch feat not deleted: error: in use"]}'
 	)
-	eq(failed.title, "Deleted\u{A0}worktree, kept branch", "failed title")
+	eq(failed.title, "Deleted\194\160worktree, kept branch", "failed title")
 	eq(failed.detail, "branch feat not deleted", "failed detail")
 end)
 
 test("the Deleted worktree toast of a checkout says what happened to the branch of the main checkout", function()
 	local gone = deleted_toast(Stub.fixture("remove-checkout-gone", REMOVE_VARS))
-	eq(gone.title, "Deleted\u{A0}worktree and branch", "gone title")
+	eq(gone.title, "Deleted\194\160worktree and branch", "gone title")
 	eq(gone.detail, nil, "gone detail")
 	local notHeld = deleted_toast(Stub.fixture("remove-checkout-not-held", REMOVE_VARS))
-	eq(notHeld.title, "Deleted\u{A0}worktree, kept branch", "not held title")
+	eq(notHeld.title, "Deleted\194\160worktree, kept branch", "not held title")
 	eq(notHeld.detail, "branch feature/x not deleted", "not held detail")
 end)
 
@@ -582,7 +582,7 @@ test("branchKept, not the warning text, tells the Deleted worktree toast that th
 		branch = "feat",
 		warnings = { "kept local branch feat: not merged" },
 	}))
-	eq(toast.title, "Deleted\u{A0}worktree, kept branch", "title")
+	eq(toast.title, "Deleted\194\160worktree, kept branch", "title")
 	eq(toast.detail, "kept local branch feat", "detail")
 end)
 

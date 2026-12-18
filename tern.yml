@@ -1,0 +1,4 @@
+base: luau
+globals:
+  tern:
+    any: true

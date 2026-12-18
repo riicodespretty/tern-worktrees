@@ -252,7 +252,7 @@ test("a create toast starts its title with a capital and keeps a short path whol
 		`\{"branch":"x","carried":[],"owner":"tern","path":"{PATH}","repo":"/r/app","setup":null,"status":"reused","warnings":[]}`
 	)
 	local toast = create_toast(cx)
-	eq(toast.title, "Reused\u{A0}worktree", "title")
+	eq(toast.title, "Reused\194\160worktree", "title")
 	eq(toast.detail, PATH, "detail")
 end)
 
