@@ -1,7 +1,7 @@
 --!strict
 
 local CLI = tern.plugin.dir .. "/bin/tern-wt"
-local NO_BREAK_SPACE = "\u{A0}"
+local NO_BREAK_SPACE = "\194\160"
 
 local function env(name: string): string?
 	local value = tern.getenv(name)
@@ -427,6 +427,28 @@ local function warn_config()
 	end
 end
 
+-- The string entries of the list `keys`, and whether an entry was dropped: `keys` is no table, holds a key that is no
+-- list index, or holds an entry that is no string.
+local function string_keys(keys: any): ({ string }, boolean)
+	local valid: { string } = {}
+	if type(keys) ~= "table" then
+		return valid, true
+	end
+	local entries = 0
+	for _ in pairs(keys) do
+		entries += 1
+	end
+	local dropped = entries ~= #keys
+	for _, key in ipairs(keys) do
+		if type(key) == "string" then
+			table.insert(valid, key)
+		else
+			dropped = true
+		end
+	end
+	return valid, dropped
+end
+
 -- The hotkeys of the New worktree tab command, from the options file.
 local function new_tab_keys(): { string }
 	local path = tern.plugin.data .. "/config.json"
@@ -445,32 +467,17 @@ local function new_tab_keys(): { string }
 		warn_config()
 	end
 	local keys: any = if type(hotkeys) == "table" then hotkeys.new else nil
-	local newKeys = DEFAULT_KEYS
-	if keys ~= nil then
-		local valid: { string } = {}
-		local dropped = type(keys) ~= "table"
-		if not dropped then
-			local entries = 0
-			for _ in pairs(keys) do
-				entries += 1
-			end
-			for _, key in ipairs(keys) do
-				if type(key) == "string" then
-					table.insert(valid, key)
-				else
-					dropped = true
-				end
-			end
-			dropped = dropped or entries ~= #keys
-		end
-		if dropped then
-			warn_config()
-		end
-		if not dropped or #valid > 0 then
-			newKeys = valid
-		end
+	if keys == nil then
+		return DEFAULT_KEYS
 	end
-	return newKeys
+	local valid, dropped = string_keys(keys)
+	if dropped then
+		warn_config()
+	end
+	if not dropped or #valid > 0 then
+		return valid
+	end
+	return DEFAULT_KEYS
 end
 
 local function join_or_nil(list: any, sep: string): string?
@@ -1139,7 +1146,7 @@ local function worktree_opened(
 		res.warnings = res.warnings or {}
 		table.insert(res.warnings, text)
 	end
-	local function settle()
+	local function finish()
 		if settled ~= nil then
 			settled(res)
 		end
@@ -1164,7 +1171,7 @@ local function worktree_opened(
 		end
 		local setup = res.setup
 		if not ok or setup == nil then
-			settle()
+			finish()
 			return
 		end
 		type_setup(cx2, outcomeOrErr :: TabOutcome, setup.line, function(typed, warning)
@@ -1172,7 +1179,7 @@ local function worktree_opened(
 			if warning ~= nil then
 				add_warning(warning)
 			end
-			settle()
+			finish()
 		end)
 	end)
 end
@@ -1444,7 +1451,7 @@ local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: Is
 						icon = "globe",
 					},
 				},
-			}, function(id, cx4)
+			}, function(id, _cx4)
 				if id == "clone" then
 					cli_or_toast({ "clone", nameWithOwner }, function(clone: RootResult, cx5)
 						suggest_issue(cx5, clone.root, issue, ref)
@@ -1473,7 +1480,7 @@ local MAX_ISSUE_TEXT = 200
 -- Opens the issue prompt from `root`. It reads the clipboard with `pbpaste`, and prefills the prompt only when the
 -- clipboard holds the URL of an issue. A clipboard text of more than one line or more than `MAX_ISSUE_TEXT` bytes, or
 -- one that `issue-ref` fails to parse, opens the prompt with no value.
-local function from_issue(cx: WindowCx, root: string?)
+local function from_issue(_cx: WindowCx, root: string?)
 	local function ask(cx2: WindowCx, value: string?)
 		prompt_text(
 			cx2,
@@ -1939,7 +1946,7 @@ local function ask_owner(cx: WindowCx, ownerNames: { string })
 	)
 end
 
-local function new_repo(cx: WindowCx)
+local function new_repo(_cx: WindowCx)
 	cli_or_toast({ "repos" }, function(res: ReposResult, reposCx)
 		ask_owner(reposCx, res.owners or {})
 	end)
@@ -2122,7 +2129,7 @@ end
 -- Opens the teardown picker for `paths` with the text of the teardown policy from `tern-wt config` as the detail of
 -- the Tear down item: the text of `CHECKOUT_POLICY` for a checkout, else of `POLICY`. When `config` fails, the item has
 -- no detail line.
-local function ask_teardown(cx: WindowCx, tab: number?, paths: { string })
+local function ask_teardown(_cx: WindowCx, tab: number?, paths: { string })
 	cli({ "config" }, function(res: ConfigResult, err, cx2)
 		confirm_teardown(cx2, tab, paths, 1, if err == nil then res.teardown else nil)
 	end)

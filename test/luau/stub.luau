@@ -725,8 +725,8 @@ function Stub.load(opts: Options): Harness
 			end,
 		},
 		process = {
-			run = function(argv: { string }, opts: any, cb: (result: any, cx: any) -> ())
-				table.insert(loaded.runs, { argv = argv, opts = opts, cb = cb, respond = respond })
+			run = function(argv: { string }, runOpts: any, cb: (result: any, cx: any) -> ())
+				table.insert(loaded.runs, { argv = argv, opts = runOpts, cb = cb, respond = respond })
 			end,
 		},
 		json = {
@@ -775,6 +775,7 @@ function Stub.load(opts: Options): Harness
 	}
 
 	local file = opts.file or "window.luau"
+	-- selene: allow(global_usage)
 	local environment: { [string]: any } = setmetatable({ tern = fakeTern }, { __index = _G }) :: any
 	luau.load(fs.readFile(file), { debugName = file, environment = environment })()
 	return loaded

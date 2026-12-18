@@ -1,0 +1,19 @@
+std = "tern"
+
+[lints]
+high_cyclomatic_complexity = "deny"
+shadowing = "deny"
+unused_variable = "deny"
+empty_if = "deny"
+empty_loop = "deny"
+global_usage = "deny"
+multiple_statements = "deny"
+unscoped_variables = "deny"
+
+[config]
+high_cyclomatic_complexity = { maximum_complexity = 15 }
+shadowing = { ignore_pattern = "^_" }
+unused_variable = { allow_unused_self = true, ignore_pattern = "^_" }
+empty_if = { comments_count = false }
+empty_loop = { comments_count = false }
+multiple_statements = { one_line_if = "deny" }
