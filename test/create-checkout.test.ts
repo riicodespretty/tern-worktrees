@@ -83,7 +83,13 @@ const writeOptions = (options: TestOptions): void => {
   );
 };
 
-/** Opens a checkout with the fake ovnfs directly, as an agent or a different tool can do. */
+/**
+ * Opens a checkout with the fake ovnfs directly, as an agent or a different tool can do.
+ *
+ * @param dir - The folder of the repository that the checkout opens from.
+ * @param name - The name that ovnfs gets after `--name`.
+ * @param rev - The revision that ovnfs gets after `--rev`.
+ */
 const openWithOvnfs = async (
   dir: string,
   name: string,

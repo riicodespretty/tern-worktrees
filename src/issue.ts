@@ -83,6 +83,13 @@ const STOP_WORDS = new Set([
  * The branch name of an issue: `fix/<number>-<words>` when the issue type is `Bug` or a label is in `fixLabels`, else `feat/<number>-<words>`.
  * It uses the words of the title in lowercase and without accents, and drops a leading `[tag]`, issue numbers and English stop words.
  * It keeps at most five words and 40 characters.
+ *
+ * @param number - The number of the issue.
+ * @param title - The title of the issue.
+ * @param issueType - The issue type of the issue, or null when the issue has no type.
+ * @param labels - The labels of the issue.
+ * @param fixLabels - The label names that give the `fix` prefix.
+ * @returns The branch name of the issue.
  */
 export const issueBranchName = (
   number: number,
@@ -132,6 +139,12 @@ export const issueBranchName = (
 /**
  * Resolves an issue reference to the main checkout of the repository of the issue: the main checkout of `dir` when its `origin` names that
  * repository, else the clone in the clone root. It does not clone.
+ *
+ * @param text - The issue reference that the caller gives.
+ * @param dir - The folder of `--repo`, if the caller gives one.
+ * @param checkouts - The list of managed checkouts of `ovnfs ls`.
+ * @param cloneRoot - The folder that holds the clones.
+ * @returns The issue reference with the main checkout and the repository of the issue.
  */
 const resolveIssue = async (
   text: string,
@@ -210,6 +223,10 @@ const readIssue = async (
 /**
  * Each branch name of the repository, mapped to the folder that holds its git settings. The names are the local and `origin` branches of the
  * main checkout `root`, then the branch of each managed checkout, as {@link checkoutsByBranch} gives it.
+ *
+ * @param root - The main checkout of the repository.
+ * @param checkouts - The list of managed checkouts of `ovnfs ls`.
+ * @returns The map from each branch name to the folder that holds its git settings.
  */
 const issueBranches = async (
   root: string,
@@ -237,7 +254,13 @@ const issueBranches = async (
   return new Map([...refs, ...held]);
 };
 
-/** Tells if `ternIssue`, the text of the git setting `branch.<branch>.ternIssue`, names the issue of `input`. */
+/**
+ * Tells if `ternIssue`, the text of the git setting `branch.<branch>.ternIssue`, names the issue of `input`.
+ *
+ * @param ternIssue - The text of the git setting `branch.<branch>.ternIssue`.
+ * @param input - The issue reference to compare with.
+ * @returns True when `ternIssue` names the issue of `input`.
+ */
 const namesIssue = (ternIssue: string, input: IssueInput): boolean => {
   const linked = parseIssueRef(ternIssue.trim());
 
@@ -251,7 +274,13 @@ const namesIssue = (ternIssue: string, input: IssueInput): boolean => {
   );
 };
 
-/** The text of the git setting `branch.<branch>.ternIssue` in the git config that `dir` uses, or null when it is not set. Throws `git_failed` when git fails. */
+/**
+ * The text of the git setting `branch.<branch>.ternIssue` in the git config that `dir` uses, or null when it is not set. Throws `git_failed` when git fails.
+ *
+ * @param dir - The folder with the git config that git reads.
+ * @param branch - The name of the branch.
+ * @returns The text of the setting, or null when it is not set.
+ */
 const ternIssueOf = async (
   dir: string,
   branch: string
@@ -277,6 +306,10 @@ const ternIssueOf = async (
 /**
  * The related branch `fix/<n>` or `feat/<n>` of the issue to reuse. A branch with a `ternIssue` that names the issue comes first, then a
  * branch with no `ternIssue`. Null when there is no such branch.
+ *
+ * @param input - The issue reference to find a branch for.
+ * @param folders - The map from each branch name to the folder that holds its git settings.
+ * @returns The name of the related branch, or null when there is no such branch.
  */
 const relatedBranch = async (
   input: IssueInput,
@@ -309,6 +342,11 @@ const relatedBranch = async (
  * The branch of the issue of `source`: the `--branch` name, else a related branch to reuse, else a new {@link issueBranchName}. A new name
  * gets `-2`, `-3` and so on while a branch has that name. `checkouts` is the list of `ovnfs ls`, so a branch that only a managed checkout
  * holds also counts. `create` checks the branch name, and `--suggest` checks it in {@link issueStart}.
+ *
+ * @param source - The issue that `create` makes or reuses a branch for.
+ * @param checkouts - The list of managed checkouts of `ovnfs ls`.
+ * @param config - The settings of the options file.
+ * @returns The branch name and a flag that is true when the branch is new.
  */
 export const chooseIssueBranch = async (
   source: IssueSource,
@@ -347,7 +385,14 @@ export const chooseIssueBranch = async (
   return { branch, isNew: true };
 };
 
-/** Writes the issue URL to `branch.<branch>.ternIssue` in the git config that `dir` uses, and gives `{ issue }` for the result of `create`. Writes nothing on GitHub. */
+/**
+ * Writes the issue URL to `branch.<branch>.ternIssue` in the git config that `dir` uses, and gives `{ issue }` for the result of `create`. Writes nothing on GitHub.
+ *
+ * @param source - The issue of the branch.
+ * @param dir - The folder with the git config that gets the setting.
+ * @param branch - The name of the branch that gets the issue URL.
+ * @returns The issue for the result of `create`.
+ */
 export const recordIssue = async (
   source: IssueSource,
   dir: string,
@@ -364,6 +409,11 @@ export const recordIssue = async (
  * source. `--suggest` gives the suggestion and changes nothing. `loadCheckouts` gives the list of `ovnfs ls`, and `issueStart` calls it only after
  * the flag checks. Throws `bad_args` on a combination of flags that is not valid or on a bad branch name for `--suggest`, and `not_cloned` when
  * the repository of the issue has no clone.
+ *
+ * @param options - The flags of `create`.
+ * @param config - The settings of the options file.
+ * @param loadCheckouts - The function that gives the list of `ovnfs ls`.
+ * @returns The suggestion, or the source of `create` after its checks, or null without `--issue`.
  */
 export const issueStart = async (
   options: IssueOptions,

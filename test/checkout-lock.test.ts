@@ -53,14 +53,25 @@ vi.mock(import("node:fs"), async (importOriginal) => {
   };
 });
 
-/** The text of the lock that the running process `pid` holds: its process id, then its start time as `ps` gives it. */
+/**
+ * The text of the lock that the running process `pid` holds: its process id, then its start time as `ps` gives it.
+ *
+ * @param pid - The process id of the running process that holds the lock.
+ * @returns The process id, a newline, and the start time of the process as `ps` gives it.
+ */
 const holderText = async (pid: number): Promise<string> => {
   const ps = await run(["ps", "-o", "lstart=", "-p", String(pid)]);
 
   return `${pid}\n${ps.stdout.trim()}`;
 };
 
-/** Runs `effect` before the first call `call` on `file`, one time. */
+/**
+ * Runs `effect` before the first call `call` on `file`, one time.
+ *
+ * @param call - The file system call that `effect` runs before.
+ * @param file - The path that the call must get for `effect` to run.
+ * @param effect - The code that runs one time before the call.
+ */
 const onceBefore = (call: FsCall, file: string, effect: () => void): void => {
   race.before = (seen, target) => {
     if (seen === call && target === file) {
@@ -78,15 +89,30 @@ const failingStep = async (): Promise<void> => {
   );
 };
 
-/** The folder of the checkout locks of the sandbox. */
+/**
+ * The folder of the checkout locks of the sandbox.
+ *
+ * @returns The path of the folder `locks` in `TERN_WT_HOME`.
+ */
 const lockFolder = (): string =>
   path.join(process.env.TERN_WT_HOME ?? "", "locks");
 
-/** The lock file of the checkout `name` in the lock folder of the sandbox. */
+/**
+ * The lock file of the checkout `name` in the lock folder of the sandbox.
+ *
+ * @param name - The name of the checkout that the lock is for.
+ * @returns The path of the lock file of the checkout.
+ */
 const lockOf = (name: string): string =>
   path.join(lockFolder(), `${name}.lock`);
 
-/** Writes the lock file of the checkout `name` with the text `holder`, and gives its path. */
+/**
+ * Writes the lock file of the checkout `name` with the text `holder`, and gives its path.
+ *
+ * @param name - The name of the checkout that the lock is for.
+ * @param holder - The text that the lock file holds.
+ * @returns The path of the lock file.
+ */
 const writeLock = (name: string, holder: string): string => {
   const lock = lockOf(name);
   mkdirSync(path.dirname(lock), { mode: 0o700, recursive: true });
@@ -95,7 +121,12 @@ const writeLock = (name: string, holder: string): string => {
   return lock;
 };
 
-/** Work for {@link holdCheckout} that gives `value`. */
+/**
+ * Work for {@link holdCheckout} that gives `value`.
+ *
+ * @param value - The function that makes the value of the work.
+ * @returns The work for `holdCheckout`, which gives the value of `value`.
+ */
 const giving =
   <T>(value: () => T) =>
   async (): Promise<T> =>

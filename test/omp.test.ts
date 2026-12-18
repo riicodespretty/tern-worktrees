@@ -21,7 +21,12 @@ import {
 
 const FAKE_OMP = path.join(FIXTURE_BIN, "omp");
 
-/** Makes `TERN_WT_OMP` a script that runs the shell `body`. */
+/**
+ * Makes `TERN_WT_OMP` a script that runs the shell `body`.
+ *
+ * @param body - The shell code that the script runs after the `#!/bin/sh` line.
+ * @returns The path of the new script file.
+ */
 const scriptOmp = (body: string): string => {
   const file = path.join(tempDir("omp-script"), "omp");
   writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });

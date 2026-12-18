@@ -113,6 +113,8 @@ const expectKept = async (old: string, changes: string[]): Promise<void> => {
 /**
  * Relocates a locked submodule worktree with an ignored `.env` of mode 000, so that copying the file out fails.
  * Gives the settled run and the path of the first worktree.
+ *
+ * @returns The settled run as `failure` and the path of the first worktree as `old`.
  */
 const failCopyOut = async (): Promise<{
   failure: Promise<unknown>;

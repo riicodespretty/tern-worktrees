@@ -67,7 +67,13 @@ interface OpenPullRequests {
 const REMOTE_PREFIX = "refs/remotes/origin/";
 const LOCAL_PREFIX = "refs/heads/";
 
-/** Each local branch and each branch on `origin`, with the date of its tip. A name with a local and an `origin` ref comes twice. */
+/**
+ * Each local branch and each branch on `origin`, with the date of its tip. A name with a local and an `origin` ref comes twice.
+ *
+ * @param root - The root folder of the repository.
+ * @param originPresent - True when the repository has an `origin` remote, so that the list also holds the branches on `origin`.
+ * @returns The name of each local branch and each `origin` branch, with the commit time of its tip.
+ */
 const listBranches = async (
   root: string,
   originPresent: boolean
@@ -100,7 +106,13 @@ const listBranches = async (
     .filter((branch) => branch.name !== "HEAD");
 };
 
-/** The names of `dated` and the branch of each head that is not in `dated`, each once at its newest date, newest first. On an equal date, `dated` comes first in its order. */
+/**
+ * The names of `dated` and the branch of each head that is not in `dated`, each once at its newest date, newest first. On an equal date, `dated` comes first in its order.
+ *
+ * @param dated - The branches of the repository, with the date of each tip.
+ * @param heads - The HEAD of each managed checkout.
+ * @returns The branch names, each once, newest first.
+ */
 const mergeBranches = (
   dated: DatedBranch[],
   heads: CheckoutHead[]
@@ -122,7 +134,15 @@ const mergeBranches = (
   ];
 };
 
-/** The git worktrees of the repository at `root`, then a managed checkout entry for each head of `heads`. */
+/**
+ * The git worktrees of the repository at `root`, then a managed checkout entry for each head of `heads`.
+ *
+ * @param wtRoot - The worktree root that tells who owns each worktree.
+ * @param root - The root folder of the repository.
+ * @param repoWorktrees - The git worktrees of the repository.
+ * @param heads - The HEAD of each managed checkout.
+ * @returns The git worktrees, then an entry for each managed checkout.
+ */
 const listedWorktrees = (
   wtRoot: WorktreeRoot,
   root: string,
@@ -175,6 +195,9 @@ const openPullRequests = async (
  * `branches --repo <dir> [--offline]`: the branches, open pull requests and worktrees of the repository that holds `dir`. `--offline` reads only local refs: no fetch and no pull requests.
  * A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. The managed checkouts come after the git worktrees, sorted by path,
  * and the branch of each one that the main checkout and `origin` do not have is in `branches` at the date of its HEAD. No fetch runs in a checkout.
+ *
+ * @param args - The command line arguments that come after `branches`.
+ * @returns The branches, open pull requests, worktrees and warnings of the repository.
  */
 export const run = async (args: string[]): Promise<BranchesResult> => {
   const { values } = parseArgs({

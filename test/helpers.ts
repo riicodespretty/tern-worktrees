@@ -39,7 +39,12 @@ afterEach(() => {
   }
 });
 
-/** Makes a temporary directory, with symbolic links resolved, that the next `afterEach` removes. */
+/**
+ * Makes a temporary directory, with symbolic links resolved, that the next `afterEach` removes.
+ *
+ * @param label - The word that goes in the name of the directory.
+ * @returns The path of the new directory.
+ */
 export const tempDir = (label: string): string => {
   const dir = mkdtempSync(path.join(realpathSync(tmpdir()), `twt-${label}-`));
   created.push(dir);
@@ -74,7 +79,11 @@ const activeSandbox = (): Sandbox => {
   return current;
 };
 
-/** Stubs each environment variable that the CLI reads to a temporary directory or a fake. Call it in `beforeEach`. */
+/**
+ * Stubs each environment variable that the CLI reads to a temporary directory or a fake. Call it in `beforeEach`.
+ *
+ * @returns The temporary directories and log files of the test.
+ */
 export const useSandbox = (): Sandbox => {
   const root = tempDir("sandbox");
 
@@ -176,13 +185,21 @@ export const useSandbox = (): Sandbox => {
 
 export type { RepoFixture } from "../scripts/repo-fixture.ts";
 
-/** Builds a {@link RepoFixture} whose clone directory has the name `name`. Call it after {@link useSandbox}. */
+/**
+ * Builds a {@link RepoFixture} with a clone directory that has the name `name`. Call it after {@link useSandbox}.
+ *
+ * @param name - The name of the clone directory.
+ * @returns The new repository fixture.
+ */
 export const tmpRepo = async (name = "repo"): Promise<RepoFixture> =>
   await buildRepo(git, tempDir("repo"), name, "test\n");
 
 /**
  * Puts a fake `git` first on `PATH`. It runs the shell `script`, and then passes the call to the git that was on `PATH` before the shim.
  * The script sees the arguments as `$1` and up, and `exit` in the script stops the call. Returns the directory of the fake.
+ *
+ * @param script - The shell code that the fake `git` runs before the real git.
+ * @returns The directory of the fake `git`.
  */
 export const gitShim = async (script: string): Promise<string> => {
   const dir = tempDir("git-shim");
@@ -197,7 +214,12 @@ export const gitShim = async (script: string): Promise<string> => {
   return dir;
 };
 
-/** Makes `git remote get-url origin` answer `repoUrl`, so the commands see a GitHub origin. Returns the directory of the fake git. */
+/**
+ * Makes `git remote get-url origin` answer `repoUrl`, so the commands see a GitHub origin. Returns the directory of the fake git.
+ *
+ * @param repoUrl - The URL that the fake git prints for `origin`.
+ * @returns The directory of the fake git.
+ */
 export const useGithubOrigin = async (
   repoUrl = "https://github.com/virtusize/aoyama.git"
 ): Promise<string> =>
@@ -205,7 +227,11 @@ export const useGithubOrigin = async (
     `if [ "$3 $4 $5" = "remote get-url origin" ]; then echo '${repoUrl}'; exit 0; fi`
   );
 
-/** Logs the arguments of each git call, one line for each call. Returns the log file for {@link readLog}. */
+/**
+ * Logs the arguments of each git call, one line for each call. Returns the log file for {@link readLog}.
+ *
+ * @returns The path of the log file.
+ */
 export const logGitCalls = async (): Promise<string> => {
   const log = path.join(tempDir("git-log"), "git.log");
   await gitShim(`printf '%s\\n' "$*" >>'${log}'`);
@@ -213,20 +239,41 @@ export const logGitCalls = async (): Promise<string> => {
   return log;
 };
 
-/** Reads the lines of a log file. Returns an empty list when the file is not there. */
+/**
+ * Reads the lines of a log file. Returns an empty list when the file is not there.
+ *
+ * @param file - The path of the log file.
+ * @returns The lines of the file, or an empty list when the file is not there.
+ */
 export const readLog = (file: string): string[] =>
   existsSync(file) ? readFileSync(file, "utf-8").trim().split("\n") : [];
 
-/** The lines that the fake `gh` logged, one for each call. */
+/**
+ * The lines that the fake `gh` logged, one for each call.
+ *
+ * @returns The logged lines of the fake `gh`.
+ */
 export const ghLog = (): string[] => readLog(activeSandbox().ghLog);
 
-/** The lines that the fake `tern` logged, one for each call. */
+/**
+ * The lines that the fake `tern` logged, one for each call.
+ *
+ * @returns The logged lines of the fake `tern`.
+ */
 export const ternLog = (): string[] => readLog(activeSandbox().ternLog);
 
-/** The lines that the fake `omp` logged, one for each call. */
+/**
+ * The lines that the fake `omp` logged, one for each call.
+ *
+ * @returns The logged lines of the fake `omp`.
+ */
 export const ompLog = (): string[] => readLog(activeSandbox().ompLog);
 
-/** The lines that the fake `ovnfs` logged, one for each call. */
+/**
+ * The lines that the fake `ovnfs` logged, one for each call.
+ *
+ * @returns The logged lines of the fake `ovnfs`.
+ */
 export const ovnfsLog = (): string[] => readLog(activeSandbox().ovnfsLog);
 
 /** The omp settings that {@link useOmp} gives the fake `omp`. */
@@ -235,7 +282,12 @@ export interface FakeOmpSettings {
   base?: string;
 }
 
-/** The text that `omp config list --json` prints for `settings`. A setting without a value has no `value` key. */
+/**
+ * The text that `omp config list --json` prints for `settings`. A setting without a value has no `value` key.
+ *
+ * @param settings - The omp settings that the text holds.
+ * @returns The JSON text of the settings.
+ */
 export const ompConfigJson = (settings: FakeOmpSettings): string =>
   JSON.stringify({
     "worktree.base":
@@ -248,6 +300,9 @@ export const ompConfigJson = (settings: FakeOmpSettings): string =>
 /**
  * Installs the fake `omp` with `settings`, clears `TERN_WT_HOME`, and sets `HOME` to a temporary directory, so the omp worktree root applies.
  * Without `settings.base` the root is `<HOME>/.omp/wt`. Returns the home directory. Call it after {@link useSandbox}.
+ *
+ * @param settings - The omp settings that the fake `omp` gets.
+ * @returns The temporary home directory.
  */
 export const useOmp = (settings: FakeOmpSettings): string => {
   const userHome = tempDir("home");
@@ -262,14 +317,24 @@ export const useOmp = (settings: FakeOmpSettings): string => {
   return userHome;
 };
 
-/** Installs the fake `ovnfs` as the ovnfs binary. Returns the folder that holds its checkouts. Call it after {@link useSandbox}. */
+/**
+ * Installs the fake `ovnfs` as the ovnfs binary. Returns the folder that holds its checkouts. Call it after {@link useSandbox}.
+ *
+ * @returns The folder that holds the checkouts of the fake.
+ */
 export const useOvnfs = (): string => {
   vi.stubEnv("TERN_WT_OVNFS", path.join(FIXTURE_BIN, "ovnfs"));
 
   return path.join(activeSandbox().ovnfsDir, "mount");
 };
 
-/** Opens the checkout `name` of `source` at its HEAD with the fake `ovnfs`, as an agent or `create` can do. Returns its folder. */
+/**
+ * Opens the checkout `name` of `source` at its HEAD with the fake `ovnfs`, as an agent or `create` can do. Returns its folder.
+ *
+ * @param source - The repository that the checkout comes from.
+ * @param name - The name of the new checkout.
+ * @returns The folder of the new checkout.
+ */
 export const addFakeCheckout = async (
   source: string,
   name: string
@@ -301,6 +366,8 @@ export interface OvnfsWrapper {
 /**
  * Installs a wrapper of the fake `ovnfs` as the ovnfs binary. Its `ls --json` lists the checkouts of the fake in reverse order, then `extra`.
  * Each other call goes to the fake, which logs it. Returns the folder that holds the checkouts. Call it after {@link useSandbox}.
+ *
+ * @returns The folder that holds the checkouts.
  */
 export const useOvnfsWrapper = ({
   extra = [],
@@ -328,24 +395,44 @@ if (args[0] === 'ls') {
   return path.join(activeSandbox().ovnfsDir, "mount");
 };
 
-/** Makes the fake `gh` print `body` when it gets `args`. */
+/**
+ * Makes the fake `gh` print `body` when it gets `args`.
+ *
+ * @param args - The arguments that the fake `gh` gets.
+ * @param body - The text that the fake `gh` prints.
+ */
 export const ghFixture = (args: string[], body: string): void => {
   const key = args.join("_").replaceAll(/[/ ]/gu, "_");
   writeFileSync(path.join(activeSandbox().ghDir, `${key}.json`), body);
 };
 
-/** Gives the path of the managed worktree `dirName` for the repository `repoName`, in the worktree root of the sandbox. */
+/**
+ * Gives the path of the managed worktree `dirName` for the repository `repoName`, in the worktree root of the sandbox.
+ *
+ * @param dirName - The folder name of the worktree.
+ * @param repoName - The name of the repository.
+ * @returns The path of the managed worktree.
+ */
 export const managedPath = (dirName: string, repoName = "aoyama"): string =>
   path.join(activeSandbox().wtHome, "worktrees", repoName, dirName);
 
-/** Gives the current branch of the checkout at `dir`. */
+/**
+ * Gives the current branch of the checkout at `dir`.
+ *
+ * @param dir - The folder of the checkout.
+ * @returns The name of the current branch.
+ */
 export const headName = async (dir: string): Promise<string> => {
   const out = await git(dir, "rev-parse", "--abbrev-ref", "HEAD");
 
   return out.trim();
 };
 
-/** Makes the fake `gh pr view 7` answer with pull request 7 of `virtusize/aoyama`, whose head branch is `headRefName`. When `fork` is true, the pull request comes from a fork. */
+/**
+ * Makes the fake `gh pr view 7` answer with pull request 7 of `virtusize/aoyama`, with the head branch `headRefName`. When `fork` is true, the pull request comes from a fork.
+ *
+ * @param headRefName - The head branch of the pull request.
+ */
 export const ghPrView = (
   headRefName = "feature/x",
   { fork = false } = {}
@@ -364,7 +451,12 @@ export const ghPrView = (
   );
 };
 
-/** Makes the fake `gh` answer the default-branch query for `nameWithOwner` with `branch`. */
+/**
+ * Makes the fake `gh` answer the default-branch query for `nameWithOwner` with `branch`.
+ *
+ * @param nameWithOwner - The repository in `owner/name` form.
+ * @param branch - The default branch that the fake `gh` prints.
+ */
 export const ghDefaultBranchFixture = (
   nameWithOwner: string,
   branch: string
@@ -383,17 +475,29 @@ export const ghDefaultBranchFixture = (
   );
 };
 
-/** Makes the fake `tern ls` print the text `content`, so a test can give it bad JSON. */
+/**
+ * Makes the fake `tern ls` print the text `content`, so a test can give it bad JSON.
+ *
+ * @param content - The text that the fake `tern ls` prints.
+ */
 export const writeTernLsRaw = (content: string): void => {
   writeFileSync(path.join(activeSandbox().ternDir, "ls.json"), content);
 };
 
-/** Makes the fake `tern ls` print `listing`. */
+/**
+ * Makes the fake `tern ls` print `listing`.
+ *
+ * @param listing - The listing that the fake `tern ls` prints as JSON.
+ */
 export const writeTernListing = (listing: TernListing): void => {
   writeTernLsRaw(JSON.stringify(listing));
 };
 
-/** Makes the fake `tern ls` list one session for each key of `dirsBySession`. Each directory gets one tab with one block. */
+/**
+ * Makes the fake `tern ls` list one session for each key of `dirsBySession`. Each directory gets one tab with one block.
+ *
+ * @param dirsBySession - The directories of the tabs for each session name.
+ */
 export const writeTernLs = (dirsBySession: Record<string, string[]>): void => {
   const allDirs = Object.values(dirsBySession).flat();
 
@@ -414,7 +518,11 @@ export const writeTernLs = (dirsBySession: Record<string, string[]>): void => {
   writeTernListing({ sessions });
 };
 
-/** Makes git ignore `patterns` in each repository and submodule, through the global `core.excludesFile`. Call it after {@link useSandbox}. */
+/**
+ * Makes git ignore `patterns` in each repository and submodule, through the global `core.excludesFile`. Call it after {@link useSandbox}.
+ *
+ * @param patterns - The ignore patterns that git gets.
+ */
 export const ignoreGlobally = async (...patterns: string[]): Promise<void> => {
   const excludes = path.join(tempDir("excludes"), "ignore");
   writeFileSync(excludes, `${patterns.join("\n")}\n`);
@@ -430,7 +538,12 @@ export const ignoreGlobally = async (...patterns: string[]): Promise<void> => {
 /** The git setting that lets a test add a submodule from a local folder. */
 export const ALLOW_FILE_PROTOCOL = "protocol.file.allow=always";
 
-/** Adds the managed worktree of the branch `feature/s` of `repo`, which holds the initialized submodule `sub`. Returns its folder. */
+/**
+ * Adds the managed worktree of the branch `feature/s` of `repo`, which holds the initialized submodule `sub`. Returns its folder.
+ *
+ * @param repo - The repository fixture that gets the worktree.
+ * @returns The folder of the new worktree.
+ */
 export const subWorktree = async (repo: RepoFixture): Promise<string> => {
   const sub = await tmpRepo("sub");
   await git(repo.dir, "switch", "--quiet", "-c", "feature/s");
@@ -473,7 +586,11 @@ export const subWorktree = async (repo: RepoFixture): Promise<string> => {
   return dir;
 };
 
-/** Builds a main checkout with the submodule `outer`, which holds the submodule `inner`, the two initialized and pushed. Returns its folder. */
+/**
+ * Builds a main checkout with the submodule `outer`, which holds the submodule `inner`, the two initialized and pushed. Returns its folder.
+ *
+ * @returns The folder of the main checkout.
+ */
 export const nestedSubmodules = async (): Promise<string> => {
   const inner = await tmpRepo("inner");
   const outer = await tmpRepo("outer");
@@ -515,7 +632,12 @@ export const nestedSubmodules = async (): Promise<string> => {
   return repo.dir;
 };
 
-/** Writes each file of `files`, a path relative to `dir`, with its content, and makes its parent folders. */
+/**
+ * Writes each file of `files`, a path relative to `dir`, with its content, and makes its parent folders.
+ *
+ * @param dir - The folder that holds the files.
+ * @param files - The content of each file, by relative path.
+ */
 export const writeFiles = (
   dir: string,
   files: Record<string, Buffer | string>
@@ -526,7 +648,12 @@ export const writeFiles = (
   }
 };
 
-/** The {@link CliError} that `promise` rejects with. Throws when it resolves, or when it rejects with a different error. */
+/**
+ * The {@link CliError} that `promise` rejects with. Throws when it resolves, or when it rejects with a different error.
+ *
+ * @param promise - The promise that must reject with a `CliError`.
+ * @returns The `CliError` of the rejection.
+ */
 export const rejection = async (
   promise: Promise<unknown>
 ): Promise<CliError> => {
@@ -543,7 +670,12 @@ export const rejection = async (
   throw new Error("the promise resolved");
 };
 
-/** Runs `bin/tern-wt` with `args` and returns its exit status and output. */
+/**
+ * Runs `bin/tern-wt` with `args` and returns its exit status and output.
+ *
+ * @param args - The arguments that `bin/tern-wt` gets.
+ * @returns The exit status, standard error and standard output of the command.
+ */
 export const spawnCli = (args: string[]) => {
   const result = spawnSync(path.join(REPO_DIR, "bin", "tern-wt"), args, {
     encoding: "utf-8",
@@ -568,7 +700,12 @@ export type Json =
   | Json[]
   | { [key: string]: Json };
 
-/** Runs one tern-wt command through `main` of src/cli.ts, as the plugin does, and parses its standard output. */
+/**
+ * Runs one tern-wt command through `main` of src/cli.ts, as the plugin does, and parses its standard output.
+ *
+ * @param argv - The arguments of the tern-wt command.
+ * @returns The parsed JSON value of the standard output.
+ */
 export const cliJson = async (argv: string[]): Promise<Json> => {
   const { stdout } = await main(argv);
 
@@ -576,7 +713,13 @@ export const cliJson = async (argv: string[]): Promise<Json> => {
   return JSON.parse(stdout) as Json;
 };
 
-/** The fixture test/fixtures/contract/<name>.json, with each `{{key}}` replaced by `vars[key]` in JSON string form. Throws on a placeholder without a value. */
+/**
+ * The fixture test/fixtures/contract/<name>.json, with each `{{key}}` replaced by `vars[key]` in JSON string form. Throws on a placeholder without a value.
+ *
+ * @param name - The file name of the fixture without `.json`.
+ * @param vars - The value of each placeholder key.
+ * @returns The parsed JSON value of the filled fixture.
+ */
 export const contract = (name: string, vars: Record<string, string>): Json => {
   const text = readFileSync(path.join(CONTRACT_DIR, `${name}.json`), "utf-8");
 

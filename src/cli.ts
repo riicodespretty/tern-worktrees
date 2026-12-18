@@ -19,7 +19,12 @@ export type CommandLoader = (name: string) => Promise<CommandModule>;
 
 const COMMAND_NAME = /^[a-z-]+$/u;
 
-/** Returns `name` when it is lowercase letters and dashes only, the form of a command module name. Else it throws `bad_args`. */
+/**
+ * Returns `name` when it is lowercase letters and dashes only, the form of a command module name. Else it throws `bad_args`.
+ *
+ * @param name - The command name to check.
+ * @returns The same `name` when it has the form of a command module name.
+ */
 const checkCommandName = (name: string): string => {
   if (!COMMAND_NAME.test(name)) {
     throw new CliError("bad_args", `unknown command ${name}`);
@@ -28,7 +33,12 @@ const checkCommandName = (name: string): string => {
   return name;
 };
 
-/** Makes a {@link CommandLoader} that checks the name, then imports the module with `importCommand`. A module that fails to load gives `bad_args`. */
+/**
+ * Makes a {@link CommandLoader} that checks the name, then imports the module with `importCommand`. A module that fails to load gives `bad_args`.
+ *
+ * @param importCommand - The function that imports the command module for a name.
+ * @returns A loader that checks the name before it imports the module.
+ */
 export const commandLoader =
   (importCommand: CommandLoader): CommandLoader =>
   async (name) => {
@@ -67,7 +77,13 @@ const toCliError = (cause: unknown): CliError => {
 
 const HELP_FLAGS = new Set(["--help", "-h"]);
 
-/** The help text that `name` and `args` ask for, or null when they ask for none. `help <topic>` with a topic that is not a command throws `bad_args`. A help flag after `--` belongs to the command. */
+/**
+ * The help text that `name` and `args` ask for, or null when they ask for none. `help <topic>` with a topic that is not a command throws `bad_args`. A help flag after `--` belongs to the command.
+ *
+ * @param name - The first word of the command line, or an empty string when there is none.
+ * @param args - The words of the command line after the command name.
+ * @returns The help text that the command line asks for, or null when it asks for none.
+ */
 const helpFor = (name: string, args: string[]): string | null => {
   if (name === "" || name === "help" || HELP_FLAGS.has(name)) {
     const topic = name === "help" ? args.at(0) : undefined;
@@ -91,7 +107,13 @@ const helpFor = (name: string, args: string[]): string | null => {
   return flags.some((arg) => HELP_FLAGS.has(arg)) ? commandHelp(name) : null;
 };
 
-/** Runs one `tern-wt` command and returns its JSON output and exit code, or the help text that `argv` asks for. A failure gives the error envelope. */
+/**
+ * Runs one `tern-wt` command and returns its JSON output and exit code, or the help text that `argv` asks for. A failure gives the error envelope.
+ *
+ * @param argv - The command line words after the program name.
+ * @param load - The loader that finds the command module for a name.
+ * @returns The exit code and the text for standard output and standard error.
+ */
 export const main = async (
   argv: string[],
   load: CommandLoader = loadCommand

@@ -4,6 +4,10 @@ const INSPECTIONS = 8;
 /**
  * Runs `inspect` on each of `items`, at most {@link INSPECTIONS} at the same time, and gives the results in the order of `items`.
  * When an inspection rejects, the call rejects with its error.
+ *
+ * @param items - The items that `inspect` examines.
+ * @param inspect - The function that examines one item and gives its result.
+ * @returns The results of `inspect`, in the order of `items`.
  */
 export const inspectItems = async <Item, Result>(
   items: readonly Item[],

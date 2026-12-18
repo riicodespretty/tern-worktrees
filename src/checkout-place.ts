@@ -26,7 +26,12 @@ import { ternWtHome } from "./paths.ts";
 import { CliError, run } from "./proc.ts";
 import { guardCheckoutToFinish } from "./work-to-lose.ts";
 
-/** The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id. */
+/**
+ * The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id.
+ *
+ * @param pid - The id of the process to look up.
+ * @returns The start time of the process as `ps -o lstart=` gives it, or null when no process runs with that id.
+ */
 const startOf = async (pid: string): Promise<string | null> => {
   const result = await run(["ps", "-o", "lstart=", "-p", pid]);
 
@@ -36,6 +41,9 @@ const startOf = async (pid: string): Promise<string | null> => {
 /**
  * The process id that the lock text `text` names when that process runs with the start time that the text records, else null. A process of
  * a different user counts too. A different start time, or none, is a process that got the id of a holder that stopped.
+ *
+ * @param text - The text of a lock file: the process id on one line and the start time on the next line.
+ * @returns The process id of the lock when that process runs with the recorded start time, else null.
  */
 const liveHolder = async (text: string): Promise<string | null> => {
   const [pid, start] = text.split("\n");
@@ -48,6 +56,10 @@ const liveHolder = async (text: string): Promise<string | null> => {
  * the text it read. A different text is the lock of a second `create` that got the stale lock first, so it puts that lock back. Throws
  * `path_conflict` with `file` as `path` when the process that the lock names runs, and when a third `create` got the lock before the put-back.
  * It removes `aside` in each case.
+ *
+ * @param file - The path of the lock file that is stale.
+ * @param aside - The path that the lock file moves to before its removal.
+ * @param name - The name of the checkout that the lock is for.
  */
 const takeOver = async (
   file: string,
@@ -90,6 +102,10 @@ const takeOver = async (
 /**
  * Links the lock file `file` to `draft`, which holds the text of the lock of this process, so no reader sees the lock without its text. A
  * lock on disk that is stale goes first ({@link takeOver}). A lock that goes away while this process reads or moves it lets it try again.
+ *
+ * @param file - The path of the lock file.
+ * @param draft - The path of the file that holds the lock text of this process.
+ * @param name - The name of the checkout that the lock is for.
  */
 const takeLock = async (
   file: string,
@@ -119,7 +135,12 @@ const takeLock = async (
   await takeLock(file, draft, name);
 };
 
-/** Removes the lock file `file` when it holds `own`, the text of the lock of this process. It does nothing when the lock file is gone. */
+/**
+ * Removes the lock file `file` when it holds `own`, the text of the lock of this process. It does nothing when the lock file is gone.
+ *
+ * @param file - The path of the lock file.
+ * @param own - The text of the lock of this process.
+ */
 const releaseLock = (file: string, own: string): void => {
   let text: string;
 
@@ -159,6 +180,10 @@ interface FolderEntry {
 /**
  * Makes the folder `folder` with mode 700 when nothing is at that path, then gives the entry at the path `resolve(folder)`. It gives `undefined`
  * when the file system gives an error of {@link NO_FOLDER}.
+ *
+ * @param folder - The path of the folder to make and examine.
+ * @param resolve - The function that gives the path to examine for the folder.
+ * @returns The resolved path and its `lstatSync` entry, or `undefined` when the path cannot be a folder of this user.
  */
 const folderEntry = (
   folder: string,
@@ -185,6 +210,10 @@ const folderEntry = (
 /**
  * Makes the folder `folder` with mode 700 when it is not there, and gives the path `resolve(folder)`. Throws `path_conflict` with `folder` as
  * `path` when that path is not a folder that this user owns, or when the group or other users can write to it.
+ *
+ * @param folder - The path of the folder that this user must own.
+ * @param resolve - The function that gives the path to examine for the folder.
+ * @returns The path `resolve(folder)` of the folder.
  */
 const requireOwnFolder = (
   folder: string,
@@ -218,6 +247,8 @@ const requireOwnFolder = (
  * The tern-wt folder can be a symbolic link to such a folder. This function reads each link of that path one time, and gives the lock folder
  * with no link in its path. Thus a link that changes after this check does not move the locks. The lock folder cannot be a link. The folders
  * above the tern-wt folder are not examined.
+ *
+ * @returns The path of the lock folder with no symbolic link in it.
  */
 const lockFolder = (): string => {
   const home = requireOwnFolder(ternWtHome(), realpathSync);
@@ -231,6 +262,10 @@ const lockFolder = (): string => {
  * holds the lock. A lock of a process that stopped is stale, and this process gets it. When `work` stops, it removes the lock if the lock still
  * holds its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does not finish a
  * checkout that this one opens.
+ *
+ * @param name - The name of the checkout to lock.
+ * @param work - The work that runs while this process holds the lock.
+ * @returns The value that `work` gives.
  */
 export const holdCheckout = async <T>(
   name: string,
@@ -254,7 +289,13 @@ export const holdCheckout = async <T>(
   }
 };
 
-/** `failed` with `; <detail>` added to its message, and its code and its fields kept. `detail` tells the user what to do with the checkout. */
+/**
+ * `failed` with `; <detail>` added to its message, and its code and its fields kept. `detail` tells the user what to do with the checkout.
+ *
+ * @param failed - The error that gets the added text.
+ * @param detail - The text that tells the user what to do with the checkout.
+ * @returns A new error with the code and fields of `failed` and the longer message.
+ */
 const withRecovery = (failed: CliError, detail: string): CliError =>
   new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
 
@@ -263,6 +304,13 @@ const withRecovery = (failed: CliError, detail: string): CliError =>
  * the path of the checkout. When `step` throws, it removes the checkout with {@link removeCheckout} and throws the error of `step`. When the
  * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
  * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. A different error stays as it is.
+ *
+ * @param bin - The path of the ovnfs program.
+ * @param main - The directory of the main checkout.
+ * @param name - The name of the new checkout.
+ * @param start - The ref of the main checkout that the checkout opens at.
+ * @param step - The work that runs in the new checkout.
+ * @returns The path of the new checkout.
  */
 export const openCheckoutThen = async (
   bin: string,
@@ -308,7 +356,14 @@ export interface LeftPlace {
   start: string;
 }
 
-/** The commit of the ref `ref` of the checkout at `dir` when the main checkout `main` does not hold it ({@link heldCommits}). Null when it holds it, or when the checkout has no such ref. */
+/**
+ * The commit of the ref `ref` of the checkout at `dir` when the main checkout `main` does not hold it ({@link heldCommits}). Null when it holds it, or when the checkout has no such ref.
+ *
+ * @param dir - The directory of the checkout.
+ * @param main - The directory of the main checkout.
+ * @param ref - The full name of the ref to read in the checkout.
+ * @returns The commit of the ref when only the checkout holds it, else null.
+ */
 const commitOnlyInCheckout = async (
   dir: string,
   main: string,
@@ -348,6 +403,11 @@ const commitOnlyInCheckout = async (
  *
  * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
  * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
+ *
+ * @param dir - The directory of the checkout.
+ * @param main - The directory of the main checkout.
+ * @param start - The ref of the main checkout to copy.
+ * @param fetched - True when the fetch of `origin` in the checkout did not fail.
  */
 const copyStartRef = async (
   dir: string,
@@ -397,6 +457,12 @@ const copyStartRef = async (
  *   - With a local branch of the name, it switches to that branch and does not run `step`. It fast-forwards the branch to the start commit when
  *     the branch is behind. Else it keeps the branch as it is and gives the warning
  *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
+ *
+ * @param main - The directory of the main checkout.
+ * @param dir - The directory of the checkout that an earlier `create` left.
+ * @param place - The branch, the start ref and the flags for the checkout.
+ * @param step - The branch step that runs in the checkout.
+ * @returns The warnings of the step, which is empty when there is no warning.
  */
 export const finishLeft = async (
   main: string,

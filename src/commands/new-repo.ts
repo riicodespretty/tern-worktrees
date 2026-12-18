@@ -15,7 +15,12 @@ export interface NewRepoResult {
   nameWithOwner: string;
 }
 
-/** `new-repo <owner/name> --visibility private|public`: checks that the clone path is free, creates the GitHub repository with a README, then clones it into the clone root. */
+/**
+ * `new-repo <owner/name> --visibility private|public`: checks that the clone path is free, creates the GitHub repository with a README, then clones it into the clone root.
+ *
+ * @param args - The arguments of the command, with the `owner/name` of the repository and the `--visibility` flag.
+ * @returns The root folder of the clone and the `owner/name` of the new repository.
+ */
 export const run = async (args: string[]): Promise<NewRepoResult> => {
   const { positionals, values } = parseArgs({
     args,

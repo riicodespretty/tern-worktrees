@@ -24,7 +24,11 @@ import type { RepoFixture, Sandbox } from "./helpers.ts";
 let repo: RepoFixture;
 let sandbox: Sandbox;
 
-/** Writes the options file with the teardown policy `worktree`, so no `gh` runs, and the `rebuildable` segments of `rebuildable`. */
+/**
+ * Writes the options file with the teardown policy `worktree`, so no `gh` runs, and the `rebuildable` segments of `rebuildable`.
+ *
+ * @param rebuildable - The map from each GitHub repository name to the path segments that hold build output.
+ */
 const writeRebuildable = (rebuildable: Record<string, string[]>): void => {
   writeFileSync(
     path.join(sandbox.pluginData, "config.json"),
@@ -50,7 +54,11 @@ const addFeature = async (): Promise<string> => {
   return dir;
 };
 
-/** A managed worktree of `feature/x` with the ignored file `test-results/r.xml`. */
+/**
+ * A managed worktree of `feature/x` with the ignored file `test-results/r.xml`.
+ *
+ * @returns The folder of the new worktree of `feature/x`.
+ */
 const addTestResults = async (): Promise<string> => {
   await ignoreGlobally("test-results");
   const dir = await addFeature();

@@ -77,7 +77,12 @@ const expectedLinks = (
   { action: skillAction, path: skillLink, target: skillTarget },
 ];
 
-/** Runs `setup`, and expects a `path_conflict` for `blocked` with a message that holds `message`. */
+/**
+ * Runs `setup`, and makes sure that it gives a `path_conflict` for `blocked` with a message that holds `message`.
+ *
+ * @param blocked - The path that the `path_conflict` error must name.
+ * @param message - The text that the error message must hold.
+ */
 const expectPathConflict = (blocked: string, message: string): void => {
   let failure: CliError | null = null;
 
@@ -150,7 +155,12 @@ const linkToOther = (link: string): void => {
 
 const noRace = (): void => {};
 
-/** Runs `act` one time, at the first `call` in `setup`: `accessSync` runs after the plan of the CLI link, and `symlinkSync` runs right before `setup` makes it. */
+/**
+ * Runs `act` one time, at the first `call` in `setup`: `accessSync` runs after the plan of the CLI link, and `symlinkSync` runs right before `setup` makes it.
+ *
+ * @param call - The `fs` call in `setup` that starts `act`.
+ * @param act - The change that runs one time before that call.
+ */
 const raceOnce = (call: RaceCall, act: () => void): void => {
   race.before = (made): void => {
     if (made === call) {
@@ -160,7 +170,12 @@ const raceOnce = (call: RaceCall, act: () => void): void => {
   };
 };
 
-/** Removes what is at the CLI link, then puts what `make` makes there, as a second `setup` or the user can do. */
+/**
+ * Removes what is at the CLI link, then puts what `make` makes there, as a second `setup` or the user can do.
+ *
+ * @param make - The function that puts a new file or link at the path of the CLI link.
+ * @returns A function that clears the CLI link path and then calls `make` on it.
+ */
 const occupyBinLink =
   (make: (link: string) => void): (() => void) =>
   (): void => {
@@ -191,7 +206,11 @@ const failOnSymlink = (): void => {
   throw new Error("setup made a link that it planned to keep");
 };
 
-/** The target of the CLI link, or the text of the file at its path. */
+/**
+ * The target of the CLI link, or the text of the file at its path.
+ *
+ * @returns The link target, or the file text when the path is not a symbolic link.
+ */
 const binLinkContent = (): string =>
   lstatSync(binLink).isSymbolicLink()
     ? readlinkSync(binLink)
@@ -273,7 +292,13 @@ const LINK_BLOCKERS: [
   ],
 ];
 
-/** A folder named `tern-worktrees` in a new temporary folder, with a `SKILL.md` when `skill` is true. */
+/**
+ * A folder named `tern-worktrees` in a new temporary folder, with a `SKILL.md` when `skill` is true.
+ *
+ * @param name - The name for the new temporary folder.
+ * @param skill - True when the folder must get a `SKILL.md` file.
+ * @returns The path of the new `tern-worktrees` folder.
+ */
 const skillFolder = (name: string, skill: boolean): string => {
   const folder = path.join(tempDir(name), "tern-worktrees");
   mkdirSync(folder);

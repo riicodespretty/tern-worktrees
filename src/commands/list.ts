@@ -67,7 +67,12 @@ const subdirs = (dir: string): string[] => {
     .toSorted((left, right) => left.localeCompare(right, "en"));
 };
 
-/** The candidate folders from `dir` down: a folder with a `.git` entry is a candidate, and the walk does not enter it. It enters each other folder. */
+/**
+ * The candidate folders from `dir` down: a folder with a `.git` entry is a candidate, and the walk does not enter it. It enters each other folder.
+ *
+ * @param dir - The folder where the walk starts.
+ * @returns The candidate folders, each with a `.git` entry.
+ */
 const walk = (dir: string): string[] =>
   existsSync(path.join(dir, ".git")) ? [dir] : subdirs(dir).flatMap(walk);
 
@@ -75,6 +80,12 @@ const walk = (dir: string): string[] =>
  * Reads the worktree at `dir`, one git read at a time: {@link inspectItems} bounds the folders, not the git processes, so at most 8 git processes
  * run (D19). When git cannot count its changed files, for example because a submodule has a broken `.git` file, the worktree stays in the list
  * with the count that does not include the submodules, and gets a warning.
+ *
+ * @param dir - The path of the worktree to read.
+ * @param mainCheckout - The main checkout of the repository that the worktree belongs to.
+ * @param owner - The owner of the worktree, `tern` or `omp`.
+ * @param kind - The `kind` of the worktree, `linked` or `checkout`.
+ * @returns The row of the worktree and the warning about its count of changed files, or null.
  */
 const readEntry = async (
   dir: string,
@@ -121,7 +132,12 @@ const readWorktree = async (
   return await readEntry(dir, checkout.main, owner, "linked");
 };
 
-/** The main checkouts that a managed checkout of `all` can belong to. It runs git only for a checkout whose name starts with the folder name of its source and `-`. */
+/**
+ * The main checkouts that a managed checkout of `all` can belong to. It runs git only for a checkout with a name that starts with the folder name of its source and `-`.
+ *
+ * @param all - The ovnfs checkouts that ovnfs knows.
+ * @returns The main checkouts with no duplicates.
+ */
 const mainCheckoutsOf = async (
   all: readonly OvnfsCheckout[]
 ): Promise<string[]> => {
@@ -141,7 +157,13 @@ const mainCheckoutsOf = async (
   return [...new Set(roots.filter((root): root is string => root !== null))];
 };
 
-/** The managed checkouts of `mainCheckout`, or of each main checkout when it is null, sorted by path. */
+/**
+ * The managed checkouts of `mainCheckout`, or of each main checkout when it is null, sorted by path.
+ *
+ * @param all - The ovnfs checkouts that ovnfs knows.
+ * @param mainCheckout - The main checkout to read the managed checkouts of, or null for each main checkout.
+ * @returns The found managed checkouts, sorted by path.
+ */
 const readCheckouts = async (
   all: readonly OvnfsCheckout[],
   mainCheckout: string | null
@@ -173,6 +195,10 @@ interface CheckoutRoot {
 /**
  * The mount that ovnfs prints. When `ovnfs status` fails, the folder of the first checkout of `checkouts`, or null when there is none,
  * with a warning that starts with `ovnfs status failed:`.
+ *
+ * @param bin - The path of the ovnfs program.
+ * @param checkouts - The ovnfs checkouts that ovnfs knows.
+ * @returns The checkout root and the warnings about it.
  */
 const readCheckoutRoot = async (
   bin: string,
@@ -196,6 +222,9 @@ const readCheckoutRoot = async (
  * `list [--repo <dir>] [--all]`: the managed worktrees of all repositories, linked worktrees and then managed checkouts, or only of the repository that
  * contains `dir`. A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
  * It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
+ *
+ * @param args - The command-line arguments that `list` gets.
+ * @returns The rows of the worktrees, the root folders and the warnings.
  */
 export const run = async (args: string[]): Promise<ListResult> => {
   const { all, repo } = parseArgs({

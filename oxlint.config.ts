@@ -4,11 +4,11 @@ import core from "ultracite/oxlint/core";
 import { jsPluginSettings, selectJsPlugins } from "ultracite/oxlint/js-plugins";
 import vitest from "ultracite/oxlint/vitest";
 
-const jsPlugins = selectJsPlugins(["github", "sonarjs"]);
+const jsPlugins = selectJsPlugins(["github", "jsdoc-js", "sonarjs", "tsdoc"]);
 
 export default defineConfig({
   categories: { correctness: "warn", suspicious: "warn" },
-  extends: [core, vitest, antiSlop, jsPlugins],
+  extends: [core, vitest, jsPlugins, antiSlop],
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
     "styles/**",
@@ -17,8 +17,17 @@ export default defineConfig({
     "reports/**",
     ".stryker-tmp/**",
   ],
-  jsPlugins: jsPlugins.jsPlugins,
+  jsPlugins: [
+    ...(jsPlugins.jsPlugins ?? []),
+    { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+  ],
+  options: { typeAware: true },
   plugins: [...(core.plugins ?? []), "vitest"],
-  rules: { "typescript/no-unsafe-type-assertion": "off" },
+  rules: {
+    complexity: ["error", 15],
+    "sonarjs/cognitive-complexity": ["error", 15],
+    "typescript/no-unsafe-type-assertion": "off",
+    "vite-plus/prefer-vite-plus-imports": "error",
+  },
   settings: jsPluginSettings,
 });

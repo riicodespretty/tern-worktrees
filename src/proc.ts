@@ -26,6 +26,13 @@ export class CliError extends Error {
   readonly code: ErrorCode;
   readonly extra: ErrorExtra;
 
+  /**
+   * Makes a failure with a code, a message and added fields.
+   *
+   * @param code - The error code of the envelope.
+   * @param message - The text that tells what failed.
+   * @param extra - The added fields of the envelope.
+   */
   constructor(code: ErrorCode, message: string, extra: ErrorExtra = {}) {
     super(message);
     this.name = "CliError";
@@ -34,7 +41,12 @@ export class CliError extends Error {
   }
 }
 
-/** A {@link CliError} with the code `bad_args` and `message`. */
+/**
+ * A {@link CliError} with the code `bad_args` and `message`.
+ *
+ * @param message - The text that tells the problem with the arguments.
+ * @returns A `CliError` with the code `bad_args` and the given message.
+ */
 export const badArgs = (message: string): CliError =>
   new CliError("bad_args", message);
 
@@ -56,6 +68,10 @@ export interface RunOptions {
  * Runs `argv`, waits for it to exit, and returns its output. The process reads `opts.input` on its standard input, then end of file. A process that exits
  * before it reads all of `opts.input` gives its exit status, not the error of the write.
  * A command that fails to start gives status 127 with the spawn error in `stderr`. A command that a signal stops gives status 1.
+ *
+ * @param argv - The command and its arguments.
+ * @param opts - The folder where the process runs, the added env vars, and the text for its standard input.
+ * @returns The exit status, standard output and standard error of the process.
  */
 export const run = async (
   argv: string[],
@@ -93,7 +109,14 @@ export const run = async (
   };
 };
 
-/** Runs `argv` and returns its `stdout`, or throws a `CliError` with `code` when it exits with a status other than 0. */
+/**
+ * Runs `argv` and returns its `stdout`, or throws a `CliError` with `code` when it exits with a status other than 0.
+ *
+ * @param argv - The command and its arguments.
+ * @param code - The error code of the `CliError` when the command fails.
+ * @param opts - The folder where the process runs, the added env vars, and the text for its standard input.
+ * @returns The standard output of the command.
+ */
 export const must = async (
   argv: string[],
   code: ErrorCode,

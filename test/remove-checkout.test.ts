@@ -70,7 +70,13 @@ const setTeardown = (teardown: string): void => {
   );
 };
 
-/** Opens the checkout `name` of the main checkout at its HEAD with the fake `ovnfs`, then runs `git switch <switchArgs>` in it when given. */
+/**
+ * Opens the checkout `name` of the main checkout at its HEAD with the fake `ovnfs`, then runs `git switch <switchArgs>` in it when given.
+ *
+ * @param switchArgs - The arguments that `git switch` gets in the checkout.
+ * @param name - The name of the checkout in the `ovnfs` mount.
+ * @returns The folder of the new checkout.
+ */
 const openCheckout = async (
   switchArgs: string[] = [],
   name = NAME
@@ -96,7 +102,13 @@ const mainBranch = async (): Promise<void> => {
   );
 };
 
-/** Commits in `dir` and gives the short hash of the commit. */
+/**
+ * Commits in `dir` and gives the short hash of the commit.
+ *
+ * @param dir - The folder of the checkout that gets the commit.
+ * @param message - The message of the commit.
+ * @returns The short hash of the new commit.
+ */
 const commitIn = async (dir: string, message = "wip"): Promise<string> => {
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", message);
   const short = await git(dir, "rev-parse", "--short", "HEAD");
@@ -104,7 +116,11 @@ const commitIn = async (dir: string, message = "wip"): Promise<string> => {
   return short.trim();
 };
 
-/** The refs, the status and the local config of the main checkout, without the `remote.ovnfs/` lines that ovnfs writes and removes. */
+/**
+ * The refs, the status and the local config of the main checkout, without the `remote.ovnfs/` lines that ovnfs writes and removes.
+ *
+ * @returns The refs, the status and the local config of the main checkout, one text for each.
+ */
 const mainSnapshot = async (): Promise<string[]> => {
   const config = await git(repo.dir, "config", "--local", "--list");
 
@@ -118,7 +134,12 @@ const mainSnapshot = async (): Promise<string[]> => {
   ];
 };
 
-/** The git calls in the main checkout that write to it, other than the calls for the `ovnfs/<name>` remote that ovnfs adds and removes. */
+/**
+ * The git calls in the main checkout that write to it, other than the calls for the `ovnfs/<name>` remote that ovnfs adds and removes.
+ *
+ * @param log - The path of the log file that holds the git calls.
+ * @returns The git calls that write to the main checkout, without the `-C <dir>` part.
+ */
 const mainWrites = (log: string): string[] =>
   readLog(log)
     .filter((line) => line.startsWith(`-C ${repo.dir} `))

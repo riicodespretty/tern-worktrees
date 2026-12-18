@@ -26,21 +26,35 @@ const OWN_UID = process.getuid?.() ?? 0;
 /** True when the tests run as root, who can read and write a folder with each mode. */
 const AS_ROOT = OWN_UID === 0;
 
-/** Runs `holdCheckout` with work that gives `held`. */
+/**
+ * Runs `holdCheckout` with work that gives `held`.
+ *
+ * @returns The value that the work gives, which is `held`.
+ */
 const hold = async (): Promise<string> =>
   await holdCheckout(
     "aoyama-feature-x",
     async () => await Promise.resolve("held")
   );
 
-/** The `path_conflict` error that names the folder `folder`. */
+/**
+ * The `path_conflict` error that names the folder `folder`.
+ *
+ * @param folder - The path of the folder that the error names.
+ * @returns The shape of the `path_conflict` error for `folder`.
+ */
 const conflictAt = (folder: string) => ({
   code: "path_conflict",
   extra: { path: folder },
   message: `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`,
 });
 
-/** Sets `TERN_WT_HOME` to the path `home` in a new temporary folder, and gives that path. */
+/**
+ * Sets `TERN_WT_HOME` to the path `home` in a new temporary folder, and gives that path.
+ *
+ * @param name - The name of the new temporary folder.
+ * @returns The path `home` in the new temporary folder.
+ */
 const homeIn = (name: string): string => {
   const home = path.join(tempDir(name), "home");
   vi.stubEnv("TERN_WT_HOME", home);

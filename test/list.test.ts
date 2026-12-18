@@ -724,7 +724,12 @@ describe("list command with a worktree that git cannot read", () => {
   });
 });
 
-/** Adds a worktree for each name, one after the other, and gives their folders in the order of `names`. */
+/**
+ * Adds a worktree for each name, one after the other, and gives their folders in the order of `names`.
+ *
+ * @param names - The names that make the folder and branch of each worktree.
+ * @returns The folders of the new worktrees in the order of `names`.
+ */
 const addWorktrees = async (names: string[]): Promise<string[]> =>
   names.length === 0
     ? []

@@ -279,6 +279,8 @@ const decode = (file: string, fail: Fail): RawOptions => {
 /**
  * Reads the options file. A missing file gives the defaults, and each key in the file replaces its default.
  * Throws `config_invalid` on a file it cannot read, invalid JSON, an unknown key or an incorrect value.
+ *
+ * @returns The plugin settings from the options file, with the defaults for each missing key.
  */
 export const loadConfig = (): Config => {
   const file = path.join(pluginData(), "config.json");
@@ -317,6 +319,10 @@ export const loadConfig = (): Config => {
 /**
  * The setup commands that the options file `options` lists for the name with owner of `repoRef`.
  * The match ignores the difference between uppercase and lowercase letters. It gives an empty list when `options` lists no commands for `repoRef`.
+ *
+ * @param options - The plugin settings from the options file.
+ * @param repoRef - The GitHub owner and name of the repository.
+ * @returns The setup commands for the repository, or an empty list when the options file lists none.
  */
 export const setupCommands = (
   options: Config,
@@ -326,6 +332,10 @@ export const setupCommands = (
 /**
  * The path segments that the options file `options` adds to the built-in `REBUILDABLE` list for the repository with the GitHub owner and name
  * `repoRef`. The match ignores the difference between uppercase and lowercase letters. Empty when `repoRef` is null or the file lists none.
+ *
+ * @param options - The plugin settings from the options file.
+ * @param repoRef - The GitHub owner and name of the repository, or null when the repository has no GitHub name.
+ * @returns The `rebuildable` path segments of the repository, or an empty list when the options file has none.
  */
 export const rebuildableSegments = (
   options: Config,

@@ -41,6 +41,9 @@ interface Cleared {
 /**
  * Copies the file, symbolic link or folder `from` to `to`. A symbolic link stays a link with the same target text. A folder is a folder entry of
  * the work to lose, which ends with `/`, and the copy holds all of it, with its symbolic links kept the same way.
+ *
+ * @param from - The path of the file, symbolic link or folder to copy.
+ * @param to - The path that gets the copy.
  */
 const copyEntry = (from: string, to: string): void => {
   mkdirSync(path.dirname(to), { recursive: true });
@@ -53,7 +56,14 @@ const copyAll = (from: string, to: string, files: string[]): void => {
   }
 };
 
-/** Copies each staged file of `carry` into the worktree at `dir`, and adds a warning to `warnings` for each file that the worktree has. Gives the copied files. */
+/**
+ * Copies each staged file of `carry` into the worktree at `dir`, and adds a warning to `warnings` for each file that the worktree has. Gives the copied files.
+ *
+ * @param carry - The carried files and the staging folder that holds their copies.
+ * @param dir - The folder of the new worktree.
+ * @param warnings - The list of warnings that gets a warning for each file that the worktree has.
+ * @returns The files that the function copied into the worktree.
+ */
 const unstage = (carry: Carry, dir: string, warnings: string[]): string[] => {
   const carried: string[] = [];
 
@@ -91,7 +101,13 @@ const withStaging = (error: Error, staging: string): CliError => {
   );
 };
 
-/** Runs `step`, and adds the staging folder of `carry` to each error that it throws. */
+/**
+ * Runs `step`, and adds the staging folder of `carry` to each error that it throws.
+ *
+ * @param carry - The carried files and the staging folder that holds their copies.
+ * @param step - The step to run after the files are staged.
+ * @returns The value that `step` gives.
+ */
 const afterStaging = async <T>(
   carry: Carry,
   step: () => Promise<T>
@@ -151,6 +167,12 @@ const moveOrClear = async (
 
 /**
  * Adds the worktree of `target` again with `addAgain` after `moveOrClear` removed it, updates its submodules, then copies the carried files into it.
+ *
+ * @param site - The main checkout of the repository and its `rebuildable` path segments.
+ * @param target - The branch of the worktree and the path that it moves to.
+ * @param cleared - The carried files and the first line of the refusal of git.
+ * @param addAgain - The step that adds the worktree of `target` again with plain git.
+ * @returns The carried files and the warnings of the relocation.
  */
 const rebuild = async (
   site: RelocateSite,
@@ -175,6 +197,12 @@ const rebuild = async (
  * Moves the worktree `existing` to the path of `target`, or rebuilds it there when git refuses the move: it stages the hard-to-rebuild files,
  * removes the first worktree, runs `addAgain` to add the worktree of `target` with plain git, and copies the staged files into it. It unlocks a
  * locked worktree first, and locks it again when it stops before the move. The caller checks that the path of `target` is free.
+ *
+ * @param site - The main checkout of the repository and its `rebuildable` path segments.
+ * @param target - The branch of the worktree and the path that it moves to.
+ * @param existing - The worktree to move.
+ * @param addAgain - The step that adds the worktree of `target` with plain git when git refuses the move.
+ * @returns The carried files and the warnings of the relocation.
  */
 export const relocate = async (
   site: RelocateSite,
