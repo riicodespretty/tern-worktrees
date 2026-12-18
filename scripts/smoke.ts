@@ -22,8 +22,8 @@ import { gitMust } from "@/git/git.ts";
 import { blocksUnder, ls, ternBin } from "@/tern/tern.ts";
 
 import { within } from "./exit-wait.ts";
-import { buildRepo } from "./repo-fixture.ts";
-import type { RepoFixture } from "./repo-fixture.ts";
+import { buildRepo } from "./repo.fixture.ts";
+import type { RepoFixture } from "./repo.fixture.ts";
 
 const CLI = path.resolve(import.meta.dirname, "..", "bin", "tern-wt");
 const smokeName = `twt-smoke-${Math.floor(Date.now() / 1000)}`;

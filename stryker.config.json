@@ -6,7 +6,7 @@
   "timeoutMS": 30000,
   "timeoutFactor": 1.5,
   "dryRunTimeoutMinutes": 15,
-  "mutate": ["src/**/*.ts", "!src/bin.ts"],
+  "mutate": ["src/**/*.ts", "!src/bin.ts", "!src/**/test/**"],
   "reporters": ["progress", "clear-text", "html", "json"],
   "htmlReporter": { "fileName": "reports/mutation/mutation.html" },
   "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
