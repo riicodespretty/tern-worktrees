@@ -1,8 +1,9 @@
-import { constants, cpSync, lstatSync, realpathSync, rmSync } from 'node:fs';
-import path from 'node:path';
-import { filesIn, hasSegmentIn } from './folder-files.ts';
-import { CliError, must, run } from './proc.ts';
-import type { RunOptions, RunResult } from './proc.ts';
+import { constants, cpSync, lstatSync, realpathSync, rmSync } from "node:fs";
+import path from "node:path";
+
+import { filesIn, hasSegmentIn } from "./folder-files.ts";
+import { CliError, must, run } from "./proc.ts";
+import type { RunOptions, RunResult } from "./proc.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
 export interface Worktree {
@@ -15,50 +16,92 @@ export interface Worktree {
 }
 
 /** Runs `git -C <dir> <args>`, waits for it to exit, and returns its exit status, standard output and standard error. It does not throw when git fails. */
-export const gitRun = async (dir: string, ...args: string[]): Promise<RunResult> => await run(['git', '-C', dir, ...args]);
+export const gitRun = async (
+  dir: string,
+  ...args: string[]
+): Promise<RunResult> => await run(["git", "-C", dir, ...args]);
 
 /** Like {@link gitMust}, but runs git with `opts`: the env vars that git gets and the text that it reads on its standard input. Pass `undefined` for the defaults. */
-export const gitMustWith = async (opts: RunOptions | undefined, dir: string, ...args: string[]): Promise<string> => await must(['git', '-C', dir, ...args], 'git_failed', opts);
+export const gitMustWith = async (
+  opts: RunOptions | undefined,
+  dir: string,
+  ...args: string[]
+): Promise<string> =>
+  await must(["git", "-C", dir, ...args], "git_failed", opts);
 
 /** Runs `git -C <dir> <args>` and returns its standard output. Throws `git_failed` when git exits with a status other than 0. */
-export const gitMust = async (dir: string, ...args: string[]): Promise<string> => await gitMustWith(undefined, dir, ...args);
+export const gitMust = async (
+  dir: string,
+  ...args: string[]
+): Promise<string> => await gitMustWith(undefined, dir, ...args);
 
 /** Tells if `git -C <dir> <args>` exits with status 0. */
-export const gitSucceeds = async (dir: string, ...args: string[]): Promise<boolean> => {
+export const gitSucceeds = async (
+  dir: string,
+  ...args: string[]
+): Promise<boolean> => {
   const result = await gitRun(dir, ...args);
+
   return result.status === 0;
 };
 
 /** Tells if `ref` names an object in the repository at `dir`. */
-export const hasRef = async (dir: string, ref: string): Promise<boolean> => await gitSucceeds(dir, 'rev-parse', '--verify', '--quiet', ref);
+export const hasRef = async (dir: string, ref: string): Promise<boolean> =>
+  await gitSucceeds(dir, "rev-parse", "--verify", "--quiet", ref);
 
-const lines = (output: string): string[] => output.split('\n').filter(line => line !== '');
+const lines = (output: string): string[] =>
+  output.split("\n").filter((line) => line !== "");
 
 /**
  * Tells if the fetch refspec `spec` writes the ref `ref`: its destination, the text after its `:`, is `ref`, or is a pattern with one `*` that
  * `ref` matches. The `*` can stand for no text. A refspec with no `:` has no destination, so it writes no ref.
  */
 const writesRef = (spec: string, ref: string): boolean => {
-  const [, destination] = spec.split(':');
+  const [, destination] = spec.split(":");
+
   if (!destination) {
     return false;
   }
-  const [head, tail] = destination.split('*');
-  return tail === undefined ? head === ref : ref.length >= head.length + tail.length && ref.startsWith(head) && ref.endsWith(tail);
+
+  const [head, tail] = destination.split("*");
+
+  return tail === undefined
+    ? head === ref
+    : ref.length >= head.length + tail.length &&
+        ref.startsWith(head) &&
+        ref.endsWith(tail);
 };
 
 /**
  * Tells if a fetch of `origin` in the repository at `dir` writes the ref `ref`: a fetch refspec of `remote.origin.fetch` has `ref` as its
  * destination. It gives false when a refspec starts with `^`, which keeps refs out of the fetch, and when `origin` has no fetch refspec.
  */
-export const originFetches = async (dir: string, ref: string): Promise<boolean> => {
-  const config = await gitRun(dir, 'config', '--get-all', 'remote.origin.fetch');
+export const originFetches = async (
+  dir: string,
+  ref: string
+): Promise<boolean> => {
+  const config = await gitRun(
+    dir,
+    "config",
+    "--get-all",
+    "remote.origin.fetch"
+  );
+
   const specs = lines(config.stdout);
-  return specs.every(spec => !spec.startsWith('^')) && specs.some(spec => writesRef(spec, ref));
+
+  return (
+    specs.every((spec) => !spec.startsWith("^")) &&
+    specs.some((spec) => writesRef(spec, ref))
+  );
 };
 
 /** Tells if `commit` is an ancestor of `of` in the repository at `dir`, or the same commit. */
-export const isAncestor = async (dir: string, commit: string, of: string): Promise<boolean> => await gitSucceeds(dir, 'merge-base', '--is-ancestor', commit, of);
+export const isAncestor = async (
+  dir: string,
+  commit: string,
+  of: string
+): Promise<boolean> =>
+  await gitSucceeds(dir, "merge-base", "--is-ancestor", commit, of);
 
 /**
  * What `git rev-parse` tells of a directory. A field is undefined where git prints no line for it: each field for a folder in no repository, and
@@ -73,9 +116,19 @@ interface Layout {
 
 /** The {@link Layout} of `dir`. git prints the lines that it can and then stops, so it fails with partial output in a git folder: the exit status tells nothing more. */
 const layoutAt = async (dir: string): Promise<Layout> => {
-  const result = await gitRun(dir, 'rev-parse', '--path-format=absolute', '--git-common-dir', '--git-dir', '--is-bare-repository', '--show-toplevel');
+  const result = await gitRun(
+    dir,
+    "rev-parse",
+    "--path-format=absolute",
+    "--git-common-dir",
+    "--git-dir",
+    "--is-bare-repository",
+    "--show-toplevel"
+  );
+
   const [commonDir, gitDir, bare, topLevel] = lines(result.stdout);
-  return { bare: bare === 'true', commonDir, gitDir, topLevel };
+
+  return { bare: bare === "true", commonDir, gitDir, topLevel };
 };
 
 /**
@@ -85,37 +138,53 @@ const layoutAt = async (dir: string): Promise<Layout> => {
  * 3. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that folder has the name `.git`, else none.
  * 4. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
  */
-const mainCheckoutOf = async ({ bare, commonDir, gitDir, topLevel }: Layout): Promise<string | null> => {
+const mainCheckoutOf = async ({
+  bare,
+  commonDir,
+  gitDir,
+  topLevel,
+}: Layout): Promise<string | null> => {
   if (bare || commonDir === undefined) {
     return null;
   }
-  if (topLevel !== undefined && commonDir === path.join(topLevel, '.git')) {
+
+  if (topLevel !== undefined && commonDir === path.join(topLevel, ".git")) {
     return topLevel;
   }
+
   if (gitDir !== commonDir || topLevel === undefined) {
-    return commonDir.endsWith('/.git') ? path.dirname(commonDir) : null;
+    return commonDir.endsWith("/.git") ? path.dirname(commonDir) : null;
   }
-  const superproject = await gitRun(topLevel, 'rev-parse', '--show-superproject-working-tree');
-  return superproject.stdout === '' ? topLevel : null;
+
+  const superproject = await gitRun(
+    topLevel,
+    "rev-parse",
+    "--show-superproject-working-tree"
+  );
+
+  return superproject.stdout === "" ? topLevel : null;
 };
 
 /**
  * The main checkout of the repository that holds `dir`. Null in three cases: `dir` is not in a repository with a checkout, `dir` is in a bare
  * repository, or `dir` is in a submodule folder.
  */
-export const repoRoot = async (dir: string): Promise<string | null> => await mainCheckoutOf(await layoutAt(dir));
+export const repoRoot = async (dir: string): Promise<string | null> =>
+  await mainCheckoutOf(await layoutAt(dir));
 
 /** Like {@link repoRoot}, but throws `not_a_repo` when `dir` is not in a repository with a checkout. */
 export const requireRepoRoot = async (dir: string): Promise<string> => {
   const root = await repoRoot(dir);
+
   if (root === null) {
-    throw new CliError('not_a_repo', `${dir} is not in a git repository`);
+    throw new CliError("not_a_repo", `${dir} is not in a git repository`);
   }
+
   return root;
 };
 
 /** The position of a directory in its repository. `main` is the top directory of the main checkout, `linked` is the top directory of a linked worktree, and `inside` is a different directory in the repository. */
-export type CheckoutRole = 'main' | 'linked' | 'inside';
+export type CheckoutRole = "main" | "linked" | "inside";
 
 /** A directory in a repository with a checkout: `main` is the main checkout, as git reports it. */
 export interface Checkout {
@@ -130,22 +199,28 @@ export interface Checkout {
 export const checkoutAt = async (dir: string): Promise<Checkout | null> => {
   const layout = await layoutAt(dir);
   const main = await mainCheckoutOf(layout);
+
   if (main === null) {
     return null;
   }
+
   const realDir = realpathSync(dir);
+
   if (layout.topLevel !== realDir) {
-    return { main, role: 'inside' };
+    return { main, role: "inside" };
   }
-  return { main, role: main === realDir ? 'main' : 'linked' };
+
+  return { main, role: main === realDir ? "main" : "linked" };
 };
 
 /** Like {@link checkoutAt}, but throws `not_a_repo` when `dir` is not in a repository with a checkout. */
 export const requireCheckoutAt = async (dir: string): Promise<Checkout> => {
   const checkout = await checkoutAt(dir);
+
   if (checkout === null) {
-    throw new CliError('not_a_repo', `${dir} is not in a git repository`);
+    throw new CliError("not_a_repo", `${dir} is not in a git repository`);
   }
+
   return checkout;
 };
 
@@ -155,34 +230,53 @@ export const requireCheckoutAt = async (dir: string): Promise<Checkout> => {
  */
 export const requireLinkable = async (root: string): Promise<void> => {
   const { commonDir } = await layoutAt(root);
-  if (commonDir !== path.join(root, '.git')) {
-    throw new CliError('not_managed', `${root} keeps its git folder at ${commonDir}, so tern-wt could not find a linked worktree of it again`);
+
+  if (commonDir !== path.join(root, ".git")) {
+    throw new CliError(
+      "not_managed",
+      `${root} keeps its git folder at ${commonDir}, so tern-wt could not find a linked worktree of it again`
+    );
   }
 };
 
 /** Throws `bad_args` when `branch` is not a valid branch name for the repository at `dir`. */
-export const requireBranchName = async (dir: string, branch: string): Promise<void> => {
-  if (!(await gitSucceeds(dir, 'check-ref-format', '--branch', branch))) {
-    throw new CliError('bad_args', `bad branch name ${branch}`);
+export const requireBranchName = async (
+  dir: string,
+  branch: string
+): Promise<void> => {
+  if (!(await gitSucceeds(dir, "check-ref-format", "--branch", branch))) {
+    throw new CliError("bad_args", `bad branch name ${branch}`);
   }
 };
 
 /** The branch checked out at `dir`, or null when `dir` has a detached `HEAD`. A tag of the same name does not change it. */
 export const currentBranch = async (dir: string): Promise<string | null> => {
-  const result = await gitRun(dir, 'symbolic-ref', '-q', 'HEAD');
+  const result = await gitRun(dir, "symbolic-ref", "-q", "HEAD");
   const ref = result.stdout.trim();
-  return ref === '' ? null : ref.slice('refs/heads/'.length);
+
+  return ref === "" ? null : ref.slice("refs/heads/".length);
 };
 
 /** The commit that `rev` names in the repository at `dir`. Throws `git_failed` when it names no commit. */
 export const commitOf = async (dir: string, rev: string): Promise<string> => {
-  const stdout = await gitMust(dir, 'rev-parse', '--verify', `${rev}^{commit}`);
+  const stdout = await gitMust(dir, "rev-parse", "--verify", `${rev}^{commit}`);
+
   return stdout.trim();
 };
 
 /** The commit that `rev` names in the repository at `dir`, or null when it names no commit. */
-export const commitIfAny = async (dir: string, rev: string): Promise<string | null> => {
-  const result = await gitRun(dir, 'rev-parse', '--verify', '--quiet', `${rev}^{commit}`);
+export const commitIfAny = async (
+  dir: string,
+  rev: string
+): Promise<string | null> => {
+  const result = await gitRun(
+    dir,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${rev}^{commit}`
+  );
+
   return result.status === 0 ? result.stdout.trim() : null;
 };
 
@@ -190,28 +284,52 @@ export const commitIfAny = async (dir: string, rev: string): Promise<string | nu
  * Fetches `origin` in the repository at `root`. When `prune` is true, it also removes the tracking branches of the branches that `origin` deleted.
  * Returns a warning that starts with `fetch failed:` when the fetch fails, else null.
  */
-export const fetchOrigin = async (root: string, prune: boolean): Promise<string | null> => {
-  const result = await gitRun(root, 'fetch', ...(prune ? ['--prune'] : []), 'origin');
+export const fetchOrigin = async (
+  root: string,
+  prune: boolean
+): Promise<string | null> => {
+  const result = await gitRun(
+    root,
+    "fetch",
+    ...(prune ? ["--prune"] : []),
+    "origin"
+  );
+
   return result.status === 0 ? null : `fetch failed: ${result.stderr.trim()}`;
 };
 
-const parseWorktree = (record: string, index: number, root: string): Worktree => {
-  const [first, ...fields] = record.split('\0');
+const parseWorktree = (
+  record: string,
+  index: number,
+  root: string
+): Worktree => {
+  const [first, ...fields] = record.split("\0");
   const main = index === 0;
-  const worktree: Worktree = { branch: null, head: '', locked: null, main, path: main ? root : first.slice('worktree '.length), prunable: false };
+
+  const worktree: Worktree = {
+    main,
+    branch: null,
+    head: "",
+    locked: null,
+    path: main ? root : first.slice("worktree ".length),
+    prunable: false,
+  };
+
   for (const field of fields) {
-    const [key] = field.split(' ');
+    const [key] = field.split(" ");
     const value = field.slice(key.length + 1);
-    if (key === 'HEAD') {
+
+    if (key === "HEAD") {
       worktree.head = value;
-    } else if (key === 'branch') {
-      worktree.branch = value.slice('refs/heads/'.length);
-    } else if (key === 'locked') {
+    } else if (key === "branch") {
+      worktree.branch = value.slice("refs/heads/".length);
+    } else if (key === "locked") {
       worktree.locked = value;
-    } else if (key === 'prunable') {
+    } else if (key === "prunable") {
       worktree.prunable = true;
     }
   }
+
   return worktree;
 };
 
@@ -220,20 +338,27 @@ const parseWorktree = (record: string, index: number, root: string): Worktree =>
  * git gives the path of the git folder for a main checkout that keeps its git folder elsewhere.
  */
 export const worktrees = async (root: string): Promise<Worktree[]> => {
-  const output = await gitMust(root, 'worktree', 'list', '--porcelain', '-z');
+  const output = await gitMust(root, "worktree", "list", "--porcelain", "-z");
+
   return output
-    .split('\0\0')
-    .filter(record => record !== '')
+    .split("\0\0")
+    .filter((record) => record !== "")
     .map((record, index) => parseWorktree(record, index, root));
 };
 
-const statusArgs = (ignoreSubmodules: 'all' | 'none'): string[] => ['status', '--porcelain', '--untracked-files=all', `--ignore-submodules=${ignoreSubmodules}`];
+const statusArgs = (ignoreSubmodules: "all" | "none"): string[] => [
+  "status",
+  "--porcelain",
+  "--untracked-files=all",
+  `--ignore-submodules=${ignoreSubmodules}`,
+];
 
 /**
  * The `git status --porcelain` lines of the worktree at `dir`, submodule changes included. It lists each file that git does not track,
  * also when `status.showUntrackedFiles` hides them.
  */
-export const dirtyFiles = async (dir: string): Promise<string[]> => lines(await gitMust(dir, ...statusArgs('none')));
+export const dirtyFiles = async (dir: string): Promise<string[]> =>
+  lines(await gitMust(dir, ...statusArgs("none")));
 
 /** The number of changed files of the worktree at `dir`, and `error`, the git error when git cannot count them, else null. */
 export interface ChangedCount {
@@ -246,33 +371,63 @@ export interface ChangedCount {
  * `error` holds the git error and the count does not include the submodules. The count is 0 when that fails too.
  */
 export const changedFileCount = async (dir: string): Promise<ChangedCount> => {
-  const full = await gitRun(dir, ...statusArgs('none'));
+  const full = await gitRun(dir, ...statusArgs("none"));
+
   if (full.status === 0) {
     return { count: lines(full.stdout).length, error: null };
   }
-  const outer = await gitRun(dir, ...statusArgs('all'));
-  return { count: outer.status === 0 ? lines(outer.stdout).length : 0, error: full.stderr.trim() };
+
+  const outer = await gitRun(dir, ...statusArgs("all"));
+
+  return {
+    count: outer.status === 0 ? lines(outer.stdout).length : 0,
+    error: full.stderr.trim(),
+  };
 };
 
 /** The submodule paths in the `.gitmodules` file of the folder `base`, relative to `base`. Git runs in `top`. */
-const gitmodulesPaths = async (top: string, base: string): Promise<string[]> => {
-  const result = await gitRun(top, 'config', '-z', '-f', path.join(base, '.gitmodules'), '--get-regexp', String.raw`^submodule\..*\.path$`);
+const gitmodulesPaths = async (
+  top: string,
+  base: string
+): Promise<string[]> => {
+  const result = await gitRun(
+    top,
+    "config",
+    "-z",
+    "-f",
+    path.join(base, ".gitmodules"),
+    "--get-regexp",
+    String.raw`^submodule\..*\.path$`
+  );
+
   return result.stdout
-    .split('\0')
-    .filter(entry => entry !== '')
-    .map(entry => entry.slice(entry.indexOf('\n') + 1));
+    .split("\0")
+    .filter((entry) => entry !== "")
+    .map((entry) => entry.slice(entry.indexOf("\n") + 1));
 };
 
-const brokenGitfilesUnder = async (top: string, base: string): Promise<string[]> => {
+const brokenGitfilesUnder = async (
+  top: string,
+  base: string
+): Promise<string[]> => {
   const subs = await gitmodulesPaths(top, base);
+
   const found = await Promise.all(
-    subs.map(async sub => {
+    subs.map(async (sub) => {
       const subDir = path.join(base, sub);
-      const gitfile = path.join(subDir, '.git');
-      const broken = lstatSync(gitfile, { throwIfNoEntry: false })?.isFile() === true && !(await gitSucceeds(subDir, 'rev-parse', '--git-dir'));
-      return [...(broken ? [gitfile] : []), ...(await brokenGitfilesUnder(top, subDir))];
-    }),
+      const gitfile = path.join(subDir, ".git");
+
+      const broken =
+        lstatSync(gitfile, { throwIfNoEntry: false })?.isFile() === true &&
+        !(await gitSucceeds(subDir, "rev-parse", "--git-dir"));
+
+      return [
+        ...(broken ? [gitfile] : []),
+        ...(await brokenGitfilesUnder(top, subDir)),
+      ];
+    })
   );
+
   return found.flat();
 };
 
@@ -280,28 +435,51 @@ const brokenGitfilesUnder = async (top: string, base: string): Promise<string[]>
  * The `.git` files of the submodules of the worktree at `dir`, at each depth, that point to no git directory. It reads the submodule paths
  * from the `.gitmodules` files, so it also finds a submodule in a submodule with a broken `.git` file.
  */
-const brokenSubmoduleGitfiles = async (dir: string): Promise<string[]> => await brokenGitfilesUnder(dir, dir);
+const brokenSubmoduleGitfiles = async (dir: string): Promise<string[]> =>
+  await brokenGitfilesUnder(dir, dir);
 
 /**
  * Repairs the submodule `.git` files that omp clone mode copied into the worktree at `dir`. This copies the submodule git directories of the
  * main checkout (`.git/modules`) into the git directory of the worktree, copy-on-write where the file system can. Then it removes each broken
  * `.git` file. When the copy fails, the `.git` files stay and a `submodule repair failed:` warning tells why.
  */
-const repairClonedSubmodules = async (root: string, dir: string): Promise<string[]> => {
+const repairClonedSubmodules = async (
+  root: string,
+  dir: string
+): Promise<string[]> => {
   const broken = await brokenSubmoduleGitfiles(dir);
+
   if (broken.length === 0) {
     return [];
   }
+
   try {
-    const [from, to] = await Promise.all([root, dir].map(async checkout => await gitMust(checkout, 'rev-parse', '--path-format=absolute', '--git-path', 'modules')));
-    cpSync(from.trim(), to.trim(), { mode: constants.COPYFILE_FICLONE, recursive: true });
+    const [from, to] = await Promise.all(
+      [root, dir].map(
+        async (checkout) =>
+          await gitMust(
+            checkout,
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            "modules"
+          )
+      )
+    );
+
+    cpSync(from.trim(), to.trim(), {
+      mode: constants.COPYFILE_FICLONE,
+      recursive: true,
+    });
   } catch (error) {
     // SAFETY: the git step throws a CliError, and the copy throws an Error from node:fs.
     return [`submodule repair failed: ${(error as Error).message}`];
   }
+
   for (const gitfile of broken) {
     rmSync(gitfile);
   }
+
   return [];
 };
 
@@ -310,52 +488,123 @@ const repairClonedSubmodules = async (root: string, dir: string): Promise<string
  * mode copied, then runs `git submodule update --init --recursive`. It gives the warnings in the sequence of the steps: the repair warning
  * first, then the update warning.
  */
-export const updateSubmodules = async (root: string, dir: string): Promise<string[]> => {
+export const updateSubmodules = async (
+  root: string,
+  dir: string
+): Promise<string[]> => {
   const warnings = await repairClonedSubmodules(root, dir);
-  const result = await gitRun(dir, 'submodule', 'update', '--init', '--recursive');
-  return result.status === 0 ? warnings : [...warnings, `submodule update failed: ${result.stderr.trim()}`];
+
+  const result = await gitRun(
+    dir,
+    "submodule",
+    "update",
+    "--init",
+    "--recursive"
+  );
+
+  return result.status === 0
+    ? warnings
+    : [...warnings, `submodule update failed: ${result.stderr.trim()}`];
 };
 
 /** The paths of the initialized submodules of the worktree at `dir`, at each depth, relative to `dir`. A submodule comes before the submodules in it. */
-export const submodules = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'submodule', 'foreach', '--quiet', '--recursive', 'printf "%s\\n" "$displaypath"'));
+export const submodules = async (dir: string): Promise<string[]> =>
+  lines(
+    await gitMust(
+      dir,
+      "submodule",
+      "foreach",
+      "--quiet",
+      "--recursive",
+      'printf "%s\\n" "$displaypath"'
+    )
+  );
 
 /**
  * The paths of the submodule entries (mode `160000`) in the index of the worktree at `dir`, once each, relative to `dir`. Throws `git_failed`
  * for a path that is not valid UTF-8, because the decoded name points to no folder.
  */
 export const gitlinks = async (dir: string): Promise<string[]> => {
-  const output = await gitMust(dir, 'ls-files', '-z', '--stage');
+  const output = await gitMust(dir, "ls-files", "-z", "--stage");
+
   const links = output
-    .split('\0')
-    .filter(entry => entry.startsWith('160000 '))
-    .map(entry => entry.slice(entry.indexOf('\t') + 1));
-  if (links.some(link => link.includes('\uFFFD'))) {
-    throw new CliError('git_failed', 'A path name cannot be decoded as UTF-8 without loss');
+    .split("\0")
+    .filter((entry) => entry.startsWith("160000 "))
+    .map((entry) => entry.slice(entry.indexOf("\t") + 1));
+
+  if (links.some((link) => link.includes("\uFFFD"))) {
+    throw new CliError(
+      "git_failed",
+      "A path name cannot be decoded as UTF-8 without loss"
+    );
   }
+
   return [...new Set(links)];
 };
 
 /** Tells if the object store of the repository at `dir` holds `commit`. */
-const hasCommit = async (dir: string, commit: string): Promise<boolean> => await gitSucceeds(dir, 'cat-file', '-e', `${commit}^{commit}`);
+const hasCommit = async (dir: string, commit: string): Promise<boolean> =>
+  await gitSucceeds(dir, "cat-file", "-e", `${commit}^{commit}`);
 
 /**
  * The commit that `revision` of the repository at `dir` records for the submodule `sub`, when it is in the history of a ref or of `HEAD` of the
  * submodule folder `<dir>/<sub>`. Else null: also when that folder holds the commit with no ref on it, because `git gc` can then delete it.
  */
-export const recordedSubmoduleCommit = async (dir: string, revision: string, sub: string): Promise<string | null> => {
-  const result = await gitRun(dir, 'ls-tree', '--format=%(objectname)', revision, '--', sub);
+export const recordedSubmoduleCommit = async (
+  dir: string,
+  revision: string,
+  sub: string
+): Promise<string | null> => {
+  const result = await gitRun(
+    dir,
+    "ls-tree",
+    "--format=%(objectname)",
+    revision,
+    "--",
+    sub
+  );
+
   const commit = result.stdout.trim();
-  const unreached = await gitRun(path.join(dir, sub), 'rev-list', '-n', '1', commit, '--not', '--all');
-  return unreached.status === 0 && unreached.stdout === '' ? commit : null;
+
+  const unreached = await gitRun(
+    path.join(dir, sub),
+    "rev-list",
+    "-n",
+    "1",
+    commit,
+    "--not",
+    "--all"
+  );
+
+  return unreached.status === 0 && unreached.stdout === "" ? commit : null;
 };
 
 /**
  * The short hashes of the commits of `HEAD` and of the local branches of the repository at `dir` that no remote branch holds and no commit of
  * `retained` holds. It skips each commit of `retained` that the repository does not hold.
  */
-export const unpushedCommits = async (dir: string, retained: readonly string[]): Promise<string[]> => {
-  const held = await Promise.all(retained.map(async commit => ((await hasCommit(dir, commit)) ? [commit] : [])));
-  return lines(await gitMust(dir, 'rev-list', '--abbrev-commit', 'HEAD', '--branches', '--not', '--remotes', ...held.flat()));
+export const unpushedCommits = async (
+  dir: string,
+  retained: readonly string[]
+): Promise<string[]> => {
+  const held = await Promise.all(
+    retained.map(async (commit) =>
+      (await hasCommit(dir, commit)) ? [commit] : []
+    )
+  );
+
+  return lines(
+    await gitMust(
+      dir,
+      "rev-list",
+      "--abbrev-commit",
+      "HEAD",
+      "--branches",
+      "--not",
+      "--remotes",
+      ...held.flat()
+    )
+  );
 };
 
 /** A commit as its full hash and its short hash. */
@@ -366,57 +615,89 @@ export interface CommitId {
 
 /** The commits of `output`, one `<hash> <short hash>` line each. */
 const commitIds = (output: string): CommitId[] =>
-  lines(output).map(line => {
-    const [hash, short] = line.split(' ');
+  lines(output).map((line) => {
+    const [hash, short] = line.split(" ");
+
     return { hash, short };
   });
 
 /** The commit of each remote-tracking ref of the repository at `dir`. */
-export const remoteTips = async (dir: string): Promise<string[]> => lines(await gitMust(dir, 'for-each-ref', '--format=%(objectname)', 'refs/remotes/'));
+export const remoteTips = async (dir: string): Promise<string[]> =>
+  lines(
+    await gitMust(
+      dir,
+      "for-each-ref",
+      "--format=%(objectname)",
+      "refs/remotes/"
+    )
+  );
 
 /**
  * Each commit of `HEAD`, of the local branches, of the tags and of `tips` in the repository at `dir` that no remote branch holds. git reads `tips` on its
  * standard input, so the length of the list does not change the command line.
  */
-export const commitsOffRemotes = async (dir: string, tips: readonly string[]): Promise<CommitId[]> =>
+export const commitsOffRemotes = async (
+  dir: string,
+  tips: readonly string[]
+): Promise<CommitId[]> =>
   commitIds(
     await gitMustWith(
-      { input: tips.map(tip => `${tip}\n`).join('') },
+      { input: tips.map((tip) => `${tip}\n`).join("") },
       dir,
-      'rev-list',
-      '--stdin',
-      '--no-commit-header',
-      '--format=%H %h',
-      'HEAD',
-      '--branches',
-      '--tags',
-      '--not',
-      '--remotes',
-    ),
+      "rev-list",
+      "--stdin",
+      "--no-commit-header",
+      "--format=%H %h",
+      "HEAD",
+      "--branches",
+      "--tags",
+      "--not",
+      "--remotes"
+    )
   );
 
 /** The commit of each stash entry of the repository at `dir`, newest first. */
-export const stashCommits = async (dir: string): Promise<CommitId[]> => commitIds(await gitMust(dir, 'stash', 'list', '--format=%H %h'));
+export const stashCommits = async (dir: string): Promise<CommitId[]> =>
+  commitIds(await gitMust(dir, "stash", "list", "--format=%H %h"));
 
 /**
  * The full hashes of `commits` that the repository at `dir` holds. It holds a commit when its object store has the commit, also with no ref
  * on it, unless only the remote-tracking refs of the ovnfs remotes (`refs/remotes/ovnfs/*`) hold it: `ovnfs rm` removes those refs. git reads
  * `commits` on its standard input, so the length of the list does not change the command line.
  */
-export const heldCommits = async (dir: string, commits: readonly string[]): Promise<Set<string>> => {
+export const heldCommits = async (
+  dir: string,
+  commits: readonly string[]
+): Promise<Set<string>> => {
   if (commits.length === 0) {
     return new Set();
   }
+
   const [present, onlyOvnfs] = await Promise.all([
-    gitMustWith({ input: commits.map(commit => `${commit}\n`).join('') }, dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'),
-    gitMust(dir, 'rev-list', '--glob=refs/remotes/ovnfs', '--not', '--exclude=refs/remotes/ovnfs/*', '--all'),
+    gitMustWith(
+      { input: commits.map((commit) => `${commit}\n`).join("") },
+      dir,
+      "cat-file",
+      "--batch-check=%(objectname) %(objecttype)"
+    ),
+    gitMust(
+      dir,
+      "rev-list",
+      "--glob=refs/remotes/ovnfs",
+      "--not",
+      "--exclude=refs/remotes/ovnfs/*",
+      "--all"
+    ),
   ]);
+
   const leaving = new Set(lines(onlyOvnfs));
+
   const found = lines(present)
-    .map(line => line.split(' '))
-    .filter(([, type]) => type === 'commit')
+    .map((line) => line.split(" "))
+    .filter(([, type]) => type === "commit")
     .map(([name]) => name);
-  return new Set(found.filter(commit => !leaving.has(commit)));
+
+  return new Set(found.filter((commit) => !leaving.has(commit)));
 };
 
 /**
@@ -424,14 +705,32 @@ export const heldCommits = async (dir: string, commits: readonly string[]): Prom
  * look into submodules, and it skips each path with a segment in `rebuildable`. git gives an ignored folder as one entry without opening
  * it, and this lists the files of the folder ({@link filesIn}). A nested repository, and a folder that it cannot read, stay one folder entry.
  */
-export const ignoredEntries = async (dir: string, rebuildable: readonly string[]): Promise<string[]> => {
-  const output = await gitMust(dir, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', '--directory');
-  const entries = output.split('\0').filter(entry => entry !== '' && !hasSegmentIn(entry, rebuildable));
-  const holdsListedEntries = (folder: string): boolean => entries.some(entry => entry !== folder && entry.startsWith(folder));
-  return entries.flatMap(entry => {
-    if (!entry.endsWith('/')) {
+export const ignoredEntries = async (
+  dir: string,
+  rebuildable: readonly string[]
+): Promise<string[]> => {
+  const output = await gitMust(
+    dir,
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--directory"
+  );
+
+  const entries = output
+    .split("\0")
+    .filter((entry) => entry !== "" && !hasSegmentIn(entry, rebuildable));
+
+  const holdsListedEntries = (folder: string): boolean =>
+    entries.some((entry) => entry !== folder && entry.startsWith(folder));
+
+  return entries.flatMap((entry) => {
+    if (!entry.endsWith("/")) {
       return [entry];
     }
+
     return holdsListedEntries(entry) ? [] : filesIn(dir, entry, ...rebuildable);
   });
 };

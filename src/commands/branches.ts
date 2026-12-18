@@ -1,15 +1,21 @@
-import path from 'node:path';
-import { parseArgs } from 'node:util';
-import { loadConfig } from '../config.ts';
-import { fetchOrigin, gitMust, requireRepoRoot, worktrees } from '../git.ts';
-import type { Worktree } from '../git.ts';
-import { defaultBranch, listPullRequests, readOrigin } from '../github.ts';
-import { checkoutHeads, knownCheckouts, managedCheckouts, sourceDirOf } from '../ovnfs.ts';
-import type { CheckoutHead } from '../ovnfs.ts';
-import { worktreeOwner, worktreeRoot } from '../paths.ts';
-import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from '../paths.ts';
-import { CliError } from '../proc.ts';
-import type { GithubRepoRef } from '../repo-ref.ts';
+import path from "node:path";
+import { parseArgs } from "node:util";
+
+import { loadConfig } from "../config.ts";
+import { fetchOrigin, gitMust, requireRepoRoot, worktrees } from "../git.ts";
+import type { Worktree } from "../git.ts";
+import { defaultBranch, listPullRequests, readOrigin } from "../github.ts";
+import {
+  checkoutHeads,
+  knownCheckouts,
+  managedCheckouts,
+  sourceDirOf,
+} from "../ovnfs.ts";
+import type { CheckoutHead } from "../ovnfs.ts";
+import { worktreeOwner, worktreeRoot } from "../paths.ts";
+import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from "../paths.ts";
+import { CliError } from "../proc.ts";
+import type { GithubRepoRef } from "../repo-ref.ts";
 
 /** An open pull request of the repository. */
 export interface PullRequest {
@@ -58,46 +64,111 @@ interface OpenPullRequests {
   prs: PullRequest[];
 }
 
-const REMOTE_PREFIX = 'refs/remotes/origin/';
-const LOCAL_PREFIX = 'refs/heads/';
+const REMOTE_PREFIX = "refs/remotes/origin/";
+const LOCAL_PREFIX = "refs/heads/";
 
 /** Each local branch and each branch on `origin`, with the date of its tip. A name with a local and an `origin` ref comes twice. */
-const listBranches = async (root: string, originPresent: boolean): Promise<DatedBranch[]> => {
-  const patterns = originPresent ? ['refs/remotes/origin', 'refs/heads'] : ['refs/heads'];
-  const output = await gitMust(root, 'for-each-ref', '--format=%(committerdate:unix) %(refname)', ...patterns);
+const listBranches = async (
+  root: string,
+  originPresent: boolean
+): Promise<DatedBranch[]> => {
+  const patterns = originPresent
+    ? ["refs/remotes/origin", "refs/heads"]
+    : ["refs/heads"];
+
+  const output = await gitMust(
+    root,
+    "for-each-ref",
+    "--format=%(committerdate:unix) %(refname)",
+    ...patterns
+  );
+
   return output
-    .split('\n')
-    .filter(line => line !== '')
-    .map(line => {
-      const space = line.indexOf(' ');
+    .split("\n")
+    .filter((line) => line !== "")
+    .map((line) => {
+      const space = line.indexOf(" ");
       const ref = line.slice(space + 1);
-      return { date: Number(line.slice(0, space)), name: ref.startsWith(REMOTE_PREFIX) ? ref.slice(REMOTE_PREFIX.length) : ref.slice(LOCAL_PREFIX.length) };
+
+      return {
+        date: Number(line.slice(0, space)),
+        name: ref.startsWith(REMOTE_PREFIX)
+          ? ref.slice(REMOTE_PREFIX.length)
+          : ref.slice(LOCAL_PREFIX.length),
+      };
     })
-    .filter(branch => branch.name !== 'HEAD');
+    .filter((branch) => branch.name !== "HEAD");
 };
 
 /** The names of `dated` and the branch of each head that is not in `dated`, each once at its newest date, newest first. On an equal date, `dated` comes first in its order. */
-const mergeBranches = (dated: DatedBranch[], heads: CheckoutHead[]): string[] => {
-  const known = new Set(dated.map(branch => branch.name));
-  const extra = heads.flatMap(head => (head.branch === null || known.has(head.branch) ? [] : [{ date: head.date, name: head.branch }]));
-  return [...new Set([...dated, ...extra].toSorted((left, right) => right.date - left.date).map(branch => branch.name))];
+const mergeBranches = (
+  dated: DatedBranch[],
+  heads: CheckoutHead[]
+): string[] => {
+  const known = new Set(dated.map((branch) => branch.name));
+
+  const extra = heads.flatMap((head) =>
+    head.branch === null || known.has(head.branch)
+      ? []
+      : [{ date: head.date, name: head.branch }]
+  );
+
+  return [
+    ...new Set(
+      [...dated, ...extra]
+        .toSorted((left, right) => right.date - left.date)
+        .map((branch) => branch.name)
+    ),
+  ];
 };
 
 /** The git worktrees of the repository at `root`, then a managed checkout entry for each head of `heads`. */
-const listedWorktrees = (wtRoot: WorktreeRoot, root: string, repoWorktrees: Worktree[], heads: CheckoutHead[]): BranchWorktree[] => [
-  ...repoWorktrees.map(worktree => {
-    const owner = worktreeOwner(wtRoot, root, worktree.path);
-    return { branch: worktree.branch, kind: worktree.main ? null : ('linked' as const), main: worktree.main, managed: owner === 'tern', owner, path: worktree.path };
+const listedWorktrees = (
+  wtRoot: WorktreeRoot,
+  root: string,
+  repoWorktrees: Worktree[],
+  heads: CheckoutHead[]
+): BranchWorktree[] => [
+  ...repoWorktrees.map(({ branch, main, path: dir }) => {
+    const owner = worktreeOwner(wtRoot, root, dir);
+    const kind = main ? null : ("linked" as const);
+    const managed = owner === "tern";
+
+    return { branch, kind, main, managed, owner, path: dir };
   }),
-  ...heads.map(head => ({ branch: head.branch, kind: 'checkout' as const, main: false, managed: true, owner: 'tern' as const, path: head.path })),
+  ...heads.map((head) => ({
+    branch: head.branch,
+    kind: "checkout" as const,
+    main: false,
+    managed: true,
+    owner: "tern" as const,
+    path: head.path,
+  })),
 ];
 
-const openPullRequests = async (repoRef: GithubRepoRef, warnings: string[]): Promise<OpenPullRequests> => {
-  const { error, prs } = await listPullRequests(repoRef, ['--state', 'open', '--limit', '200'], ['number', 'title', 'headRefName', 'isCrossRepository']);
+const openPullRequests = async (
+  repoRef: GithubRepoRef,
+  warnings: string[]
+): Promise<OpenPullRequests> => {
+  const { error, prs } = await listPullRequests(
+    repoRef,
+    ["--state", "open", "--limit", "200"],
+    ["number", "title", "headRefName", "isCrossRepository"]
+  );
+
   if (error !== null) {
     warnings.push(`pr list failed: ${error}`);
   }
-  return { failed: error !== null, prs: prs.map(pr => ({ branch: pr.headRefName, fork: pr.isCrossRepository, number: pr.number, title: pr.title })) };
+
+  return {
+    failed: error !== null,
+    prs: prs.map((pr) => ({
+      branch: pr.headRefName,
+      fork: pr.isCrossRepository,
+      number: pr.number,
+      title: pr.title,
+    })),
+  };
 };
 
 /**
@@ -106,31 +177,50 @@ const openPullRequests = async (repoRef: GithubRepoRef, warnings: string[]): Pro
  * and the branch of each one that the main checkout and `origin` do not have is in `branches` at the date of its HEAD. No fetch runs in a checkout.
  */
 export const run = async (args: string[]): Promise<BranchesResult> => {
-  const { values } = parseArgs({ args, options: { offline: { default: false, type: 'boolean' }, repo: { type: 'string' } } });
+  const { values } = parseArgs({
+    args,
+    options: {
+      offline: { default: false, type: "boolean" },
+      repo: { type: "string" },
+    },
+  });
+
   if (values.repo === undefined) {
-    throw new CliError('bad_args', 'branches needs --repo <dir>');
+    throw new CliError("bad_args", "branches needs --repo <dir>");
   }
+
   const all = await knownCheckouts(loadConfig());
   const root = await requireRepoRoot(sourceDirOf(all, values.repo));
   const { offline } = values;
-  const warnings: string[] = [];
+  const warningLines: string[] = [];
   const origin = await readOrigin(root);
+
   if (origin.present && !offline) {
     const fetchWarning = await fetchOrigin(root, true);
+
     if (fetchWarning !== null) {
-      warnings.push(fetchWarning);
+      warningLines.push(fetchWarning);
     }
   }
+
   const repoRef = offline ? null : origin.github;
-  const managed = managedCheckouts(all, root).toSorted((left, right) => left.path.localeCompare(right.path, 'en'));
-  const [dated, pullRequests, repoWorktrees, defaultName, wtRoot, heads] = await Promise.all([
-    listBranches(root, origin.present),
-    repoRef === null ? { failed: false, prs: [] } : openPullRequests(repoRef, warnings),
-    worktrees(root),
-    defaultBranch(root, repoRef),
-    worktreeRoot(),
-    checkoutHeads(managed),
-  ]);
+
+  const managed = managedCheckouts(all, root).toSorted((left, right) =>
+    left.path.localeCompare(right.path, "en")
+  );
+
+  const [dated, pullRequests, repoWorktrees, defaultName, wtRoot, heads] =
+    await Promise.all([
+      listBranches(root, origin.present),
+      repoRef === null
+        ? { failed: false, prs: [] }
+        : openPullRequests(repoRef, warningLines),
+      worktrees(root),
+      defaultBranch(root, repoRef),
+      worktreeRoot(),
+      checkoutHeads(managed),
+    ]);
+
   return {
     branches: mergeBranches(dated, heads),
     default: defaultName,
@@ -138,7 +228,7 @@ export const run = async (args: string[]): Promise<BranchesResult> => {
     prs: pullRequests.prs,
     prsFailed: pullRequests.failed,
     repo: root,
-    warnings,
+    warnings: warningLines,
     worktrees: listedWorktrees(wtRoot, root, repoWorktrees, heads),
   };
 };

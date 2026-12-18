@@ -1,22 +1,22 @@
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 
 /** The error codes the CLI reports in its error envelope. */
 export type ErrorCode =
-  | 'bad_args'
-  | 'config_invalid'
-  | 'not_a_repo'
-  | 'not_cloned'
-  | 'not_managed'
-  | 'path_conflict'
-  | 'worktree_exists_elsewhere'
-  | 'dirty_worktree'
-  | 'busy_tabs'
-  | 'git_failed'
-  | 'gh_failed'
-  | 'omp_failed'
-  | 'ovnfs_failed'
-  | 'tern_failed';
+  | "bad_args"
+  | "config_invalid"
+  | "not_a_repo"
+  | "not_cloned"
+  | "not_managed"
+  | "path_conflict"
+  | "worktree_exists_elsewhere"
+  | "dirty_worktree"
+  | "busy_tabs"
+  | "git_failed"
+  | "gh_failed"
+  | "omp_failed"
+  | "ovnfs_failed"
+  | "tern_failed";
 
 /** The added fields of the error envelope: a text, for example the conflicting path, a list of texts, for example the changed files, or a list of records, for example the busy blocks. */
 export type ErrorExtra = Record<string, string | string[] | readonly object[]>;
@@ -28,14 +28,15 @@ export class CliError extends Error {
 
   constructor(code: ErrorCode, message: string, extra: ErrorExtra = {}) {
     super(message);
-    this.name = 'CliError';
+    this.name = "CliError";
     this.code = code;
     this.extra = extra;
   }
 }
 
 /** A {@link CliError} with the code `bad_args` and `message`. */
-export const badArgs = (message: string): CliError => new CliError('bad_args', message);
+export const badArgs = (message: string): CliError =>
+  new CliError("bad_args", message);
 
 /** The exit status and output of a completed process. */
 export interface RunResult {
@@ -56,33 +57,56 @@ export interface RunOptions {
  * before it reads all of `opts.input` gives its exit status, not the error of the write.
  * A command that fails to start gives status 127 with the spawn error in `stderr`. A command that a signal stops gives status 1.
  */
-export const run = async (argv: string[], opts: RunOptions = {}): Promise<RunResult> => {
+export const run = async (
+  argv: string[],
+  opts: RunOptions = {}
+): Promise<RunResult> => {
   const [command, ...args] = argv;
-  const child = spawn(command, args, { cwd: opts.cwd, env: { ...process.env, ...opts.env } });
+
+  const child = spawn(command, args, {
+    cwd: opts.cwd,
+    env: { ...process.env, ...opts.env },
+  });
+
   const stdout: Buffer[] = [];
   const stderr: Buffer[] = [];
-  child.stdout.on('data', (chunk: Buffer) => {
+  child.stdout.on("data", (chunk: Buffer) => {
     stdout.push(chunk);
   });
-  child.stderr.on('data', (chunk: Buffer) => {
+  child.stderr.on("data", (chunk: Buffer) => {
     stderr.push(chunk);
   });
   // oxlint-disable-next-line no-empty-function -- The exit status of the process tells the result, not a write to a process that exited.
-  child.stdin.on('error', () => {});
+  child.stdin.on("error", () => {});
   child.stdin.end(opts.input);
+
   try {
-    await once(child, 'close');
+    await once(child, "close");
   } catch (error) {
-    return { status: 127, stderr: String(error), stdout: '' };
+    return { status: 127, stderr: String(error), stdout: "" };
   }
-  return { status: child.exitCode ?? 1, stderr: Buffer.concat(stderr).toString(), stdout: Buffer.concat(stdout).toString() };
+
+  return {
+    status: child.exitCode ?? 1,
+    stderr: Buffer.concat(stderr).toString(),
+    stdout: Buffer.concat(stdout).toString(),
+  };
 };
 
 /** Runs `argv` and returns its `stdout`, or throws a `CliError` with `code` when it exits with a status other than 0. */
-export const must = async (argv: string[], code: ErrorCode, opts: RunOptions = {}): Promise<string> => {
+export const must = async (
+  argv: string[],
+  code: ErrorCode,
+  opts: RunOptions = {}
+): Promise<string> => {
   const result = await run(argv, opts);
+
   if (result.status !== 0) {
-    throw new CliError(code, result.stderr.trim() || `${argv[0]} exited ${result.status}`);
+    throw new CliError(
+      code,
+      result.stderr.trim() || `${argv[0]} exited ${result.status}`
+    );
   }
+
   return result.stdout;
 };

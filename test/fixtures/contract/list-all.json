@@ -3,7 +3,23 @@
   "root": "{{root}}",
   "warnings": [],
   "worktrees": [
-    { "branch": null, "changed": 0, "dirty": false, "kind": "linked", "owner": "omp", "path": "{{omp}}", "repo": "{{repo}}" },
-    { "branch": "feat", "changed": 3, "dirty": true, "kind": "linked", "owner": "tern", "path": "{{feat}}", "repo": "{{repo}}" }
+    {
+      "branch": null,
+      "changed": 0,
+      "dirty": false,
+      "kind": "linked",
+      "owner": "omp",
+      "path": "{{omp}}",
+      "repo": "{{repo}}"
+    },
+    {
+      "branch": "feat",
+      "changed": 3,
+      "dirty": true,
+      "kind": "linked",
+      "owner": "tern",
+      "path": "{{feat}}",
+      "repo": "{{repo}}"
+    }
   ]
 }

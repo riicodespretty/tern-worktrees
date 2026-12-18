@@ -32,8 +32,8 @@ jobs:
           branch: wiki-sync
           delete-branch: true
           add-paths: docs
-          title: 'docs(wiki): :memo: sync wiki edits into docs/'
-          commit-message: 'docs(wiki): :memo: sync wiki edits into docs/'
+          title: "docs(wiki): :memo: sync wiki edits into docs/"
+          commit-message: "docs(wiki): :memo: sync wiki edits into docs/"
           body: A page was edited in the GitHub wiki. This pull request brings the edit into `docs/`, the wiki source. `wiki.yml` refuses to publish until this merges.
       - if: ${{ steps.pr.outputs.pull-request-operation == 'created' || steps.pr.outputs.pull-request-operation == 'updated' }}
         env:

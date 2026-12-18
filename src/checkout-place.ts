@@ -1,16 +1,35 @@
-import { randomUUID } from 'node:crypto';
-import { linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import type { Stats } from 'node:fs';
-import path from 'node:path';
-import { commitOf, gitMust, gitRun, hasRef, heldCommits, isAncestor, originFetches } from './git.ts';
-import { openCheckout, removeCheckout } from './ovnfs.ts';
-import { ternWtHome } from './paths.ts';
-import { CliError, run } from './proc.ts';
-import { guardCheckoutToFinish } from './work-to-lose.ts';
+import { randomUUID } from "node:crypto";
+import {
+  linkSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import type { Stats } from "node:fs";
+import path from "node:path";
+
+import {
+  commitOf,
+  gitMust,
+  gitRun,
+  hasRef,
+  heldCommits,
+  isAncestor,
+  originFetches,
+} from "./git.ts";
+import { openCheckout, removeCheckout } from "./ovnfs.ts";
+import { ternWtHome } from "./paths.ts";
+import { CliError, run } from "./proc.ts";
+import { guardCheckoutToFinish } from "./work-to-lose.ts";
 
 /** The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id. */
 const startOf = async (pid: string): Promise<string | null> => {
-  const result = await run(['ps', '-o', 'lstart=', '-p', pid]);
+  const result = await run(["ps", "-o", "lstart=", "-p", pid]);
+
   return result.status === 0 ? result.stdout.trim() : null;
 };
 
@@ -19,7 +38,8 @@ const startOf = async (pid: string): Promise<string | null> => {
  * a different user counts too. A different start time, or none, is a process that got the id of a holder that stopped.
  */
 const liveHolder = async (text: string): Promise<string | null> => {
-  const [pid, start] = text.split('\n');
+  const [pid, start] = text.split("\n");
+
   return (await startOf(pid)) === start ? pid : null;
 };
 
@@ -29,23 +49,39 @@ const liveHolder = async (text: string): Promise<string | null> => {
  * `path_conflict` with `file` as `path` when the process that the lock names runs, and when a third `create` got the lock before the put-back.
  * It removes `aside` in each case.
  */
-const takeOver = async (file: string, aside: string, name: string): Promise<void> => {
-  const seen = readFileSync(file, 'utf-8');
+const takeOver = async (
+  file: string,
+  aside: string,
+  name: string
+): Promise<void> => {
+  const seen = readFileSync(file, "utf-8");
   const holder = await liveHolder(seen);
+
   if (holder !== null) {
-    throw new CliError('path_conflict', `${file} holds the checkout ${name} for the tern-wt process ${holder}`, { path: file });
+    throw new CliError(
+      "path_conflict",
+      `${file} holds the checkout ${name} for the tern-wt process ${holder}`,
+      { path: file }
+    );
   }
+
   renameSync(file, aside);
+
   try {
-    if (readFileSync(aside, 'utf-8') !== seen) {
+    if (readFileSync(aside, "utf-8") !== seen) {
       linkSync(aside, file);
     }
   } catch (error) {
     // SAFETY: `readFileSync` and `linkSync` throw a Node.js system error, which has a `code`.
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
       throw error;
     }
-    throw new CliError('path_conflict', `${file} holds the checkout ${name} for a different tern-wt process`, { path: file });
+
+    throw new CliError(
+      "path_conflict",
+      `${file} holds the checkout ${name} for a different tern-wt process`,
+      { path: file }
+    );
   } finally {
     rmSync(aside);
   }
@@ -55,39 +91,49 @@ const takeOver = async (file: string, aside: string, name: string): Promise<void
  * Links the lock file `file` to `draft`, which holds the text of the lock of this process, so no reader sees the lock without its text. A
  * lock on disk that is stale goes first ({@link takeOver}). A lock that goes away while this process reads or moves it lets it try again.
  */
-const takeLock = async (file: string, draft: string, name: string): Promise<void> => {
+const takeLock = async (
+  file: string,
+  draft: string,
+  name: string
+): Promise<void> => {
   try {
     linkSync(draft, file);
+
     return;
   } catch (error) {
     // SAFETY: `linkSync` throws a Node.js system error, which has a `code`.
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
       throw error;
     }
   }
+
   try {
     await takeOver(file, `${draft}.stale`, name);
   } catch (error) {
     // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw error;
     }
   }
+
   await takeLock(file, draft, name);
 };
 
 /** Removes the lock file `file` when it holds `own`, the text of the lock of this process. It does nothing when the lock file is gone. */
 const releaseLock = (file: string, own: string): void => {
   let text: string;
+
   try {
-    text = readFileSync(file, 'utf-8');
+    text = readFileSync(file, "utf-8");
   } catch (error) {
     // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
       throw error;
     }
+
     return;
   }
+
   if (text === own) {
     rmSync(file, { force: true });
   }
@@ -97,7 +143,12 @@ const releaseLock = (file: string, own: string): void => {
  * The codes of the file system errors for a path that cannot be a folder of this user: a parent of the path is a file, a parent folder denies
  * access to this user, a symbolic link goes to nothing, or symbolic links make a loop.
  */
-const NO_FOLDER: ReadonlySet<string | undefined> = new Set(['ENOTDIR', 'EACCES', 'ENOENT', 'ELOOP']);
+const NO_FOLDER: ReadonlySet<string | undefined> = new Set([
+  "ENOTDIR",
+  "EACCES",
+  "ENOENT",
+  "ELOOP",
+]);
 
 /** A path with no symbolic link that the caller follows, and what `lstatSync` gives for it. */
 interface FolderEntry {
@@ -109,18 +160,24 @@ interface FolderEntry {
  * Makes the folder `folder` with mode 700 when nothing is at that path, then gives the entry at the path `resolve(folder)`. It gives `undefined`
  * when the file system gives an error of {@link NO_FOLDER}.
  */
-const folderEntry = (folder: string, resolve: (folder: string) => string): FolderEntry | undefined => {
+const folderEntry = (
+  folder: string,
+  resolve: (folder: string) => string
+): FolderEntry | undefined => {
   try {
     if (lstatSync(folder, { throwIfNoEntry: false }) === undefined) {
       mkdirSync(folder, { mode: 0o700, recursive: true });
     }
+
     const resolved = resolve(folder);
+
     return { path: resolved, stat: lstatSync(resolved) };
   } catch (error) {
     // SAFETY: `lstatSync`, `mkdirSync` and `realpathSync` throw a Node.js system error, which has a `code`.
     if (NO_FOLDER.has((error as NodeJS.ErrnoException).code)) {
       return undefined;
     }
+
     throw error;
   }
 };
@@ -129,13 +186,27 @@ const folderEntry = (folder: string, resolve: (folder: string) => string): Folde
  * Makes the folder `folder` with mode 700 when it is not there, and gives the path `resolve(folder)`. Throws `path_conflict` with `folder` as
  * `path` when that path is not a folder that this user owns, or when the group or other users can write to it.
  */
-const requireOwnFolder = (folder: string, resolve: (folder: string) => string): string => {
+const requireOwnFolder = (
+  folder: string,
+  resolve: (folder: string) => string
+): string => {
   const entry = folderEntry(folder, resolve);
   // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
   const uid = (process as NodeJS.Process & { getuid: () => number }).getuid();
-  if (entry === undefined || !entry.stat.isDirectory() || entry.stat.uid !== uid || /[2367]/u.test(entry.stat.mode.toString(8).slice(-2))) {
-    throw new CliError('path_conflict', `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`, { path: folder });
+
+  if (
+    entry === undefined ||
+    !entry.stat.isDirectory() ||
+    entry.stat.uid !== uid ||
+    /[2367]/u.test(entry.stat.mode.toString(8).slice(-2))
+  ) {
+    throw new CliError(
+      "path_conflict",
+      `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`,
+      { path: folder }
+    );
   }
+
   return entry.path;
 };
 
@@ -150,7 +221,8 @@ const requireOwnFolder = (folder: string, resolve: (folder: string) => string): 
  */
 const lockFolder = (): string => {
   const home = requireOwnFolder(ternWtHome(), realpathSync);
-  return requireOwnFolder(path.join(home, 'locks'), folder => folder);
+
+  return requireOwnFolder(path.join(home, "locks"), (folder) => folder);
 };
 
 /**
@@ -160,16 +232,21 @@ const lockFolder = (): string => {
  * holds its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does not finish a
  * checkout that this one opens.
  */
-export const holdCheckout = async <T>(name: string, work: (name: string) => Promise<T>): Promise<T> => {
+export const holdCheckout = async <T>(
+  name: string,
+  work: (name: string) => Promise<T>
+): Promise<T> => {
   const file = path.join(lockFolder(), `${name}.lock`);
   const own = `${process.pid}\n${await startOf(String(process.pid))}`;
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, own);
+
   try {
     await takeLock(file, draft, name);
   } finally {
     rmSync(draft);
   }
+
   try {
     return await work(name);
   } finally {
@@ -178,7 +255,8 @@ export const holdCheckout = async <T>(name: string, work: (name: string) => Prom
 };
 
 /** `failed` with `; <detail>` added to its message, and its code and its fields kept. `detail` tells the user what to do with the checkout. */
-const withRecovery = (failed: CliError, detail: string): CliError => new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
+const withRecovery = (failed: CliError, detail: string): CliError =>
+  new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
 
 /**
  * Opens the checkout `name` of `main` at the commit of the ref `start` of `main` with {@link openCheckout}, then runs `step` in it, and gives
@@ -186,8 +264,15 @@ const withRecovery = (failed: CliError, detail: string): CliError => new CliErro
  * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
  * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. A different error stays as it is.
  */
-export const openCheckoutThen = async (bin: string, main: string, name: string, start: string, step: (dir: string) => Promise<void>): Promise<string> => {
+export const openCheckoutThen = async (
+  bin: string,
+  main: string,
+  name: string,
+  start: string,
+  step: (dir: string) => Promise<void>
+): Promise<string> => {
   const dir = await openCheckout(bin, main, name, await commitOf(main, start));
+
   try {
     await step(dir);
   } catch (error) {
@@ -197,11 +282,17 @@ export const openCheckoutThen = async (bin: string, main: string, name: string, 
       if (!(error instanceof CliError)) {
         throw error;
       }
+
       // SAFETY: `removeCheckout` throws a CliError only.
-      throw withRecovery(error, `checkout ${name} not removed: ${(removalError as CliError).message}; run create again to finish it, or remove ${dir}`);
+      throw withRecovery(
+        error,
+        `checkout ${name} not removed: ${(removalError as CliError).message}; run create again to finish it, or remove ${dir}`
+      );
     }
+
     throw error;
   }
+
   return dir;
 };
 
@@ -218,13 +309,26 @@ export interface LeftPlace {
 }
 
 /** The commit of the ref `ref` of the checkout at `dir` when the main checkout `main` does not hold it ({@link heldCommits}). Null when it holds it, or when the checkout has no such ref. */
-const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Promise<string | null> => {
-  const own = await gitRun(dir, 'rev-parse', '--verify', '--quiet', `${ref}^{commit}`);
+const commitOnlyInCheckout = async (
+  dir: string,
+  main: string,
+  ref: string
+): Promise<string | null> => {
+  const own = await gitRun(
+    dir,
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `${ref}^{commit}`
+  );
+
   if (own.status !== 0) {
     return null;
   }
+
   const commit = own.stdout.trim();
   const held = await heldCommits(main, [commit]);
+
   return held.has(commit) ? null : commit;
 };
 
@@ -245,20 +349,40 @@ const commitOnlyInCheckout = async (dir: string, main: string, ref: string): Pro
  * The error is then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the
  * checkout, because a second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
  */
-const copyStartRef = async (dir: string, main: string, start: string, fetched: boolean): Promise<void> => {
-  const printed = await gitMust(main, 'rev-parse', '--symbolic-full-name', start);
+const copyStartRef = async (
+  dir: string,
+  main: string,
+  start: string,
+  fetched: boolean
+): Promise<void> => {
+  const printed = await gitMust(
+    main,
+    "rev-parse",
+    "--symbolic-full-name",
+    start
+  );
+
   const ref = printed.trim();
-  const copied = ref.startsWith('refs/heads/') || (fetched && (await originFetches(dir, ref)));
+
+  const copied =
+    ref.startsWith("refs/heads/") ||
+    (fetched && (await originFetches(dir, ref)));
+
   const only = copied ? null : await commitOnlyInCheckout(dir, main, ref);
-  const force = only === null ? '+' : '';
+  const force = only === null ? "+" : "";
+
   try {
-    await gitMust(dir, 'fetch', '--no-tags', main, `${force}${ref}:${ref}`);
+    await gitMust(dir, "fetch", "--no-tags", main, `${force}${ref}:${ref}`);
   } catch (error) {
     if (only === null) {
       throw error;
     }
+
     // SAFETY: `gitMust` throws a CliError only.
-    throw withRecovery(error as CliError, `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`);
+    throw withRecovery(
+      error as CliError,
+      `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`
+    );
   }
 };
 
@@ -274,27 +398,45 @@ const copyStartRef = async (dir: string, main: string, start: string, fetched: b
  *     the branch is behind. Else it keeps the branch as it is and gives the warning
  *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
  */
-export const finishLeft = async (main: string, dir: string, place: LeftPlace, step: (dir: string) => Promise<void>): Promise<string[]> => {
+export const finishLeft = async (
+  main: string,
+  dir: string,
+  place: LeftPlace,
+  step: (dir: string) => Promise<void>
+): Promise<string[]> => {
   const fetched = await guardCheckoutToFinish(dir, main);
+
   if (place.ownFetch) {
     await step(dir);
+
     return [];
   }
+
   const commit = await commitOf(main, place.start);
   await copyStartRef(dir, main, place.start, fetched);
   const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
+
   if (hasOwn && place.isNew) {
-    await gitMust(dir, 'branch', '-D', '--', place.branch);
+    await gitMust(dir, "branch", "-D", "--", place.branch);
   }
+
   if (!hasOwn || place.isNew) {
     await step(dir);
+
     return [];
   }
-  await gitMust(dir, 'switch', '--quiet', place.branch);
-  if (await isAncestor(dir, 'HEAD', commit)) {
-    await gitMust(dir, 'merge', '--ff-only', '--quiet', commit);
+
+  await gitMust(dir, "switch", "--quiet", place.branch);
+
+  if (await isAncestor(dir, "HEAD", commit)) {
+    await gitMust(dir, "merge", "--ff-only", "--quiet", commit);
+
     return [];
   }
-  const tip = await commitOf(dir, 'HEAD');
-  return [`branch ${place.branch} not moved to ${place.start}: its tip ${tip} has commits that ${place.start} does not hold`];
+
+  const tip = await commitOf(dir, "HEAD");
+
+  return [
+    `branch ${place.branch} not moved to ${place.start}: its tip ${tip} has commits that ${place.start} does not hold`,
+  ];
 };

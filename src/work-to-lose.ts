@@ -1,6 +1,7 @@
-import { closeSync, lstatSync, openSync, readSync } from 'node:fs';
-import path from 'node:path';
-import { filesIn } from './folder-files.ts';
+import { closeSync, lstatSync, openSync, readSync } from "node:fs";
+import path from "node:path";
+
+import { filesIn } from "./folder-files.ts";
 import {
   commitsOffRemotes,
   dirtyFiles,
@@ -13,36 +14,39 @@ import {
   stashCommits,
   submodules,
   unpushedCommits,
-} from './git.ts';
-import type { CommitId } from './git.ts';
-import type { WorktreeKind } from './paths.ts';
-import { CliError } from './proc.ts';
+} from "./git.ts";
+import type { CommitId } from "./git.ts";
+import type { WorktreeKind } from "./paths.ts";
+import { CliError } from "./proc.ts";
 
 /** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
-export type Guarded = 'recreating' | { removing: WorktreeKind };
+export type Guarded = "recreating" | { removing: WorktreeKind };
 
-const REMOVING: Record<WorktreeKind, 'removing'> = { checkout: 'removing', linked: 'removing' };
+const REMOVING: Record<WorktreeKind, "removing"> = {
+  checkout: "removing",
+  linked: "removing",
+};
 
 /**
  * The path segments of ignored build, install and tool output. An ignored file with one of them in its path, or with a name that ends in
  * `.tsbuildinfo`, is not hard to rebuild.
  */
 export const REBUILDABLE: readonly string[] = [
-  'node_modules',
-  'dist',
-  'build',
-  'coverage',
-  '.DS_Store',
-  '.cache',
-  '.next',
-  '.nuxt',
-  '.output',
-  '.turbo',
-  '.pytest_cache',
-  '.ruff_cache',
-  '.mypy_cache',
-  '__pycache__',
-  '.venv',
+  "node_modules",
+  "dist",
+  "build",
+  "coverage",
+  ".DS_Store",
+  ".cache",
+  ".next",
+  ".nuxt",
+  ".output",
+  ".turbo",
+  ".pytest_cache",
+  ".ruff_cache",
+  ".mypy_cache",
+  "__pycache__",
+  ".venv",
 ];
 
 /** The size of each chunk that {@link sameFile} compares. */
@@ -51,11 +55,14 @@ const COMPARE_CHUNK = 64 * 1024;
 /** Reads into `buffer` from `fd` until it is full or the file ends. Returns the count of bytes read. */
 const readChunk = (fd: number, buffer: Buffer): number => {
   let filled = 0;
+
   for (;;) {
     const count = readSync(fd, buffer, filled, buffer.length - filled, null);
+
     if (count === 0) {
       return filled;
     }
+
     filled += count;
   }
 };
@@ -74,17 +81,30 @@ const sameFile = (left: string, right: string): boolean => {
   if ([left, right].some(notRegularFile)) {
     return false;
   }
-  const leftFd = openSync(left, 'r');
+
+  const leftFd = openSync(left, "r");
+
   try {
-    const rightFd = openSync(right, 'r');
+    const rightFd = openSync(right, "r");
+
     try {
-      const [leftChunk, rightChunk] = [Buffer.alloc(COMPARE_CHUNK), Buffer.alloc(COMPARE_CHUNK)];
+      const [leftChunk, rightChunk] = [
+        Buffer.alloc(COMPARE_CHUNK),
+        Buffer.alloc(COMPARE_CHUNK),
+      ];
+
       for (;;) {
         const leftCount = readChunk(leftFd, leftChunk);
         const rightCount = readChunk(rightFd, rightChunk);
-        if (!leftChunk.subarray(0, leftCount).equals(rightChunk.subarray(0, rightCount))) {
+
+        if (
+          !leftChunk
+            .subarray(0, leftCount)
+            .equals(rightChunk.subarray(0, rightCount))
+        ) {
           return false;
         }
+
         if (leftCount < COMPARE_CHUNK) {
           return true;
         }
@@ -104,36 +124,58 @@ const sameFile = (left: string, right: string): boolean => {
 const filesAt = (dir: string, relative: string): string[] => {
   try {
     const stat = lstatSync(path.join(dir, relative), { throwIfNoEntry: false });
+
     if (!stat) {
       return [];
     }
+
     return stat.isDirectory() ? filesIn(dir, `${relative}/`) : [relative];
   } catch (error) {
     // SAFETY: node:fs throws a Node error, which has an optional string `code`.
-    return (error as NodeJS.ErrnoException).code === 'ENOTDIR' ? [] : [`${relative}/`];
+    return (error as NodeJS.ErrnoException).code === "ENOTDIR"
+      ? []
+      : [`${relative}/`];
   }
 };
 
 /** The files of the submodule folders that are not initialized: each folder that a submodule entry of the index of `dir`, or of a submodule in `subs`, names. */
-const uninitializedFiles = async (dir: string, subs: string[]): Promise<string[]> => {
+const uninitializedFiles = async (
+  dir: string,
+  subs: string[]
+): Promise<string[]> => {
   const linksIn = async (sub: string): Promise<string[]> => {
     const links = await gitlinks(path.join(dir, sub));
-    return links.map(link => path.posix.join(sub, link));
+
+    return links.map((link) => path.posix.join(sub, link));
   };
-  const links = await Promise.all(['', ...subs].map(linksIn));
+
+  const links = await Promise.all(["", ...subs].map(linksIn));
+
   return links
     .flat()
-    .filter(link => !subs.includes(link))
-    .flatMap(link => filesAt(dir, link));
+    .filter((link) => !subs.includes(link))
+    .flatMap((link) => filesAt(dir, link));
 };
 
 /**
  * The commit that the commit `revision` of the submodule folder `<main>/<parent>` records for `sub`, a path relative to `main`. Null when `revision`
  * gives null, and when the recorded commit is in the history of no ref and not of `HEAD` of the submodule folder `<main>/<sub>`.
  */
-const recordedUnder = async (main: string, parent: string, revision: Promise<string | null>, sub: string): Promise<string | null> => {
+const recordedUnder = async (
+  main: string,
+  parent: string,
+  revision: Promise<string | null>,
+  sub: string
+): Promise<string | null> => {
   const commit = await revision;
-  return commit === null ? null : await recordedSubmoduleCommit(path.join(main, parent), commit, path.relative(parent, sub));
+
+  return commit === null
+    ? null
+    : await recordedSubmoduleCommit(
+        path.join(main, parent),
+        commit,
+        path.relative(parent, sub)
+      );
 };
 
 /**
@@ -141,15 +183,30 @@ const recordedUnder = async (main: string, parent: string, revision: Promise<str
  * nested submodule, the commit of its parent records it, and that parent is the first initialized submodule above it. A submodule gets null
  * when the submodule folder of `main` does not hold that commit, or when its parent has no commit.
  */
-const retainedCommits = (subs: string[], main: string): Map<string, Promise<string | null>> => {
+const retainedCommits = (
+  subs: string[],
+  main: string
+): Map<string, Promise<string | null>> => {
   const retained = new Map<string, Promise<string | null>>();
+
   for (const sub of subs) {
     let parent = path.dirname(sub);
-    while (parent !== '.' && !retained.has(parent)) {
+
+    while (parent !== "." && !retained.has(parent)) {
       parent = path.dirname(parent);
     }
-    retained.set(sub, recordedUnder(main, parent, retained.get(parent) ?? Promise.resolve('HEAD'), sub));
+
+    retained.set(
+      sub,
+      recordedUnder(
+        main,
+        parent,
+        retained.get(parent) ?? Promise.resolve("HEAD"),
+        sub
+      )
+    );
   }
+
   return retained;
 };
 
@@ -170,13 +227,33 @@ interface OwnCommits {
 const ownCommitsIn = async (dir: string, main: string): Promise<OwnCommits> => {
   const tips = await remoteTips(dir);
   const fetchWarning = await fetchOrigin(dir, true);
-  const [commits, stashes] = await Promise.all([commitsOffRemotes(dir, tips), stashCommits(dir)]);
+
+  const [commits, stashes] = await Promise.all([
+    commitsOffRemotes(dir, tips),
+    stashCommits(dir),
+  ]);
+
   const held = await heldCommits(
     main,
-    [...commits, ...stashes].map(commit => commit.hash),
+    [...commits, ...stashes].map((commit) => commit.hash)
   );
-  const own = (label: string, list: CommitId[]): string[] => list.filter(commit => !held.has(commit.hash)).map(commit => `${label} ${commit.short}`);
-  return { entries: [...own('unpushed', commits), ...own('stash', stashes)], fetched: fetchWarning === null };
+
+  const own = (label: string, list: CommitId[]): string[] => {
+    const entries: string[] = [];
+
+    for (const commit of list) {
+      if (!held.has(commit.hash)) {
+        entries.push(`${label} ${commit.short}`);
+      }
+    }
+
+    return entries;
+  };
+
+  return {
+    entries: [...own("unpushed", commits), ...own("stash", stashes)],
+    fetched: fetchWarning === null,
+  };
 };
 
 /**
@@ -185,19 +262,36 @@ const ownCommitsIn = async (dir: string, main: string): Promise<OwnCommits> => {
  * records does not count when the history of a ref of the submodule folder of `main` holds that recorded commit and the submodule folder of `dir`
  * holds it.
  */
-const changesIn = async (dir: string, subs: string[], main: string, own: Promise<OwnCommits> | null): Promise<string[]> => {
+const changesIn = async (
+  dir: string,
+  subs: string[],
+  main: string,
+  own: Promise<OwnCommits> | null
+): Promise<string[]> => {
   const [changed, found, nested] = await Promise.all([
     dirtyFiles(dir),
     own ?? { entries: [] },
     Promise.all(
       [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
         const subDir = path.join(dir, sub);
-        const kept = [await retained].filter((commit): commit is string => commit !== null);
-        const [files, subCommits] = await Promise.all([dirtyFiles(subDir), unpushedCommits(subDir, kept)]);
-        return [...files.map(file => `${sub}: ${file}`), ...subCommits.map(commit => `${sub}: unpushed ${commit}`)];
-      }),
+
+        const kept = [await retained].filter(
+          (commit): commit is string => commit !== null
+        );
+
+        const [files, subCommits] = await Promise.all([
+          dirtyFiles(subDir),
+          unpushedCommits(subDir, kept),
+        ]);
+
+        return [
+          ...files.map((file) => `${sub}: ${file}`),
+          ...subCommits.map((commit) => `${sub}: unpushed ${commit}`),
+        ];
+      })
     ),
   ]);
+
   return [...changed, ...found.entries, ...nested.flat()];
 };
 
@@ -206,13 +300,29 @@ const changesIn = async (dir: string, subs: string[], main: string, own: Promise
  * entries ({@link ignoredEntries}) less those with a segment in `segments` or a name that ends in `.tsbuildinfo`. `uninitialized` holds the
  * files in each submodule folder that is not initialized, which no git listing sees.
  */
-const hardToRebuildIn = async (dir: string, subs: string[], segments: readonly string[]): Promise<{ ignored: string[]; uninitialized: string[] }> => {
+const hardToRebuildIn = async (
+  dir: string,
+  subs: string[],
+  segments: readonly string[]
+): Promise<{ ignored: string[]; uninitialized: string[] }> => {
   const ignoredIn = async (sub: string): Promise<string[]> => {
     const files = await ignoredEntries(path.join(dir, sub), segments);
-    return files.map(file => `${sub}/${file}`);
+
+    return files.map((file) => `${sub}/${file}`);
   };
-  const [own, nested, uninitialized] = await Promise.all([ignoredEntries(dir, segments), Promise.all(subs.map(ignoredIn)), uninitializedFiles(dir, subs)]);
-  return { ignored: [...own, ...nested.flat()].filter(file => !file.endsWith('.tsbuildinfo')), uninitialized };
+
+  const [own, nested, uninitialized] = await Promise.all([
+    ignoredEntries(dir, segments),
+    Promise.all(subs.map(ignoredIn)),
+    uninitializedFiles(dir, subs),
+  ]);
+
+  return {
+    ignored: [...own, ...nested.flat()].filter(
+      (file) => !file.endsWith(".tsbuildinfo")
+    ),
+    uninitialized,
+  };
 };
 
 /**
@@ -232,23 +342,50 @@ const hardToRebuildIn = async (dir: string, subs: string[], segments: readonly s
  * then the `<sub>: <line>` and `<sub>: unpushed <commit>` entries of each submodule. `hardToRebuild` holds the blocking files, relative to `dir`.
  * `files` holds the changes, then a `!! <path>` entry for each blocking file.
  */
-export const guardWorkToLose = async (dir: string, operation: Guarded, main: string, rebuildable: readonly string[]): Promise<string[]> => {
-  const kind = operation === 'recreating' ? null : operation.removing;
+export const guardWorkToLose = async (
+  dir: string,
+  operation: Guarded,
+  main: string,
+  rebuildable: readonly string[]
+): Promise<string[]> => {
+  const kind = operation === "recreating" ? null : operation.removing;
   const subs = await submodules(dir);
-  const own = kind === 'checkout' ? ownCommitsIn(dir, main) : null;
-  const [changes, found] = await Promise.all([changesIn(dir, subs, main, own), hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable])]);
-  const { blocking, carried, doing }: { blocking: string[]; carried: string[]; doing: string } =
+  const own = kind === "checkout" ? ownCommitsIn(dir, main) : null;
+
+  const [changes, found] = await Promise.all([
+    changesIn(dir, subs, main, own),
+    hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable]),
+  ]);
+
+  const {
+    blocking,
+    carried,
+    doing,
+  }: { blocking: string[]; carried: string[]; doing: string } =
     kind === null
-      ? { blocking: found.uninitialized, carried: found.ignored, doing: 'recreating' }
+      ? {
+          blocking: found.uninitialized,
+          carried: found.ignored,
+          doing: "recreating",
+        }
       : {
-          blocking: [...found.ignored, ...found.uninitialized].filter(file => !sameFile(path.join(dir, file), path.join(main, file))),
+          blocking: [...found.ignored, ...found.uninitialized].filter(
+            (file) => !sameFile(path.join(dir, file), path.join(main, file))
+          ),
           carried: [],
           doing: REMOVING[kind],
         };
-  const files = [...changes, ...blocking.map(file => `!! ${file}`)];
-  if (files.length > 0) {
-    throw new CliError('dirty_worktree', `${dir} has work that ${doing} it would lose`, { changes, existing: dir, files, hardToRebuild: blocking });
+
+  const lost = [...changes, ...blocking.map((file) => `!! ${file}`)];
+
+  if (lost.length > 0) {
+    throw new CliError(
+      "dirty_worktree",
+      `${dir} has work that ${doing} it would lose`,
+      { changes, existing: dir, files: lost, hardToRebuild: blocking }
+    );
   }
+
   return carried;
 };
 
@@ -257,13 +394,23 @@ export const guardWorkToLose = async (dir: string, operation: Guarded, main: str
  * submodule changes. `main` is the main checkout of `dir`. Ignored files do not count, because the checkout keeps them. The error has the fields
  * that teardown gives, with an empty `hardToRebuild`. Gives true when its fetch of `origin` in the checkout did not fail ({@link ownCommitsIn}).
  */
-export const guardCheckoutToFinish = async (dir: string, main: string): Promise<boolean> => {
+export const guardCheckoutToFinish = async (
+  dir: string,
+  main: string
+): Promise<boolean> => {
   const subs = await submodules(dir);
   const own = ownCommitsIn(dir, main);
   const changes = await changesIn(dir, subs, main, own);
+
   if (changes.length > 0) {
-    throw new CliError('dirty_worktree', `${dir} has work that finishing it would lose`, { changes, existing: dir, files: changes, hardToRebuild: [] });
+    throw new CliError(
+      "dirty_worktree",
+      `${dir} has work that finishing it would lose`,
+      { changes, existing: dir, files: changes, hardToRebuild: [] }
+    );
   }
+
   const { fetched } = await own;
+
   return fetched;
 };

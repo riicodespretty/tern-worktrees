@@ -3,7 +3,23 @@
   "root": "{{root}}",
   "warnings": [],
   "worktrees": [
-    { "branch": "feat", "changed": 0, "dirty": false, "kind": "linked", "owner": "tern", "path": "{{feat}}", "repo": "{{repo}}" },
-    { "branch": "fix", "changed": 1, "dirty": true, "kind": "checkout", "owner": "tern", "path": "{{checkout}}", "repo": "{{repo}}" }
+    {
+      "branch": "feat",
+      "changed": 0,
+      "dirty": false,
+      "kind": "linked",
+      "owner": "tern",
+      "path": "{{feat}}",
+      "repo": "{{repo}}"
+    },
+    {
+      "branch": "fix",
+      "changed": 1,
+      "dirty": true,
+      "kind": "checkout",
+      "owner": "tern",
+      "path": "{{checkout}}",
+      "repo": "{{repo}}"
+    }
   ]
 }
