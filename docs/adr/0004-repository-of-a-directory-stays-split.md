@@ -9,7 +9,7 @@ The code that finds the repository of a directory keeps its rules apart:
 - In `window.luau`, `resolve_sessions` and `refresh_dir` each run `tern-wt resolve`, but the two do not share a cache or a skip of a running call. `seen` and `resolving` stay two rules.
 - `rootOfDir` can keep a cached `false` until `resolve_sessions` writes the entry again.
 - The update of the map of worktree tabs after a `list --all` answer requests no `list --all`. Only the events that docs/README.md lists in the section The worktree index request it.
-- In `src/git.ts`, `repoRoot` and `checkoutAt` stay two functions.
+- In `src/git/layout.ts`, `repoRoot` and `checkoutAt` stay two functions.
 
 ## Why
 

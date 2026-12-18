@@ -9,8 +9,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { loadConfig } from "@/config.ts";
-import type { CheckoutMode } from "@/config.ts";
+import { loadConfig } from "@/config/config.ts";
+import type { CheckoutMode } from "@/config/config.ts";
 import {
   checkoutBackend,
   checkoutHeads,
@@ -26,8 +26,8 @@ import {
   removeCheckout,
   reusableCheckout,
   sourceDirOf,
-} from "@/ovnfs.ts";
-import type { OvnfsCheckout } from "@/ovnfs.ts";
+} from "@/ovnfs/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
 import {
   FIXTURE_BIN,

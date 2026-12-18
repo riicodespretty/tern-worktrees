@@ -3,10 +3,10 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "@/commands/create.ts";
-import { run as list } from "@/commands/list.ts";
-import { gitRun } from "@/git.ts";
-import { must } from "@/proc.ts";
+import { run } from "@/commands/create/create.ts";
+import { run as list } from "@/commands/list/list.ts";
+import { must } from "@/core/proc.ts";
+import { gitRun } from "@/git/git.ts";
 
 import {
   cliJson,

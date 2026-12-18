@@ -12,8 +12,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { run } from "@/commands/remove.ts";
-import type { TernProcess } from "@/tern.ts";
+import { run } from "@/commands/remove/remove.ts";
+import type { TernProcess } from "@/tern/tern.ts";
 
 import {
   cliJson,

@@ -1,4 +1,4 @@
-import { main } from "@/cli.ts";
+import { main } from "@/cli/cli.ts";
 
 const r = await main(process.argv.slice(2));
 

@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
-import { COMMAND_USAGE, overview } from "@/usage.ts";
+import { COMMAND_USAGE, overview } from "@/cli/usage.ts";
 
 import { REPO_DIR } from "./helpers.ts";
 

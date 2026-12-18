@@ -11,7 +11,7 @@ import {
   ghTry,
   listPullRequests,
   readOrigin,
-} from "@/github.ts";
+} from "@/github/github.ts";
 
 import type { Sandbox } from "./helpers.ts";
 import {

@@ -13,10 +13,10 @@ import path from "node:path";
 
 import { afterEach, vi } from "vite-plus/test";
 
-import { main } from "@/cli.ts";
-import { gitMust } from "@/git.ts";
-import { CliError, must } from "@/proc.ts";
-import type { TernListing } from "@/tern.ts";
+import { main } from "@/cli/cli.ts";
+import { CliError, must } from "@/core/proc.ts";
+import { gitMust } from "@/git/git.ts";
+import type { TernListing } from "@/tern/tern.ts";
 
 import { buildRepo } from "../scripts/repo-fixture.ts";
 import type { RepoFixture } from "../scripts/repo-fixture.ts";
@@ -702,7 +702,7 @@ export type Json =
   | { [key: string]: Json };
 
 /**
- * Runs one tern-wt command through `main` of src/cli.ts, as the plugin does, and parses its standard output.
+ * Runs one tern-wt command through `main` of src/cli/cli.ts, as the plugin does, and parses its standard output.
  *
  * @param argv - The arguments of the tern-wt command.
  * @returns The parsed JSON value of the standard output.

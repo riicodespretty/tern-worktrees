@@ -13,22 +13,24 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   changedFileCount,
-  checkoutAt,
   commitIfAny,
   dirtyFiles,
   fetchOrigin,
   gitMust,
   gitRun,
   gitSucceeds,
-  heldCommits,
   ignoredEntries,
   isAncestor,
+  worktrees,
+} from "@/git/git.ts";
+import { heldCommits } from "@/git/history.ts";
+import {
+  checkoutAt,
   repoRoot,
   requireCheckoutAt,
   requireRepoRoot,
-  updateSubmodules,
-  worktrees,
-} from "@/git.ts";
+} from "@/git/layout.ts";
+import { updateSubmodules } from "@/git/submodules.ts";
 
 import {
   git,

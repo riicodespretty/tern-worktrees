@@ -1,0 +1,133 @@
+import type {
+  CreateStatus,
+  CreatedTab,
+  Context,
+  Placed,
+} from "@/commands/create/types.ts";
+import { setupCommands } from "@/config/config.ts";
+import { CliError } from "@/core/proc.ts";
+import {
+  blocksUnder,
+  focus,
+  ls,
+  newSession,
+  newTab,
+  rename,
+  sessionForRepo,
+  typeInto,
+  waitForPrompt,
+} from "@/tern/tern.ts";
+
+/** How long `create` waits for the shell prompt of the tab it opened before it types the setup commands. */
+const SETUP_PROMPT_SECONDS = 30;
+
+const openTab = async (ctx: Context, placed: Placed): Promise<CreatedTab> => {
+  const listing = await ls();
+  const existingBlock = blocksUnder(listing, placed.path).at(0);
+
+  if (existingBlock) {
+    await focus(existingBlock.block.id);
+
+    return {
+      block: existingBlock.block.id,
+      opened: false,
+      session: existingBlock.session.name,
+    };
+  }
+
+  const session = await sessionForRepo(listing, ctx.root, ctx.checkouts);
+
+  const block =
+    session === null
+      ? await newSession(ctx.repoName, placed.path)
+      : await newTab(session.name, placed.path);
+
+  await rename(block, placed.branch);
+
+  return { block, opened: true, session: session?.name ?? ctx.repoName };
+};
+
+/**
+ * Focuses the Tern block of the worktree, or opens a tab for it. A Tern failure adds the warning `tab not opened:` and gives null.
+ *
+ * @param ctx - The context of the `create` run that collects the warnings.
+ * @param placed - The worktree of the branch.
+ * @returns The tab of the worktree, or null when Tern failed.
+ */
+export const tryOpenTab = async (
+  ctx: Context,
+  placed: Placed
+): Promise<CreatedTab | null> => {
+  try {
+    return await openTab(ctx, placed);
+  } catch (error) {
+    if (error instanceof CliError) {
+      ctx.warnings.push(`tab not opened: ${error.message}`);
+
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+/**
+ * The setup commands of the repository as one line, with ` && ` between them. Null unless the worktree is new and the options file lists commands for the name with owner of its GitHub origin.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param status - How `create` got the worktree.
+ * @returns The setup line, or null when there are no setup commands to run.
+ */
+export const setupLine = (
+  ctx: Context,
+  status: CreateStatus
+): string | null => {
+  const repoRef = status === "created" ? ctx.origin.github : null;
+  const commands = repoRef === null ? [] : setupCommands(ctx.config, repoRef);
+
+  return commands.length === 0 ? null : commands.join(" && ");
+};
+
+/**
+ * Types `line` into the tab that `create` opened when its shell shows the prompt. Gives true when it typed the line. Without a tab it adds no warning: the caller types the line.
+ * A tab that was open before, no prompt in {@link SETUP_PROMPT_SECONDS} and a Tern failure each add a warning and keep the worktree.
+ *
+ * @param ctx - The context of the `create` run that collects the warnings.
+ * @param line - The setup commands as one line.
+ * @param tab - The Tern tab of the worktree, or null when there is no tab.
+ * @returns True when `create` typed the line into the tab.
+ */
+export const typeSetup = async (
+  ctx: Context,
+  line: string,
+  tab: CreatedTab | null
+): Promise<boolean> => {
+  if (tab === null) {
+    return false;
+  }
+
+  if (!tab.opened) {
+    ctx.warnings.push("setup not run: the tab was open before");
+
+    return false;
+  }
+
+  try {
+    if (!(await waitForPrompt(tab.block, SETUP_PROMPT_SECONDS))) {
+      ctx.warnings.push(
+        `setup not run: no shell prompt in ${SETUP_PROMPT_SECONDS} s`
+      );
+
+      return false;
+    }
+
+    await typeInto(tab.block, line);
+
+    return true;
+  } catch (error) {
+    // SAFETY: `waitForPrompt` and `typeInto` throw a CliError only.
+    ctx.warnings.push(`setup not run: ${(error as CliError).message}`);
+
+    return false;
+  }
+};

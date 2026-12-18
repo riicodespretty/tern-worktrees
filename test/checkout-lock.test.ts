@@ -15,8 +15,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { holdCheckout } from "@/checkout-place.ts";
-import { CliError, run } from "@/proc.ts";
+import { CliError, run } from "@/core/proc.ts";
+import { holdCheckout } from "@/ovnfs/checkout-place.ts";
 
 import { rejection, tempDir, useSandbox } from "./helpers.ts";
 

@@ -12,7 +12,7 @@ A branch can still have an Orca worktree. When the user picks that branch, the p
 
 The design has three parts:
 
-- `tern-wt`, a Bun and TypeScript CLI in `src/`, the single implementation. Each git and gh step runs in the CLI.
+- `tern-wt`, a Bun and TypeScript CLI in `src/`, the single implementation. `src/` has one folder for each domain and `src/commands/<name>/` for each command. Each git and gh step runs in the CLI.
 - The window half of the plugin, `window.luau`, a thin UI over the CLI. It opens the native pickers and prompts of Tern, turns each answer into a CLI call, and keeps each worktree tab matched to its worktree. The branch picker has the `From issue…` and `Refresh list` rows. The window half also keeps the worktree rows of the command palette, the worktree index, the worktree segment and the worktree widget current. It types the setup commands into a new worktree tab.
 - The host half of the plugin, `host.luau`. It holds only the spawn filter. The filter gives the worktree variables to a new shell in a folder of the worktree index. The index lists the worktrees in the worktree root and the managed checkouts.
 
@@ -20,7 +20,7 @@ The agent skill and the Carly exports give agents the same CLI, so the user and 
 
 ### The CLI
 
-Each command prints one JSON object, and each failure has an error code. Help is the one exception. `tern-wt` with no arguments, `tern-wt help`, `tern-wt --help` and `tern-wt -h` print the list of commands. `tern-wt help <command>` and `tern-wt <command> --help` (or `-h`) print the arguments of one command. A help flag after `--` belongs to the command. Help prints plain text with exit 0, before the CLI reads the options file. `src/usage.ts` holds the usage lines, and a test keeps them equal to the synopses in the skill. The window half reads the code to select its next step. For example, `worktree_exists_elsewhere` opens the Relocate picker. The CLI uses only `node:` built-in modules, so Bun runs it from source and Vitest tests the same files.
+Each command prints one JSON object, and each failure has an error code. Help is the one exception. `tern-wt` with no arguments, `tern-wt help`, `tern-wt --help` and `tern-wt -h` print the list of commands. `tern-wt help <command>` and `tern-wt <command> --help` (or `-h`) print the arguments of one command. A help flag after `--` belongs to the command. Help prints plain text with exit 0, before the CLI reads the options file. `src/cli/usage.ts` holds the usage lines, and a test keeps them equal to the synopses in the skill. The window half reads the code to select its next step. For example, `worktree_exists_elsewhere` opens the Relocate picker. The CLI uses only `node:` built-in modules, so Bun runs it from source and Vitest tests the same files.
 
 `list`, `repos`, `resolve` and `sessionForRepo`, which finds the repository session for the tab of `create`, examine at most 8 folders at the same time and keep the order of their input. The git reads of one folder run one after the other, so at most 8 of their git processes run at the same time.
 
@@ -30,9 +30,9 @@ Each command prints one JSON object, and each failure has an error code. Help is
 
 `list` gives `checkoutRoot` from `ovnfs status --json`, which prints the mount folder also before the first checkout. When only `ovnfs status` fails, `list` still gives the checkouts, because a failed `list` stops the refresh of the index. Then `checkoutRoot` is the folder of the first checkout, or null with no checkout, and `warnings` gets `ovnfs status failed: <message>`.
 
-To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
+To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git/layout.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
 
-`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git.ts`, in their order. The cause of each rule:
+`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git/layout.ts`, in their order. The cause of each rule:
 
 1. A bare repository has no work tree, so it has no main checkout. This also holds for a bare repository named `.git` and the folder that holds it, which `create --repo` accepted before.
 2. A `.git` folder in the top folder is the common layout, and it costs one git call.
@@ -53,9 +53,9 @@ Two windows can start at the same time, so two `setup` runs can make the same li
 
 ### omp
 
-omp makes worktrees too: pull request checkouts, `/wt` session worktrees and task sandboxes, all in one worktree root. When omp is installed, `tern-wt` uses that root, omp's default worktree root, usually `~/.omp/wt`, so the user has one folder for all worktrees, and omp lists the managed worktrees as its own. `TERN_WT_HOME` still wins, so the tests and the smoke test do not touch the real root. `src/omp.ts` is the one module that runs omp.
+omp makes worktrees too: pull request checkouts, `/wt` session worktrees and task sandboxes, all in one worktree root. When omp is installed, `tern-wt` uses that root, omp's default worktree root, usually `~/.omp/wt`, so the user has one folder for all worktrees, and omp lists the managed worktrees as its own. `TERN_WT_HOME` still wins, so the tests and the smoke test do not touch the real root. `src/omp/omp.ts` is the one module that runs omp.
 
-omp does not print its root in `omp config list`, so `ompRootDir` in `src/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
+omp does not print its root in `omp config list`, so `ompRootDir` in `src/config/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
 
 The root comes from `omp config list --json` run in `/`, so the omp settings of a project cannot move it. When omp is on disk but that command fails or prints no JSON object, the commands that need the root fail with `omp_failed`. A fallback to `~/.tern-wt/worktrees` can put new worktrees where omp does not see them, hide the managed worktrees from `list` and `remove`, and relocate an omp-owned worktree, so the CLI fails closed. `~/.tern-wt/worktrees` is the root only when no omp binary is on disk.
 

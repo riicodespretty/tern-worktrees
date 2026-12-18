@@ -13,13 +13,13 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { CreateResult } from "@/commands/create.ts";
-import type { ListResult } from "@/commands/list.ts";
-import { gitMust } from "@/git.ts";
-import { userHome } from "@/paths.ts";
-import { run } from "@/proc.ts";
-import type { RunOptions } from "@/proc.ts";
-import { blocksUnder, ls, ternBin } from "@/tern.ts";
+import type { CreateResult } from "@/commands/create/types.ts";
+import type { ListResult } from "@/commands/list/list.ts";
+import { userHome } from "@/config/paths.ts";
+import { run } from "@/core/proc.ts";
+import type { RunOptions } from "@/core/proc.ts";
+import { gitMust } from "@/git/git.ts";
+import { blocksUnder, ls, ternBin } from "@/tern/tern.ts";
 
 import { within } from "./exit-wait.ts";
 import { buildRepo } from "./repo-fixture.ts";

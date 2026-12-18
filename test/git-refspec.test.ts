@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { gitRun, originFetches } from "@/git.ts";
+import { gitRun, originFetches } from "@/git/git.ts";
 
 import { tmpRepo, useSandbox } from "./helpers.ts";
 

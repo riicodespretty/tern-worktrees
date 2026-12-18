@@ -3,9 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { finishLeft, openCheckoutThen } from "@/checkout-place.ts";
-import { listCheckouts, openCheckout } from "@/ovnfs.ts";
-import { CliError } from "@/proc.ts";
+import { CliError } from "@/core/proc.ts";
+import { finishLeft, openCheckoutThen } from "@/ovnfs/checkout-place.ts";
+import { listCheckouts, openCheckout } from "@/ovnfs/ovnfs.ts";
 
 import {
   FIXTURE_BIN,

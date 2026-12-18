@@ -14,8 +14,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "@/commands/create.ts";
-import type { CreateResult } from "@/commands/create.ts";
+import { run } from "@/commands/create/create.ts";
+import type { CreateResult } from "@/commands/create/types.ts";
 
 import {
   cliJson,

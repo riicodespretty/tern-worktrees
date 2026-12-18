@@ -14,8 +14,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run as setup } from "@/commands/setup.ts";
-import { CliError } from "@/proc.ts";
+import { run as setup } from "@/commands/setup/setup.ts";
+import { CliError } from "@/core/proc.ts";
 
 import type { Sandbox } from "./helpers.ts";
 import {

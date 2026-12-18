@@ -1,10 +1,10 @@
-# ADR-0001: Relocation moves to src/relocate.ts, and tab opening and setup typing stay in create.ts
+# ADR-0001: Relocation moves to src/worktree/relocate.ts, and tab opening and setup typing stay in the create command
 
 Status: Accepted. Reopened on map #107, which moved the relocation steps.
 
 ## Decision
 
-`src/relocate.ts` holds the relocation steps behind one function, `relocate(site, target, existing, addAgain)`. `src/commands/create.ts` checks that the target path is free, calls `relocate`, and passes `addAgain`, which adds the worktree again with plain git. `create.ts` keeps the tab opening (`openTab`, `tryOpenTab`) and the setup typing.
+`src/worktree/relocate.ts` holds the relocation steps behind one function, `relocate(site, target, existing, addAgain)`. `src/commands/create/place.ts` checks that the target path is free, calls `relocate`, and passes `addAgain`, which adds the worktree again with plain git. `src/commands/create/tab.ts` keeps the tab opening (`openTab`, `tryOpenTab`) and the setup typing.
 
 ## Why
 

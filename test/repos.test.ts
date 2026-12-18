@@ -9,9 +9,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { run as clone } from "@/commands/clone.ts";
-import { run as newRepo } from "@/commands/new-repo.ts";
-import { run as repos } from "@/commands/repos.ts";
+import { run as clone } from "@/commands/clone/clone.ts";
+import { run as newRepo } from "@/commands/new-repo/new-repo.ts";
+import { run as repos } from "@/commands/repos/repos.ts";
 
 import type { Sandbox } from "./helpers.ts";
 import {
