@@ -111,6 +111,10 @@ const runMust = async (
 export const git = async (cwd: string, ...args: string[]): Promise<string> =>
   await runMust("git", ["-C", cwd, ...args], "git_failed");
 
+/** The global git config of a sandbox: no git command starts a background maintenance or `gc` process after it. */
+const GIT_CONFIG =
+  "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n";
+
 /** The temporary directories and files of a test. */
 export interface Sandbox {
   wtHome: string;
@@ -171,7 +175,7 @@ export const useSandbox = (): Sandbox => {
 
   mkdirSync(sandbox.wtHome, { mode: 0o700 });
   const gitConfig = path.join(root, "gitconfig");
-  writeFileSync(gitConfig, "");
+  writeFileSync(gitConfig, GIT_CONFIG);
   vi.stubEnv("TERN_WT_HOME", sandbox.wtHome);
   vi.stubEnv("TERN_PLUGIN_DATA", sandbox.pluginData);
   vi.stubEnv("TERN_CONFIG_DIR", sandbox.configDir);
@@ -719,6 +723,22 @@ export const writeFiles = (
     mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
     writeFileSync(path.join(dir, file), content);
   }
+};
+
+/**
+ * Makes a FIFO for each of `names` in a new temporary folder. A process that opens a FIFO waits for a process that opens it the other way, so a
+ * test can await a signal of a real process.
+ *
+ * @param names - The file name of each FIFO.
+ * @returns The path of each FIFO, in the order of `names`.
+ */
+export const fifos = (...names: string[]): string[] => {
+  const folder = tempDir("fifos");
+  const paths = names.map((name) => path.join(folder, name));
+
+  spawnSync("/usr/bin/mkfifo", paths);
+
+  return paths;
 };
 
 /**

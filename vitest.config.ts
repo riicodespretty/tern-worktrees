@@ -26,7 +26,6 @@ const whitebox = {
     environment: "node",
     include: ["src/**/test/**/*.test.ts"],
     name: "whitebox",
-    testTimeout: 30_000,
   },
 };
 
@@ -36,7 +35,6 @@ const blackbox = {
     environment: "node",
     include: ["test/*.blackbox.test.ts"],
     name: "blackbox",
-    testTimeout: 30_000,
   },
 };
 

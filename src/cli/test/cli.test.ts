@@ -16,22 +16,20 @@ import type { CommandLoader, CommandModule } from "@/cli/cli.ts";
 import { commandLoader, main } from "@/cli/cli.ts";
 import { CliError } from "@/core/proc.ts";
 
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const fs = await importOriginal();
+/**
+ * Standard input with no text.
+ *
+ * @returns The empty text.
+ */
+const noInput = (): string => "";
 
-  return {
-    ...fs,
-    readFileSync:
-      // SAFETY: the wrapper gives each call the return value of the real `readFileSync` for the same arguments, and '' for standard input.
-      ((
-        file: Parameters<typeof fs.readFileSync>[0],
-        options?: Parameters<typeof fs.readFileSync>[1]
-      ) =>
-        file === 0
-          ? ""
-          : fs.readFileSync(file, options)) as typeof fs.readFileSync,
-  };
-});
+/**
+ * A loader of a command that gives its arguments as its output.
+ *
+ * @returns A command module that gives `{ args }`.
+ */
+const echo: CommandLoader = async () =>
+  await Promise.resolve({ run: (args: string[]) => ({ args }) });
 
 interface Envelope {
   error: { code: string; message: string };
@@ -91,15 +89,17 @@ describe("cli", () => {
   describe(main, () => {
     it("prints the result of a command as one JSON line", async () => {
       const repo = await tmpRepo("demo");
-      await expect(main(["resolve", repo.dir])).resolves.toStrictEqual({
-        code: 0,
-        stderr: "",
-        stdout: `${JSON.stringify({ repos: [{ dir: repo.dir, name: "demo", origin: null, owner: null, root: repo.dir }] })}\n`,
-      });
+      await expect(main(["resolve", repo.dir], noInput)).resolves.toStrictEqual(
+        {
+          code: 0,
+          stderr: "",
+          stdout: `${JSON.stringify({ repos: [{ dir: repo.dir, name: "demo", origin: null, owner: null, root: repo.dir }] })}\n`,
+        }
+      );
     });
 
     it("rejects an unknown command name as bad_args", async () => {
-      await expect(main(["nope"])).resolves.toStrictEqual({
+      await expect(main(["nope"], noInput)).resolves.toStrictEqual({
         code: 1,
         stderr: "unknown command nope\n",
         stdout: envelope("bad_args", "unknown command nope"),
@@ -109,7 +109,7 @@ describe("cli", () => {
     it.each(COMMANDS)(
       "loads %s and turns an unknown option into bad_args",
       async (name) => {
-        const result = await main([name, "--nope"]);
+        const result = await main([name, "--nope"], noInput);
         const { error } = parseEnvelope(result.stdout);
         expect([result.code, error.code]).toStrictEqual([1, "bad_args"]);
         expect(error.message).toContain("'--nope'");
@@ -138,7 +138,7 @@ describe("cli", () => {
 
       const rejected = await Promise.all(
         calls.map(async ([name, argv]) => {
-          const { stdout } = await main(argv);
+          const { stdout } = await main(argv, noInput);
           // SAFETY: main prints one JSON line, and on a failure that line is the error envelope.
           const { error } = JSON.parse(stdout) as Partial<Envelope>;
 
@@ -158,8 +158,8 @@ describe("cli", () => {
       );
 
       const results = await Promise.all([
-        main(["resolve", "/tmp"]),
-        main(["nope"]),
+        main(["resolve", "/tmp"], noInput),
+        main(["nope"], noInput),
       ]);
 
       expect(
@@ -176,8 +176,18 @@ describe("cli", () => {
       );
     });
 
+    it("gives the command the reader of standard input", async () => {
+      await expect(
+        main(["issue-ref", "--stdin"], () => "#7\n")
+      ).resolves.toStrictEqual({
+        code: 0,
+        stderr: "",
+        stdout: `${JSON.stringify({ ref: { kind: "issue", number: "7", repo: null } })}\n`,
+      });
+    });
+
     it("reports a command module that fails to load as unknown", async () => {
-      await expect(main(["broken"], fixtures)).resolves.toStrictEqual({
+      await expect(main(["broken"], noInput, fixtures)).resolves.toStrictEqual({
         code: 1,
         stderr: "unknown command broken\n",
         stdout: envelope("bad_args", "unknown command broken"),
@@ -185,7 +195,9 @@ describe("cli", () => {
     });
 
     it("puts the extra fields of a CliError into the envelope", async () => {
-      await expect(main(["throw-cli-error"], fixtures)).resolves.toStrictEqual({
+      await expect(
+        main(["throw-cli-error"], noInput, fixtures)
+      ).resolves.toStrictEqual({
         code: 1,
         stderr: "taken\n",
         stdout: `${JSON.stringify({ error: { code: "path_conflict", message: "taken", path: "/x" } })}\n`,
@@ -193,7 +205,9 @@ describe("cli", () => {
     });
 
     it("reports any other error as git_failed", async () => {
-      await expect(main(["throw-error"], fixtures)).resolves.toStrictEqual({
+      await expect(
+        main(["throw-error"], noInput, fixtures)
+      ).resolves.toStrictEqual({
         code: 1,
         stderr: "boom\n",
         stdout: envelope("git_failed", "boom"),
@@ -201,7 +215,9 @@ describe("cli", () => {
     });
 
     it("reports a thrown non-error as git_failed", async () => {
-      await expect(main(["throw-non-error"], fixtures)).resolves.toStrictEqual({
+      await expect(
+        main(["throw-non-error"], noInput, fixtures)
+      ).resolves.toStrictEqual({
         code: 1,
         stderr: "plain\n",
         stdout: envelope("git_failed", "plain"),
@@ -209,9 +225,13 @@ describe("cli", () => {
     });
 
     it("keeps a TypeError that is not from parseArgs as git_failed", async () => {
-      await expect(main(["throw-type-error"], fixtures)).resolves.toStrictEqual(
-        { code: 1, stderr: "odd\n", stdout: envelope("git_failed", "odd") }
-      );
+      await expect(
+        main(["throw-type-error"], noInput, fixtures)
+      ).resolves.toStrictEqual({
+        code: 1,
+        stderr: "odd\n",
+        stdout: envelope("git_failed", "odd"),
+      });
     });
   });
 
@@ -223,7 +243,7 @@ describe("cli", () => {
       "prints the overview for %j, also with an invalid options file",
       async (argv) => {
         writeFileSync(path.join(sandbox.pluginData, "config.json"), "{");
-        const { code, stderr, stdout } = await main(argv);
+        const { code, stderr, stdout } = await main(argv, noInput);
         expect([code, stderr]).toStrictEqual([0, ""]);
         expect(
           stdout.startsWith(
@@ -255,7 +275,7 @@ describe("cli", () => {
       [["create", "--repo", ".", "-h"]],
       [["help", "create"]],
     ])("prints the usage of one command for %j", async (argv) => {
-      await expect(main(argv)).resolves.toStrictEqual({
+      await expect(main(argv, noInput)).resolves.toStrictEqual({
         code: 0,
         stderr: "",
         stdout: CREATE_HELP,
@@ -267,7 +287,7 @@ describe("cli", () => {
       [["help", "toString"], "toString"],
       [["nope", "--help"], "nope"],
     ])("rejects help for an unknown command %j", async (argv, topic) => {
-      await expect(main(argv)).resolves.toStrictEqual({
+      await expect(main(argv, noInput)).resolves.toStrictEqual({
         code: 1,
         stderr: `unknown command ${topic}\n`,
         stdout: envelope("bad_args", `unknown command ${topic}`),
@@ -275,12 +295,8 @@ describe("cli", () => {
     });
 
     it("passes a --help after -- to the command", async () => {
-      const echo = vi
-        .fn<CommandLoader>()
-        .mockResolvedValue({ run: (args: string[]) => ({ args }) });
-
       await expect(
-        main(["resolve", "--", "--help"], echo)
+        main(["resolve", "--", "--help"], noInput, echo)
       ).resolves.toStrictEqual({
         code: 0,
         stderr: "",

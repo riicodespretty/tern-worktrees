@@ -26,6 +26,30 @@ import { heldCommits } from "@/git/history.ts";
 import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
+/** The file system calls and the user id that the lock of a checkout uses. A test passes a host that runs a second `create` before a call. */
+export interface LockHost {
+  /** Makes the hard link `target` to the file `existing`. */
+  link: (existing: string, target: string) => void;
+  /** Reads the file `file` as UTF-8 text. */
+  read: (file: string) => string;
+  /** Moves the file `from` to `to`. */
+  rename: (from: string, to: string) => void;
+  /** Removes the file `file`. With `force`, a missing file is no error. */
+  remove: (file: string, options?: { force: boolean }) => void;
+  /** The user id of this process. */
+  uid: () => number;
+}
+
+/** The real file system and the real user id of this process. */
+export const lockHost: LockHost = {
+  link: linkSync,
+  read: (file) => readFileSync(file, "utf-8"),
+  rename: renameSync,
+  remove: rmSync,
+  // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
+  uid: () => (process as NodeJS.Process & { getuid: () => number }).getuid(),
+};
+
 /**
  * The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id.
  *
@@ -60,13 +84,15 @@ const liveHolder = async (text: string): Promise<string | null> => {
  * @param file - The path of the lock file that is stale.
  * @param aside - The path that the lock file moves to before its removal.
  * @param name - The name of the checkout that the lock is for.
+ * @param host - The file system calls of the lock.
  */
 const takeOver = async (
   file: string,
   aside: string,
-  name: string
+  name: string,
+  host: LockHost
 ): Promise<void> => {
-  const seen = readFileSync(file, "utf-8");
+  const seen = host.read(file);
   const holder = await liveHolder(seen);
 
   if (holder !== null) {
@@ -77,11 +103,11 @@ const takeOver = async (
     );
   }
 
-  renameSync(file, aside);
+  host.rename(file, aside);
 
   try {
-    if (readFileSync(aside, "utf-8") !== seen) {
-      linkSync(aside, file);
+    if (host.read(aside) !== seen) {
+      host.link(aside, file);
     }
   } catch (error) {
     // SAFETY: `readFileSync` and `linkSync` throw a Node.js system error, which has a `code`.
@@ -95,7 +121,7 @@ const takeOver = async (
       { path: file }
     );
   } finally {
-    rmSync(aside);
+    host.remove(aside);
   }
 };
 
@@ -106,14 +132,16 @@ const takeOver = async (
  * @param file - The path of the lock file.
  * @param draft - The path of the file that holds the lock text of this process.
  * @param name - The name of the checkout that the lock is for.
+ * @param host - The file system calls of the lock.
  */
 const takeLock = async (
   file: string,
   draft: string,
-  name: string
+  name: string,
+  host: LockHost
 ): Promise<void> => {
   try {
-    linkSync(draft, file);
+    host.link(draft, file);
 
     return;
   } catch (error) {
@@ -124,7 +152,7 @@ const takeLock = async (
   }
 
   try {
-    await takeOver(file, `${draft}.stale`, name);
+    await takeOver(file, `${draft}.stale`, name, host);
   } catch (error) {
     // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -132,7 +160,7 @@ const takeLock = async (
     }
   }
 
-  await takeLock(file, draft, name);
+  await takeLock(file, draft, name, host);
 };
 
 /**
@@ -140,12 +168,13 @@ const takeLock = async (
  *
  * @param file - The path of the lock file.
  * @param own - The text of the lock of this process.
+ * @param host - The file system calls of the lock.
  */
-const releaseLock = (file: string, own: string): void => {
+const releaseLock = (file: string, own: string, host: LockHost): void => {
   let text: string;
 
   try {
-    text = readFileSync(file, "utf-8");
+    text = host.read(file);
   } catch (error) {
     // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -156,7 +185,7 @@ const releaseLock = (file: string, own: string): void => {
   }
 
   if (text === own) {
-    rmSync(file, { force: true });
+    host.remove(file, { force: true });
   }
 };
 
@@ -213,20 +242,20 @@ const folderEntry = (
  *
  * @param folder - The path of the folder that this user must own.
  * @param resolve - The function that gives the path to examine for the folder.
+ * @param uid - The function that gives the user id of this process.
  * @returns The path `resolve(folder)` of the folder.
  */
 const requireOwnFolder = (
   folder: string,
-  resolve: (folder: string) => string
+  resolve: (folder: string) => string,
+  uid: () => number
 ): string => {
   const entry = folderEntry(folder, resolve);
-  // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
-  const uid = (process as NodeJS.Process & { getuid: () => number }).getuid();
 
   if (
     entry === undefined ||
     !entry.stat.isDirectory() ||
-    entry.stat.uid !== uid ||
+    entry.stat.uid !== uid() ||
     /[2367]/u.test(entry.stat.mode.toString(8).slice(-2))
   ) {
     throw new CliError(
@@ -248,12 +277,13 @@ const requireOwnFolder = (
  * with no link in its path. Thus a link that changes after this check does not move the locks. The lock folder cannot be a link. The folders
  * above the tern-wt folder are not examined.
  *
+ * @param uid - The function that gives the user id of this process.
  * @returns The path of the lock folder with no symbolic link in it.
  */
-const lockFolder = (): string => {
-  const home = requireOwnFolder(ternWtHome(), realpathSync);
+const lockFolder = (uid: () => number): string => {
+  const home = requireOwnFolder(ternWtHome(), realpathSync, uid);
 
-  return requireOwnFolder(path.join(home, "locks"), (folder) => folder);
+  return requireOwnFolder(path.join(home, "locks"), (folder) => folder, uid);
 };
 
 /**
@@ -265,19 +295,21 @@ const lockFolder = (): string => {
  *
  * @param name - The name of the checkout to lock.
  * @param work - The work that runs while this process holds the lock.
+ * @param host - The file system calls and the user id of the lock, by default the real ones ({@link lockHost}).
  * @returns The value that `work` gives.
  */
 export const holdCheckout = async <T>(
   name: string,
-  work: (name: string) => Promise<T>
+  work: (name: string) => Promise<T>,
+  host: LockHost = lockHost
 ): Promise<T> => {
-  const file = path.join(lockFolder(), `${name}.lock`);
+  const file = path.join(lockFolder(host.uid), `${name}.lock`);
   const own = `${process.pid}\n${await startOf(String(process.pid))}`;
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, own);
 
   try {
-    await takeLock(file, draft, name);
+    await takeLock(file, draft, name, host);
   } finally {
     rmSync(draft);
   }
@@ -285,7 +317,7 @@ export const holdCheckout = async <T>(
   try {
     return await work(name);
   } finally {
-    releaseLock(file, own);
+    releaseLock(file, own, host);
   }
 };
 

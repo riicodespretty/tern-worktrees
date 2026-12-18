@@ -84,7 +84,7 @@ describe("config command", () => {
 
   it("prints the options as one JSON line through main", async () => {
     writeFileSync(file, JSON.stringify({ teardown: "worktree" }));
-    await expect(main(["config"])).resolves.toStrictEqual({
+    await expect(main(["config"], () => "")).resolves.toStrictEqual({
       code: 0,
       stderr: "",
       stdout: `${JSON.stringify({
@@ -102,7 +102,7 @@ describe("config command", () => {
   it("fails config_invalid through main on a bad options file", async () => {
     writeFileSync(file, JSON.stringify({ teardown: "all" }));
     const message = `${file}: teardown: expected one of worktree, worktree+merged-branch, worktree+branch`;
-    await expect(main(["config"])).resolves.toStrictEqual({
+    await expect(main(["config"], () => "")).resolves.toStrictEqual({
       code: 1,
       stderr: `${message}\n`,
       stdout: `${JSON.stringify({ error: { code: "config_invalid", message } })}\n`,

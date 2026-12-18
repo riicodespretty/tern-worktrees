@@ -9,9 +9,9 @@ export interface CliResult {
   stderr: string;
 }
 
-/** A command module: `run(args)` returns the JSON result of the command, or a Promise of it. */
+/** A command module: `run(args, input)` returns the JSON result of the command, or a Promise of it. `input` reads standard input. */
 export interface CommandModule {
-  run: (args: string[]) => object | Promise<object>;
+  run: (args: string[], input: () => string) => object | Promise<object>;
 }
 
 /** Finds the command module for a command name. */
@@ -111,11 +111,13 @@ const helpFor = (name: string, args: string[]): string | null => {
  * Runs one `tern-wt` command and returns its JSON output and exit code, or the help text that `argv` asks for. A failure gives the error envelope.
  *
  * @param argv - The command line words after the program name.
+ * @param input - The function that reads standard input, for a command that reads it.
  * @param load - The loader that finds the command module for a name.
  * @returns The exit code and the text for standard output and standard error.
  */
 export const main = async (
   argv: string[],
+  input: () => string,
   load: CommandLoader = loadCommand
 ): Promise<CliResult> => {
   const [name = "", ...args] = argv;
@@ -129,7 +131,7 @@ export const main = async (
 
     loadConfig();
     const command = await load(name);
-    const result = await command.run(args);
+    const result = await command.run(args, input);
 
     return { code: 0, stderr: "", stdout: `${JSON.stringify(result)}\n` };
   } catch (error) {
