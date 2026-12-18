@@ -3,7 +3,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { gitRun, originFetches } from "../src/git.ts";
+import { gitRun, originFetches } from "@/git.ts";
+
 import { tmpRepo, useSandbox } from "./helpers.ts";
 
 const REF = "refs/remotes/origin/feature/x";

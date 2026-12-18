@@ -13,12 +13,13 @@ import path from "node:path";
 
 import { afterEach, vi } from "vite-plus/test";
 
+import { main } from "@/cli.ts";
+import { gitMust } from "@/git.ts";
+import { CliError, must } from "@/proc.ts";
+import type { TernListing } from "@/tern.ts";
+
 import { buildRepo } from "../scripts/repo-fixture.ts";
 import type { RepoFixture } from "../scripts/repo-fixture.ts";
-import { main } from "../src/cli.ts";
-import { gitMust } from "../src/git.ts";
-import { CliError, must } from "../src/proc.ts";
-import type { TernListing } from "../src/tern.ts";
 
 /** The checkout that the tests run in. */
 export const REPO_DIR = path.resolve(import.meta.dirname, "..");

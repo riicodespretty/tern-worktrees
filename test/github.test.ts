@@ -11,7 +11,8 @@ import {
   ghTry,
   listPullRequests,
   readOrigin,
-} from "../src/github.ts";
+} from "@/github.ts";
+
 import type { Sandbox } from "./helpers.ts";
 import {
   ghDefaultBranchFixture,

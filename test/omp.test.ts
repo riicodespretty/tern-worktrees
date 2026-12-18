@@ -8,7 +8,8 @@ import {
   isExecutableFile,
   ompSettings,
   ompWorktreeAdd,
-} from "../src/omp.ts";
+} from "@/omp.ts";
+
 import {
   FIXTURE_BIN,
   git,

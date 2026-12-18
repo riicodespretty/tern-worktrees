@@ -2,7 +2,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { run } from "../src/commands/create.ts";
+import { run } from "@/commands/create.ts";
+
 import {
   ghPrView,
   git,

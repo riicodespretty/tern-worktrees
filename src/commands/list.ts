@@ -2,15 +2,15 @@ import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { loadConfig } from "../config.ts";
+import { loadConfig } from "@/config.ts";
 import {
   changedFileCount,
   checkoutAt,
   currentBranch,
   repoRoot,
   requireRepoRoot,
-} from "../git.ts";
-import { inspectItems } from "../inspection-pool.ts";
+} from "@/git.ts";
+import { inspectItems } from "@/inspection-pool.ts";
 import {
   checkoutBackend,
   checkoutMount,
@@ -18,11 +18,11 @@ import {
   managedCheckouts,
   managedPrefix,
   sourceDirOf,
-} from "../ovnfs.ts";
-import type { OvnfsCheckout } from "../ovnfs.ts";
-import { worktreeOwner, worktreeRoot } from "../paths.ts";
-import type { WorktreeKind, WorktreeRoot } from "../paths.ts";
-import type { CliError } from "../proc.ts";
+} from "@/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs.ts";
+import { worktreeOwner, worktreeRoot } from "@/paths.ts";
+import type { WorktreeKind, WorktreeRoot } from "@/paths.ts";
+import type { CliError } from "@/proc.ts";
 
 /**
  * A worktree that `list` gives, with its path, repository and branch. `dirty` is true when the worktree has uncommitted changes.

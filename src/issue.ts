@@ -1,11 +1,11 @@
-import type { Config } from "./config.ts";
-import { gitMust, gitRun, requireBranchName, requireRepoRoot } from "./git.ts";
-import { clonePath, ghMust, readOrigin } from "./github.ts";
-import { checkoutsByBranch, sourceDirOf } from "./ovnfs.ts";
-import type { OvnfsCheckout } from "./ovnfs.ts";
-import { badArgs, CliError } from "./proc.ts";
-import { nameWithOwner, parseIssueRef, repoKey } from "./repo-ref.ts";
-import type { GithubRepoRef } from "./repo-ref.ts";
+import type { Config } from "@/config.ts";
+import { gitMust, gitRun, requireBranchName, requireRepoRoot } from "@/git.ts";
+import { clonePath, ghMust, readOrigin } from "@/github.ts";
+import { checkoutsByBranch, sourceDirOf } from "@/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs.ts";
+import { badArgs, CliError } from "@/proc.ts";
+import { nameWithOwner, parseIssueRef, repoKey } from "@/repo-ref.ts";
+import type { GithubRepoRef } from "@/repo-ref.ts";
 
 /** The issue that `create --issue` gives in its result: its number, URL and title. */
 export interface CreatedIssue {

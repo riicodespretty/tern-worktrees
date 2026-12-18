@@ -1,3 +1,5 @@
+import path from "node:path";
+
 import { defineConfig } from "vite-plus";
 
 const envSet = (name: string): boolean => {
@@ -19,6 +21,12 @@ const reporters = (): string[] => {
 };
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": path.resolve(import.meta.dirname, "src"),
+      "@test": path.resolve(import.meta.dirname, "test"),
+    },
+  },
   test: {
     coverage: {
       exclude: ["src/bin.ts"],

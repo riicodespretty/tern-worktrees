@@ -28,7 +28,8 @@ import {
   requireRepoRoot,
   updateSubmodules,
   worktrees,
-} from "../src/git.ts";
+} from "@/git.ts";
+
 import {
   git,
   gitShim,

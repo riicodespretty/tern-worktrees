@@ -9,9 +9,10 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { CommandLoader, CommandModule } from "../src/cli.ts";
-import { commandLoader, main } from "../src/cli.ts";
-import { CliError, must } from "../src/proc.ts";
+import type { CommandLoader, CommandModule } from "@/cli.ts";
+import { commandLoader, main } from "@/cli.ts";
+import { CliError, must } from "@/proc.ts";
+
 import type { Sandbox } from "./helpers.ts";
 import {
   contract,

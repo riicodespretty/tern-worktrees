@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 
-import { repoRoot } from "./git.ts";
-import { inspectItems } from "./inspection-pool.ts";
-import { isJsonObject, isString, isStringList } from "./json.ts";
-import { isExecutableFile } from "./omp.ts";
-import { sourceDirOf } from "./ovnfs.ts";
-import type { OvnfsCheckout } from "./ovnfs.ts";
-import { envVar, isUnder } from "./paths.ts";
-import { CliError, must, run } from "./proc.ts";
+import { repoRoot } from "@/git.ts";
+import { inspectItems } from "@/inspection-pool.ts";
+import { isJsonObject, isString, isStringList } from "@/json.ts";
+import { isExecutableFile } from "@/omp.ts";
+import { sourceDirOf } from "@/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs.ts";
+import { envVar, isUnder } from "@/paths.ts";
+import { CliError, must, run } from "@/proc.ts";
 
 /** A pane of a Tern tab, as `tern ls --json` prints it. */
 export interface TernBlock {

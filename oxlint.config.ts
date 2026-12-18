@@ -20,11 +20,16 @@ export default defineConfig({
   jsPlugins: [
     ...(jsPlugins.jsPlugins ?? []),
     { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
+    "./lint/no-relative-import-paths.ts",
   ],
   options: { typeAware: true },
   plugins: [...(core.plugins ?? []), "vitest"],
   rules: {
     complexity: ["error", 15],
+    "no-relative-import-paths/no-relative-import-paths": [
+      "error",
+      { allowSameFolder: false, prefix: "@", rootDir: "src" },
+    ],
     "sonarjs/cognitive-complexity": ["error", 15],
     "typescript/no-unsafe-type-assertion": "off",
     "vite-plus/prefer-vite-plus-imports": "error",

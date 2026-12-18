@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { inspectItems } from "../src/inspection-pool.ts";
+import { inspectItems } from "@/inspection-pool.ts";
 
 describe(inspectItems, () => {
   it("inspects at most eight items at the same time and gives the results in input order", async () => {

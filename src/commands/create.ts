@@ -6,9 +6,9 @@ import {
   finishLeft,
   holdCheckout,
   openCheckoutThen,
-} from "../checkout-place.ts";
-import { loadConfig, rebuildableSegments, setupCommands } from "../config.ts";
-import type { Config } from "../config.ts";
+} from "@/checkout-place.ts";
+import { loadConfig, rebuildableSegments, setupCommands } from "@/config.ts";
+import type { Config } from "@/config.ts";
 import {
   fetchOrigin,
   gitMust,
@@ -19,21 +19,21 @@ import {
   requireRepoRoot,
   updateSubmodules,
   worktrees,
-} from "../git.ts";
-import type { Worktree } from "../git.ts";
-import { defaultBranch, ghMust, ghMustWith, readOrigin } from "../github.ts";
-import type { GhPullRequest, Origin } from "../github.ts";
-import { chooseIssueBranch, issueStart, recordIssue } from "../issue.ts";
-import type { CreatedIssue, IssueSource, SuggestedIssue } from "../issue.ts";
-import { ompSettings, ompWorktreeAdd } from "../omp.ts";
+} from "@/git.ts";
+import type { Worktree } from "@/git.ts";
+import { defaultBranch, ghMust, ghMustWith, readOrigin } from "@/github.ts";
+import type { GhPullRequest, Origin } from "@/github.ts";
+import { chooseIssueBranch, issueStart, recordIssue } from "@/issue.ts";
+import type { CreatedIssue, IssueSource, SuggestedIssue } from "@/issue.ts";
+import { ompSettings, ompWorktreeAdd } from "@/omp.ts";
 import {
   checkoutBackend,
   checkoutName,
   knownCheckouts,
   reusableCheckout,
   sourceDirOf,
-} from "../ovnfs.ts";
-import type { OvnfsCheckout } from "../ovnfs.ts";
+} from "@/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs.ts";
 import {
   isUnder,
   makeTernWtHome,
@@ -41,11 +41,11 @@ import {
   worktreeOwner,
   worktreePath,
   worktreeRoot,
-} from "../paths.ts";
-import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from "../paths.ts";
-import { badArgs, CliError } from "../proc.ts";
-import { relocate } from "../relocate.ts";
-import { nameWithOwner } from "../repo-ref.ts";
+} from "@/paths.ts";
+import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from "@/paths.ts";
+import { badArgs, CliError } from "@/proc.ts";
+import { relocate } from "@/relocate.ts";
+import { nameWithOwner } from "@/repo-ref.ts";
 import {
   blocksUnder,
   focus,
@@ -56,7 +56,7 @@ import {
   sessionForRepo,
   typeInto,
   waitForPrompt,
-} from "../tern.ts";
+} from "@/tern.ts";
 
 /** How `create` got the worktree. */
 export type CreateStatus = "created" | "relocated" | "reused";

@@ -3,12 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  loadConfig,
-  rebuildableSegments,
-  setupCommands,
-} from "../src/config.ts";
-import { CliError } from "../src/proc.ts";
+import { loadConfig, rebuildableSegments, setupCommands } from "@/config.ts";
+import { CliError } from "@/proc.ts";
+
 import { useSandbox } from "./helpers.ts";
 
 const SEGMENTS =

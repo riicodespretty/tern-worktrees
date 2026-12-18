@@ -2,8 +2,8 @@ import { existsSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { loadConfig, rebuildableSegments } from "../config.ts";
-import type { Config, Teardown } from "../config.ts";
+import { loadConfig, rebuildableSegments } from "@/config.ts";
+import type { Config, Teardown } from "@/config.ts";
 import {
   checkoutAt,
   commitIfAny,
@@ -13,9 +13,9 @@ import {
   gitRun,
   isAncestor,
   requireCheckoutAt,
-} from "../git.ts";
-import { defaultBranch, listPullRequests, readOrigin } from "../github.ts";
-import type { Origin } from "../github.ts";
+} from "@/git.ts";
+import { defaultBranch, listPullRequests, readOrigin } from "@/github.ts";
+import type { Origin } from "@/github.ts";
 import {
   checkoutBackend,
   checkoutContaining,
@@ -23,25 +23,25 @@ import {
   listCheckouts,
   managedPrefix,
   removeCheckout,
-} from "../ovnfs.ts";
-import type { OvnfsCheckout } from "../ovnfs.ts";
+} from "@/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs.ts";
 import {
   envVar,
   isUnder,
   realpathOfExistingPart,
   worktreeOwner,
   worktreeRoot,
-} from "../paths.ts";
-import type { WorktreeRoot } from "../paths.ts";
-import { CliError, run as runProcess } from "../proc.ts";
-import { close, ls, placedUnder, processOf } from "../tern.ts";
+} from "@/paths.ts";
+import type { WorktreeRoot } from "@/paths.ts";
+import { CliError, run as runProcess } from "@/proc.ts";
+import { close, ls, placedUnder, processOf } from "@/tern.ts";
 import type {
   BusyBlock,
   PlacedBlock,
   TernProcessSnapshot,
   TernTab,
-} from "../tern.ts";
-import { guardWorkToLose } from "../work-to-lose.ts";
+} from "@/tern.ts";
+import { guardWorkToLose } from "@/work-to-lose.ts";
 
 /**
  * Why `remove` kept the branch: the teardown policy `worktree`, a branch that is not merged (also when the merge check failed), a failed

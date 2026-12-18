@@ -1,9 +1,9 @@
 import { constants, cpSync, lstatSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { filesIn, hasSegmentIn } from "./folder-files.ts";
-import { CliError, must, run } from "./proc.ts";
-import type { RunOptions, RunResult } from "./proc.ts";
+import { filesIn, hasSegmentIn } from "@/folder-files.ts";
+import { CliError, must, run } from "@/proc.ts";
+import type { RunOptions, RunResult } from "@/proc.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
 export interface Worktree {

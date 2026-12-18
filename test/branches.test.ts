@@ -3,8 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "../src/commands/branches.ts";
-import { worktreePath, worktreeRoot } from "../src/paths.ts";
+import { run } from "@/commands/branches.ts";
+import { worktreePath, worktreeRoot } from "@/paths.ts";
+
 import type { RepoFixture, Sandbox } from "./helpers.ts";
 import {
   cliJson,

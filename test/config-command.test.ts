@@ -3,9 +3,10 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { main } from "../src/cli.ts";
-import { run } from "../src/commands/config.ts";
-import { loadConfig, TEARDOWNS } from "../src/config.ts";
+import { main } from "@/cli.ts";
+import { run } from "@/commands/config.ts";
+import { loadConfig, TEARDOWNS } from "@/config.ts";
+
 import { cliJson, contract, REPO_DIR, useSandbox } from "./helpers.ts";
 
 let file = "";

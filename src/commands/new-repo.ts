@@ -5,9 +5,9 @@ import {
   cloneRepo,
   ghMust,
   parseNameWithOwner,
-} from "../github.ts";
-import { CliError } from "../proc.ts";
-import { nameWithOwner } from "../repo-ref.ts";
+} from "@/github.ts";
+import { CliError } from "@/proc.ts";
+import { nameWithOwner } from "@/repo-ref.ts";
 
 /** The clone of a new GitHub repository. */
 export interface NewRepoResult {

@@ -1,18 +1,18 @@
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { loadConfig } from "./config.ts";
-import { checkoutAt, gitMust, gitRun } from "./git.ts";
-import { makeTernWtHome } from "./paths.ts";
-import { CliError, must, run } from "./proc.ts";
-import type { RunOptions, RunResult } from "./proc.ts";
+import { loadConfig } from "@/config.ts";
+import { checkoutAt, gitMust, gitRun } from "@/git.ts";
+import { makeTernWtHome } from "@/paths.ts";
+import { CliError, must, run } from "@/proc.ts";
+import type { RunOptions, RunResult } from "@/proc.ts";
 import {
   nameWithOwner,
   parseGithubUrl,
   parseRepoRef,
   repoKey,
-} from "./repo-ref.ts";
-import type { GithubRepoRef } from "./repo-ref.ts";
+} from "@/repo-ref.ts";
+import type { GithubRepoRef } from "@/repo-ref.ts";
 
 /** The path of the clone of a GitHub repository. `cloned` is true when this call ran `gh repo clone`, and false when it reused a clone that was there before. */
 export interface GithubClone {

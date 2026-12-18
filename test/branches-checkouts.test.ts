@@ -3,7 +3,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "../src/commands/branches.ts";
+import { run } from "@/commands/branches.ts";
+
 import {
   addFakeCheckout,
   git,
