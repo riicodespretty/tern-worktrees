@@ -23,7 +23,12 @@ import {
 } from "./helpers.ts";
 import type { RepoFixture, Sandbox } from "./helpers.ts";
 
-/** The `worktree` lines of `git worktree list --porcelain` in `dir`. */
+/**
+ * The `worktree` lines of `git worktree list --porcelain` in `dir`.
+ *
+ * @param dir - The folder of the repository that git lists the worktrees of.
+ * @returns The lines of the listing that start with `worktree `, one line for each worktree.
+ */
 const worktreeLines = async (dir: string): Promise<string[]> => {
   const listing = await git(dir, "worktree", "list", "--porcelain");
 

@@ -52,7 +52,13 @@ export const REBUILDABLE: readonly string[] = [
 /** The size of each chunk that {@link sameFile} compares. */
 const COMPARE_CHUNK = 64 * 1024;
 
-/** Reads into `buffer` from `fd` until it is full or the file ends. Returns the count of bytes read. */
+/**
+ * Reads into `buffer` from `fd` until it is full or the file ends. Returns the count of bytes read.
+ *
+ * @param fd - The file descriptor to read from.
+ * @param buffer - The buffer that gets the bytes.
+ * @returns The count of bytes that the read puts in `buffer`.
+ */
 const readChunk = (fd: number, buffer: Buffer): number => {
   let filled = 0;
 
@@ -67,7 +73,12 @@ const readChunk = (fd: number, buffer: Buffer): number => {
   }
 };
 
-/** Tells if `file` is not a regular file: a path that is missing or that it cannot read is not one, so a compare does not open it. */
+/**
+ * Tells if `file` is not a regular file: a path that is missing or that it cannot read is not one, so a compare does not open it.
+ *
+ * @param file - The path of the file to check.
+ * @returns True when `file` is missing, cannot be read, or is not a regular file.
+ */
 const notRegularFile = (file: string): boolean => {
   try {
     return !lstatSync(file).isFile();
@@ -76,7 +87,13 @@ const notRegularFile = (file: string): boolean => {
   }
 };
 
-/** Tells if `left` and `right` are regular files with the same bytes. It compares them chunk by chunk and stops at the first difference. */
+/**
+ * Tells if `left` and `right` are regular files with the same bytes. It compares them chunk by chunk and stops at the first difference.
+ *
+ * @param left - The path of the first file to compare.
+ * @param right - The path of the second file to compare.
+ * @returns True when the two files are regular files with the same bytes.
+ */
 const sameFile = (left: string, right: string): boolean => {
   if ([left, right].some(notRegularFile)) {
     return false;
@@ -120,6 +137,10 @@ const sameFile = (left: string, right: string): boolean => {
 /**
  * The files at `relative`, a path in `dir`, as paths relative to `dir`: none for a missing path or a path below a file, the path for a file or a
  * symbolic link, and else each file of the folder ({@link filesIn}). A path that it cannot read is one entry `<path>/`, so it blocks.
+ *
+ * @param dir - The folder that holds the path.
+ * @param relative - The path to list, relative to `dir`.
+ * @returns The files at the path, relative to `dir`.
  */
 const filesAt = (dir: string, relative: string): string[] => {
   try {
@@ -138,7 +159,13 @@ const filesAt = (dir: string, relative: string): string[] => {
   }
 };
 
-/** The files of the submodule folders that are not initialized: each folder that a submodule entry of the index of `dir`, or of a submodule in `subs`, names. */
+/**
+ * The files of the submodule folders that are not initialized: each folder that a submodule entry of the index of `dir`, or of a submodule in `subs`, names.
+ *
+ * @param dir - The folder of the worktree.
+ * @param subs - The paths of the initialized submodules, relative to `dir`.
+ * @returns The files in the submodule folders that are not initialized, relative to `dir`.
+ */
 const uninitializedFiles = async (
   dir: string,
   subs: string[]
@@ -160,6 +187,12 @@ const uninitializedFiles = async (
 /**
  * The commit that the commit `revision` of the submodule folder `<main>/<parent>` records for `sub`, a path relative to `main`. Null when `revision`
  * gives null, and when the recorded commit is in the history of no ref and not of `HEAD` of the submodule folder `<main>/<sub>`.
+ *
+ * @param main - The folder of the main checkout.
+ * @param parent - The path of the parent submodule folder, relative to `main`.
+ * @param revision - The commit of the parent that records the submodule, or null.
+ * @param sub - The path of the submodule, relative to `main`.
+ * @returns The recorded commit of the submodule, or null.
  */
 const recordedUnder = async (
   main: string,
@@ -182,6 +215,10 @@ const recordedUnder = async (
  * For each submodule in `subs`, the commit that the main checkout `main` records for it. `HEAD` of `main` records it for a top submodule. For a
  * nested submodule, the commit of its parent records it, and that parent is the first initialized submodule above it. A submodule gets null
  * when the submodule folder of `main` does not hold that commit, or when its parent has no commit.
+ *
+ * @param subs - The paths of the submodules, parents before nested submodules.
+ * @param main - The folder of the main checkout.
+ * @returns A map from each submodule path to the recorded commit, or null.
  */
 const retainedCommits = (
   subs: string[],
@@ -223,6 +260,10 @@ interface OwnCommits {
  * checkout held, and that `origin` does not hold after that fetch, counts, also when `origin` deleted the branch. When the fetch fails, the remote
  * branches stay as they are. The checkout opened as a copy of the main checkout, so it starts with the commits and stash entries of the main
  * checkout, and none of them counts.
+ *
+ * @param dir - The folder of the checkout.
+ * @param main - The folder of the main checkout.
+ * @returns The entries of the own work of the checkout, and `fetched`, true when the fetch of `origin` did not fail.
  */
 const ownCommitsIn = async (dir: string, main: string): Promise<OwnCommits> => {
   const tips = await remoteTips(dir);
@@ -261,6 +302,12 @@ const ownCommitsIn = async (dir: string, main: string): Promise<OwnCommits> => {
  * then for each submodule in `subs` its changes and the commits that no remote branch holds. A commit in the history of the commit that `main`
  * records does not count when the history of a ref of the submodule folder of `main` holds that recorded commit and the submodule folder of `dir`
  * holds it.
+ *
+ * @param dir - The folder of the worktree.
+ * @param subs - The paths of the submodules, relative to `dir`.
+ * @param main - The folder of the main checkout.
+ * @param own - The work of a checkout, or null for a linked worktree.
+ * @returns The change entries of the worktree, the checkout and the submodules.
  */
 const changesIn = async (
   dir: string,
@@ -299,6 +346,11 @@ const changesIn = async (
  * The hard-to-rebuild files of the worktree at `dir` and of each submodule in `subs`, as paths relative to `dir`. `ignored` holds the ignored
  * entries ({@link ignoredEntries}) less those with a segment in `segments` or a name that ends in `.tsbuildinfo`. `uninitialized` holds the
  * files in each submodule folder that is not initialized, which no git listing sees.
+ *
+ * @param dir - The folder of the worktree.
+ * @param subs - The paths of the submodules, relative to `dir`.
+ * @param segments - The path segments of ignored entries that a build can make again.
+ * @returns The `ignored` and `uninitialized` files, relative to `dir`.
  */
 const hardToRebuildIn = async (
   dir: string,
@@ -341,6 +393,12 @@ const hardToRebuildIn = async (
  * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then the entries of a checkout,
  * then the `<sub>: <line>` and `<sub>: unpushed <commit>` entries of each submodule. `hardToRebuild` holds the blocking files, relative to `dir`.
  * `files` holds the changes, then a `!! <path>` entry for each blocking file.
+ *
+ * @param dir - The folder of the worktree to check.
+ * @param operation - The operation that the guard can stop.
+ * @param main - The folder of the main checkout of `dir`.
+ * @param rebuildable - The path segments that the options file adds to `REBUILDABLE`.
+ * @returns The files that relocate carries, relative to `dir`.
  */
 export const guardWorkToLose = async (
   dir: string,
@@ -393,6 +451,10 @@ export const guardWorkToLose = async (
  * Throws `dirty_worktree` when the checkout at `dir` has work to lose: changes, commits or stash entries that only the checkout holds, or
  * submodule changes. `main` is the main checkout of `dir`. Ignored files do not count, because the checkout keeps them. The error has the fields
  * that teardown gives, with an empty `hardToRebuild`. Gives true when its fetch of `origin` in the checkout did not fail ({@link ownCommitsIn}).
+ *
+ * @param dir - The folder of the checkout to check.
+ * @param main - The folder of the main checkout of `dir`.
+ * @returns True when the fetch of `origin` in the checkout did not fail.
  */
 export const guardCheckoutToFinish = async (
   dir: string,

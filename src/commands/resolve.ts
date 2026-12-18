@@ -44,6 +44,9 @@ const resolveDir = async (
  * `resolve <dir>...`: for each directory, the root and name of its repository, and the GitHub owner and origin. A leading `~` is the home
  * directory, and `dir` gives the directory as passed. Each distinct directory resolves once, at most 8 at the same time.
  * A dir in an ovnfs checkout gives the main checkout of the folder that ovnfs opened the checkout on.
+ *
+ * @param args - The arguments of the command, which hold the directories to resolve.
+ * @returns An object with `repos`, which holds one resolved repository for each directory in the order of the arguments.
  */
 export const run = async (
   args: string[]

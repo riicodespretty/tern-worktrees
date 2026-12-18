@@ -5,7 +5,5 @@
   "closedBlocks": [],
   "removed": "{{worktree}}",
   "repo": "{{repo}}",
-  "warnings": [
-    "branch feature/x not deleted: the main checkout has commits on it that the checkout does not hold"
-  ]
+  "warnings": ["branch feature/x not deleted: the main checkout has commits on it that the checkout does not hold"]
 }

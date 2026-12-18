@@ -8,5 +8,6 @@ export default defineConfig({
     "styles/**",
     "types/**",
     "CHANGELOG.md",
+    "test/fixtures/contract/**",
   ],
 });

@@ -44,7 +44,15 @@ const addWorktree = async (
   return dir;
 };
 
-/** A `list` row of a managed checkout of the main checkout `main`. */
+/**
+ * A `list` row of a managed checkout of the main checkout `main`.
+ *
+ * @param dir - The folder of the managed checkout.
+ * @param main - The folder of the main checkout that the checkout comes from.
+ * @param branch - The branch of the checkout, or `null` for a detached checkout.
+ * @param changed - The count of changed files in the checkout.
+ * @returns The `list` row of the checkout.
+ */
 const checkoutRow = (
   dir: string,
   main: string,

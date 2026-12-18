@@ -85,6 +85,9 @@ const localClone = async (
 /**
  * `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. It looks for at most 8 local clones at the same time.
  * When the repository list of an organization fails, the result does not include that organization and has a warning.
+ *
+ * @param args - The command-line arguments after `repos`. The command has no flags.
+ * @returns The owners, the GitHub repositories with their local clones, and the warnings.
  */
 export const run = async (args: string[]): Promise<ReposResult> => {
   parseArgs({ args, options: {} });

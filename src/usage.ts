@@ -58,11 +58,20 @@ export const COMMAND_USAGE = {
   },
 } as const satisfies Readonly<Record<string, CommandUsage>>;
 
-/** Tells if `name` is a command with help. */
+/**
+ * Tells if `name` is a command with help.
+ *
+ * @param name - The name to look up in `COMMAND_USAGE`.
+ * @returns True when `name` is a key of `COMMAND_USAGE`.
+ */
 const isCommand = (name: string): name is keyof typeof COMMAND_USAGE =>
   Object.hasOwn(COMMAND_USAGE, name);
 
-/** The text of `tern-wt --help`: each command with its summary. */
+/**
+ * The text of `tern-wt --help`: each command with its summary.
+ *
+ * @returns The help text that lists each command with its summary.
+ */
 export const overview = (): string => {
   const width = Math.max(
     ...Object.keys(COMMAND_USAGE).map((name) => name.length)
@@ -75,7 +84,12 @@ export const overview = (): string => {
   return `tern-wt: git worktrees as Tern tabs. Each command below prints one JSON object.\n\nCommands:\n${rows.join("")}\nRun tern-wt <command> --help for the arguments of a command.\n`;
 };
 
-/** The text of `tern-wt <command> --help`, or null for a name that is not a command. */
+/**
+ * The text of `tern-wt <command> --help`, or null for a name that is not a command.
+ *
+ * @param name - The name of the command that the help is for.
+ * @returns The summary and usage lines of the command, or `null` when `name` is not a command.
+ */
 export const commandHelp = (name: string): string | null => {
   if (!isCommand(name)) {
     return null;

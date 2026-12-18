@@ -350,6 +350,10 @@ const addArgs = (spec: AddSpec): string[] => [
 /**
  * Adds the worktree with `omp worktree add` when `ctx.clone` is the omp binary, else with `git worktree add`. In clone mode,
  * `git branch` makes a new branch first: it sets the same upstream as `git worktree add -b`, and omp then checks out that branch.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param target - The worktree to add, with its branch and path.
+ * @param spec - The start point, branch and upstream of the new worktree.
  */
 const addWith = async (
   ctx: Context,
@@ -404,7 +408,12 @@ const addWith = async (
   }
 };
 
-/** Throws `not_managed` when the main checkout keeps its git folder elsewhere, and `path_conflict` when a file or folder is at the path of `target`. */
+/**
+ * Throws `not_managed` when the main checkout keeps its git folder elsewhere, and `path_conflict` when a file or folder is at the path of `target`.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param target - The worktree that `create` makes.
+ */
 const assertPlaceable = async (ctx: Context, target: Target): Promise<void> => {
   await requireLinkable(ctx.root);
 
@@ -413,7 +422,12 @@ const assertPlaceable = async (ctx: Context, target: Target): Promise<void> => {
   }
 };
 
-/** Adds the worktree of `target`, through omp when `ctx.clone` is the omp binary. A fork pull request gets a detached worktree, then `gh pr checkout`. */
+/**
+ * Adds the worktree of `target`, through omp when `ctx.clone` is the omp binary. A fork pull request gets a detached worktree, then `gh pr checkout`.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param target - The worktree to add, with its branch and path.
+ */
 const addWorktree = async (ctx: Context, target: Target): Promise<void> => {
   await assertPlaceable(ctx, target);
   makeTernWtHome(target.path);
@@ -438,7 +452,12 @@ const addWorktree = async (ctx: Context, target: Target): Promise<void> => {
   }
 };
 
-/** Updates the submodules of the worktree at `dir`, and adds their warnings to `ctx.warnings`. */
+/**
+ * Updates the submodules of the worktree at `dir`, and adds their warnings to `ctx.warnings`.
+ *
+ * @param ctx - The context of the `create` run that collects the warnings.
+ * @param dir - The folder of the worktree.
+ */
 const updateWorktreeSubmodules = async (
   ctx: Context,
   dir: string
@@ -446,7 +465,13 @@ const updateWorktreeSubmodules = async (
   ctx.warnings.push(...(await updateSubmodules(ctx.root, dir)));
 };
 
-/** A {@link Placed} on `branch` that carried no files. */
+/**
+ * A {@link Placed} on `branch` that carried no files.
+ *
+ * @param branch - The branch of the worktree.
+ * @param place - The other fields of the worktree, without `branch` and `carried`.
+ * @returns The worktree with its path and branch, and an empty `carried` list.
+ */
 const placedOn = (
   branch: string,
   place: Omit<Placed, "branch" | "carried">
@@ -455,6 +480,11 @@ const placedOn = (
 /**
  * Reuses the omp checkout of the same-repository pull request of `target`: an omp-owned worktree on branch `pr-<n>`, when the `ompPrHeadRef`
  * that omp records in the git config of that branch is the head branch of the pull request, or when that key is not set. Null when there is none.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param target - The worktree of the pull request.
+ * @param listed - The worktrees that git lists for the repository.
+ * @returns The reused omp checkout, or null when there is none.
  */
 const reuseOmpPrCheckout = async (
   ctx: Context,
@@ -491,7 +521,12 @@ const reuseOmpPrCheckout = async (
     : null;
 };
 
-/** The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. They pass `<start>`, so `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives. */
+/**
+ * The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. They pass `<start>`, so `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives.
+ *
+ * @param spec - The start point, branch and upstream of the new worktree.
+ * @returns The arguments that `git switch` gets.
+ */
 const switchArgs = (spec: AddSpec): string[] =>
   spec.newBranch === null
     ? [spec.start]
@@ -501,6 +536,11 @@ const switchArgs = (spec: AddSpec): string[] =>
  * Gives the checkout for `target`, and writes nothing to the main checkout. It reuses the checkout that is on the branch. Else it finishes the
  * detached checkout with the name of `target` that an earlier `create` left. Else it opens a checkout of the main checkout at the start commit
  * and puts it on the branch. It holds the lock of the checkout name from the lookup to the end of the branch step.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param bin - The path of the ovnfs binary.
+ * @param target - The worktree to make, with its branch and path.
+ * @returns The reused or new checkout of the branch.
  */
 const placeCheckout = async (
   ctx: Context,
@@ -572,7 +612,13 @@ const placeCheckout = async (
     }
   );
 
-/** Makes the new worktree of `target`: a checkout when ovnfs makes the worktrees, else a linked worktree, through omp in clone mode. */
+/**
+ * Makes the new worktree of `target`: a checkout when ovnfs makes the worktrees, else a linked worktree, through omp in clone mode.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param target - The worktree to make, with its branch and path.
+ * @returns The new worktree.
+ */
 const placeNew = async (ctx: Context, target: Target): Promise<Placed> => {
   if (ctx.ovnfs !== null) {
     return await placeCheckout(ctx, ctx.ovnfs, target);
@@ -711,7 +757,13 @@ const tryOpenTab = async (
   }
 };
 
-/** The setup commands of the repository as one line, with ` && ` between them. Null unless the worktree is new and the options file lists commands for the name with owner of its GitHub origin. */
+/**
+ * The setup commands of the repository as one line, with ` && ` between them. Null unless the worktree is new and the options file lists commands for the name with owner of its GitHub origin.
+ *
+ * @param ctx - The context of the `create` run.
+ * @param status - How `create` got the worktree.
+ * @returns The setup line, or null when there are no setup commands to run.
+ */
 const setupLine = (ctx: Context, status: CreateStatus): string | null => {
   const repoRef = status === "created" ? ctx.origin.github : null;
   const commands = repoRef === null ? [] : setupCommands(ctx.config, repoRef);
@@ -722,6 +774,11 @@ const setupLine = (ctx: Context, status: CreateStatus): string | null => {
 /**
  * Types `line` into the tab that `create` opened when its shell shows the prompt. Gives true when it typed the line. Without a tab it adds no warning: the caller types the line.
  * A tab that was open before, no prompt in {@link SETUP_PROMPT_SECONDS} and a Tern failure each add a warning and keep the worktree.
+ *
+ * @param ctx - The context of the `create` run that collects the warnings.
+ * @param line - The setup commands as one line.
+ * @param tab - The Tern tab of the worktree, or null when there is no tab.
+ * @returns True when `create` typed the line into the tab.
  */
 const typeSetup = async (
   ctx: Context,
@@ -765,6 +822,9 @@ const typeSetup = async (
  * An omp-owned worktree of the branch opens where it is, and so do the omp checkout of a same-repository pull request, on branch `pr-<n>`, and the main checkout.
  * omp clone mode, the omp setting `worktree.clone` in the repository, makes new worktrees through omp.
  * When ovnfs makes the worktrees (`checkout: "auto"` and `ovnfs` found), each new worktree is a checkout of the main checkout, and clone mode does not apply.
+ *
+ * @param args - The command line arguments of `create`.
+ * @returns The result of `create`, or the suggested issue branch for `--suggest`.
  */
 export const run = async (
   args: string[]

@@ -56,7 +56,11 @@ const sleeper: TernProcess = {
   pid: 42_985,
 };
 
-/** The part of `process` that `busy_tabs` reports: its `name` and its `pid`. */
+/**
+ * The part of `process` that `busy_tabs` reports: its `name` and its `pid`.
+ *
+ * @returns An object that holds only the `name` and the `pid` of the process.
+ */
 const reported = ({
   name,
   pid,
@@ -90,7 +94,11 @@ interface BackgroundJob {
   sleep: TernProcess;
 }
 
-/** Starts a real `sh` that runs `sleep` in the background, as an idle shell with a job does. */
+/**
+ * Starts a real `sh` that runs `sleep` in the background, as an idle shell with a job does.
+ *
+ * @returns The `sh` process and its `sleep` process, in the form of `tern process`.
+ */
 const startBackgroundJob = (): BackgroundJob => {
   job = spawn("/bin/sh", ["-c", "sleep 30 & wait"], {
     detached: true,

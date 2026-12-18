@@ -51,7 +51,12 @@ const trackingRefs = async (dir: string): Promise<string> =>
     "refs/remotes/origin/gone"
   );
 
-/** Makes the folder `dir` with a `.git` file that points to no git directory, and gives the path of that file. */
+/**
+ * Makes the folder `dir` with a `.git` file that points to no git directory, and gives the path of that file.
+ *
+ * @param dir - The folder that gets the broken `.git` file.
+ * @returns The path of the broken `.git` file.
+ */
 const brokenGitfile = (dir: string): string => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, ".git"), "gitdir: ../nowhere\n");
@@ -59,7 +64,12 @@ const brokenGitfile = (dir: string): string => {
   return path.join(dir, ".git");
 };
 
-/** Writes into the repository `dir` broken submodule `.git` files at `lib/a` and `lib/a/n`, a `.git` file at `not-a-path` that no `.gitmodules` names, a `valid` checkout, and a `.gitmodules` entry `missing` with no directory. Gives the paths of the two broken files. */
+/**
+ * Writes into the repository `dir` broken submodule `.git` files at `lib/a` and `lib/a/n`, a `.git` file at `not-a-path` that no `.gitmodules` names, a `valid` checkout, and a `.gitmodules` entry `missing` with no directory. Gives the paths of the two broken files.
+ *
+ * @param dir - The directory of the repository that gets the broken submodules.
+ * @returns The paths of the broken `.git` files at `lib/a` and `lib/a/n`.
+ */
 const brokenSubmodules = async (dir: string): Promise<string[]> => {
   const outer = brokenGitfile(path.join(dir, "lib", "a"));
   const inner = brokenGitfile(path.join(dir, "lib", "a", "n"));
@@ -88,6 +98,8 @@ const brokenSubmodules = async (dir: string): Promise<string[]> => {
  * A repository with ignored files: an ignored folder `a` with a nested repository, a symbolic link and a FIFO in it, ignored folders that hold
  * only `node_modules` files, a folder that is not ignored with one ignored file (`notes`) or only ignored files (`only`), an ignored nested
  * repository, a nested repository that is not ignored, an empty ignored folder, and an ignored folder with a tracked file (`kept`).
+ *
+ * @returns The directory of the repository with the ignored files.
  */
 const ignoredFixture = async (): Promise<string> => {
   await ignoreGlobally(

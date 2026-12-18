@@ -11,7 +11,15 @@ export interface RepoFixture {
   pushBranch: (name: string) => Promise<void>;
 }
 
-/** Builds a {@link RepoFixture} with `origin.git` and the clone `name` in `base`. The commit holds a `README.md` with `readme`. */
+/**
+ * Builds a {@link RepoFixture} with `origin.git` and the clone `name` in `base`. The commit holds a `README.md` with `readme`.
+ *
+ * @param git - The function that runs git in a folder.
+ * @param base - The folder that holds `origin.git` and the clone.
+ * @param name - The name of the clone folder in `base`.
+ * @param readme - The text of `README.md` in the first commit.
+ * @returns The fixture with the paths of `origin` and the clone.
+ */
 export const buildRepo = async (
   git: Git,
   base: string,

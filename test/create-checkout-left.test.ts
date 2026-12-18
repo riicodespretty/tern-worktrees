@@ -56,7 +56,13 @@ const upstream = async (
   return result.status === 0 ? result.stdout : null;
 };
 
-/** Opens a checkout with the fake ovnfs directly, as an agent or a different tool can do. */
+/**
+ * Opens a checkout with the fake ovnfs directly, as an agent or a different tool can do.
+ *
+ * @param dir - The folder of the repository that ovnfs opens the checkout from.
+ * @param name - The name of the new checkout.
+ * @param rev - The revision that the checkout starts at.
+ */
 const openWithOvnfs = async (
   dir: string,
   name: string,
@@ -68,7 +74,12 @@ const openWithOvnfs = async (
   );
 };
 
-/** Opens the checkout `aoyama-<slug>` of the main checkout with a detached HEAD, as a `create` that stopped before its branch step keeps it. */
+/**
+ * Opens the checkout `aoyama-<slug>` of the main checkout with a detached HEAD, as a `create` that stopped before its branch step keeps it.
+ *
+ * @param slug - The part of the checkout name after `aoyama-`.
+ * @returns The path of the detached checkout.
+ */
 const leaveCheckout = async (slug: string): Promise<string> => {
   await git(repo.dir, "fetch", "--quiet", "origin");
   const dir = await addFakeCheckout(repo.dir, `aoyama-${slug}`);
@@ -77,14 +88,24 @@ const leaveCheckout = async (slug: string): Promise<string> => {
   return dir;
 };
 
-/** Changes the tracked `README.md` of the checkout at `dir`. Gives its `git status --porcelain` line. */
+/**
+ * Changes the tracked `README.md` of the checkout at `dir`. Gives its `git status --porcelain` line.
+ *
+ * @param dir - The path of the checkout to change.
+ * @returns The `git status --porcelain` line of the changed file.
+ */
 const changeTrackedFile = (dir: string): string => {
   writeFileSync(path.join(dir, "README.md"), "draft\n");
 
   return " M README.md";
 };
 
-/** Commits in the checkout at `dir`. Gives the `unpushed <commit>` entry of that commit. */
+/**
+ * Commits in the checkout at `dir`. Gives the `unpushed <commit>` entry of that commit.
+ *
+ * @param dir - The path of the checkout to commit in.
+ * @returns The `unpushed <commit>` entry of the new commit.
+ */
 const commitWork = async (dir: string): Promise<string> => {
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", "work");
   const short = await git(dir, "rev-parse", "--short", "HEAD");
@@ -92,7 +113,13 @@ const commitWork = async (dir: string): Promise<string> => {
   return `unpushed ${short.trim()}`;
 };
 
-/** Makes a new commit on `base` for the branch `branch` in a second clone of `origin`, as a teammate does, and gives the path of that clone. */
+/**
+ * Makes a new commit on `base` for the branch `branch` in a second clone of `origin`, as a teammate does, and gives the path of that clone.
+ *
+ * @param branch - The branch that gets the new commit.
+ * @param base - The origin branch that the new commit starts on.
+ * @returns The path of the second clone.
+ */
 const commitElsewhere = async (
   branch: string,
   base: string
@@ -105,7 +132,12 @@ const commitElsewhere = async (
   return other;
 };
 
-/** Pushes a new commit on `base` to the branch `branch` of `origin` from a second clone, as a teammate does. */
+/**
+ * Pushes a new commit on `base` to the branch `branch` of `origin` from a second clone, as a teammate does.
+ *
+ * @param branch - The branch of `origin` that gets the new commit.
+ * @param base - The origin branch that the new commit starts on, `main` by default.
+ */
 const pushFromElsewhere = async (
   branch: string,
   base = "main"
@@ -120,7 +152,12 @@ const pushFromElsewhere = async (
   );
 };
 
-/** Runs `create` for `branch` with no tab, then detaches the checkout it gave, as a user can do. Gives the path of the checkout. */
+/**
+ * Runs `create` for `branch` with no tab, then detaches the checkout it gave, as a user can do. Gives the path of the checkout.
+ *
+ * @param branch - The branch that `create` makes the checkout for.
+ * @returns The path of the detached checkout.
+ */
 const createThenDetach = async (branch: string): Promise<string> => {
   // SAFETY: without --suggest, run gives a CreateResult.
   const made = (await run([

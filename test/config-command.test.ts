@@ -10,7 +10,11 @@ import { cliJson, contract, REPO_DIR, useSandbox } from "./helpers.ts";
 
 let file = "";
 
-/** The list of the `DEFAULT_KEYS` literal in `window.luau`, the hotkeys default that the window half reads at load. */
+/**
+ * The list of the `DEFAULT_KEYS` literal in `window.luau`, the hotkeys default that the window half reads at load.
+ *
+ * @returns The hotkey strings in the `DEFAULT_KEYS` literal of `window.luau`, or an empty list when the literal is not there.
+ */
 const windowDefaultKeys = (): string[] => {
   const source = readFileSync(path.join(REPO_DIR, "window.luau"), "utf-8");
 
@@ -23,7 +27,12 @@ const windowDefaultKeys = (): string[] => {
   );
 };
 
-/** The keys of the Luau table that `name` names in `window.luau` (`POLICY` or `CHECKOUT_POLICY`): the teardown policy text that the window half shows before a teardown. */
+/**
+ * The keys of the Luau table that `name` names in `window.luau` (`POLICY` or `CHECKOUT_POLICY`): the teardown policy text that the window half shows before a teardown.
+ *
+ * @param name - The name of the Luau table in `window.luau` to read.
+ * @returns The keys of the table in `window.luau`, or an empty list when the table is not there.
+ */
 const windowPolicyKeys = (name: "CHECKOUT_POLICY" | "POLICY"): string[] => {
   const source = readFileSync(path.join(REPO_DIR, "window.luau"), "utf-8");
 

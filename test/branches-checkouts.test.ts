@@ -22,7 +22,13 @@ let repo: RepoFixture;
 
 const MAIN_ENTRY = { kind: null, main: true, managed: false, owner: null };
 
-/** The `branches` worktree entry of a managed checkout. */
+/**
+ * The `branches` worktree entry of a managed checkout.
+ *
+ * @param dir - The folder of the checkout.
+ * @param branch - The branch of the checkout, or `null` for a detached HEAD.
+ * @returns The worktree entry that `branches` gives for the checkout.
+ */
 const checkoutEntry = (dir: string, branch: string | null) => ({
   branch,
   kind: "checkout",
@@ -32,7 +38,13 @@ const checkoutEntry = (dir: string, branch: string | null) => ({
   path: dir,
 });
 
-/** Commits on the branch `branch`, made or reset at HEAD, of the checkout at `dir`, with the committer date `date`. */
+/**
+ * Commits on the branch `branch`, made or reset at HEAD, of the checkout at `dir`, with the committer date `date`.
+ *
+ * @param dir - The folder of the checkout.
+ * @param branch - The name of the branch that gets the commit.
+ * @param date - The committer date of the commit.
+ */
 const commitOn = async (
   dir: string,
   branch: string,
@@ -44,7 +56,12 @@ const commitOn = async (
   vi.stubEnv("GIT_COMMITTER_DATE", undefined);
 };
 
-/** Pushes a commit dated `date` to the branch `branch` of `origin`, and goes back to `main`. */
+/**
+ * Pushes a commit dated `date` to the branch `branch` of `origin`, and goes back to `main`.
+ *
+ * @param branch - The name of the branch to push to `origin`.
+ * @param date - The committer date of the commit.
+ */
 const pushDatedBranch = async (branch: string, date: string): Promise<void> => {
   await commitOn(repo.dir, branch, date);
   await git(repo.dir, "push", "--quiet", "origin", branch);

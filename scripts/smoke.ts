@@ -74,7 +74,14 @@ const makeClone = async (): Promise<RepoFixture> => {
 
 const POLL_MS = 100;
 
-/** Calls `ready` at an interval of {@link POLL_MS} until it gives true, at most `attempts` times. `seconds` is the total wait in seconds that the failure message shows. */
+/**
+ * Calls `ready` at an interval of {@link POLL_MS} until it gives true, at most `attempts` times. `seconds` is the total wait in seconds that the failure message shows.
+ *
+ * @param ready - The check that gives true when the wait can stop.
+ * @param what - The text at the start of the failure message.
+ * @param attempts - The maximum number of calls to `ready`.
+ * @param seconds - The total wait in seconds that the failure message shows.
+ */
 const waitFor = async (
   ready: () => boolean | Promise<boolean>,
   what: string,

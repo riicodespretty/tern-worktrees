@@ -100,7 +100,12 @@ const planLink = (link: string, target: string): PlannedLink => {
   return { path: link, target };
 };
 
-/** Makes `link`. When a second `setup`, from a window that starts at the same time, made the same link first, the link is `kept`. */
+/**
+ * Makes `link`. When a second `setup`, from a window that starts at the same time, made the same link first, the link is `kept`.
+ *
+ * @param link - The link to make, with its path, its target and its planned action.
+ * @returns The link with the action that `setup` did to it.
+ */
 const makeLink = (link: SetupLink): SetupLink => {
   try {
     symlinkSync(link.target, link.path);
@@ -120,7 +125,12 @@ const makeLink = (link: SetupLink): SetupLink => {
   }
 };
 
-/** Checks the link again, then makes or replaces it. */
+/**
+ * Checks the link again, then makes or replaces it.
+ *
+ * @param planned - The path and the target of the link that `setup` planned.
+ * @returns The link with the action that `setup` did to it.
+ */
 const applyLink = (planned: PlannedLink): SetupLink => {
   const link: SetupLink = {
     ...planned,
@@ -144,7 +154,12 @@ const applyLink = (planned: PlannedLink): SetupLink => {
 
 const SKILL = "tern-worktrees";
 
-/** The target of `link` when it is a symbolic link to a `tern-worktrees` skill folder, one with a `SKILL.md` or one that is gone, else null. */
+/**
+ * The target of `link` when it is a symbolic link to a `tern-worktrees` skill folder, one with a `SKILL.md` or one that is gone, else null.
+ *
+ * @param link - The path of the skill link of earlier versions.
+ * @returns The target of the link, or null when `link` is not a link to a `tern-worktrees` skill folder.
+ */
 const oldSkillTarget = (link: string): string | null => {
   if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
     return null;
@@ -163,6 +178,9 @@ const oldSkillTarget = (link: string): string | null => {
  * It reports the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`, and `--remove-old-skill-link` removes that link, not its target.
  * It checks each link and its parent directories before it changes anything, so a `path_conflict` keeps the machine as it was. A second run changes nothing.
  * When the two skills folders are one folder, that path is the new skill link, and `setup` reports no skill link of earlier versions.
+ *
+ * @param args - The arguments of `setup`, which can hold `--remove-old-skill-link`.
+ * @returns The links that `setup` manages and the skill link of earlier versions, if one is there.
  */
 export const run = (args: string[]): SetupResult => {
   const { values } = parseArgs({

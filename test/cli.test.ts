@@ -77,7 +77,13 @@ const fakeBun = (home: string, folder: string, marker: string): string => {
   return bun;
 };
 
-/** Runs `bin/tern-wt resolve /tmp` with `HOME` set to `home` and no Bun on `PATH`, and returns the Bun it ran and the `PATH` it gave that Bun. */
+/**
+ * Runs `bin/tern-wt resolve /tmp` with `HOME` set to `home` and no Bun on `PATH`, and returns the Bun it ran and the `PATH` it gave that Bun.
+ *
+ * @param home - The folder that the launcher gets as `HOME`.
+ * @param marker - The file where the fake Bun writes its path and its `PATH`.
+ * @returns The exit status of the launcher, the path of the Bun that it ran and the `PATH` that it gave that Bun.
+ */
 const runLauncher = (home: string, marker: string) => {
   vi.stubEnv("HOME", home);
   vi.stubEnv("PATH", "/usr/bin:/bin");
@@ -87,7 +93,12 @@ const runLauncher = (home: string, marker: string) => {
   return { path: pathLine, ran, status };
 };
 
-/** The `PATH` that `bin/tern-wt` gives Bun when the caller's `PATH` is `/usr/bin:/bin` and `HOME` is `home`. */
+/**
+ * The `PATH` that `bin/tern-wt` gives Bun when the caller's `PATH` is `/usr/bin:/bin` and `HOME` is `home`.
+ *
+ * @param home - The folder that the launcher gets as `HOME`.
+ * @returns The `PATH` that `bin/tern-wt` gives Bun, with the fallback folders in order.
+ */
 const launcherPath = (home: string): string =>
   [
     "/usr/bin",

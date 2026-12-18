@@ -22,6 +22,8 @@ import {
  * A worktree and a main checkout with ignored files: a copy with the same bytes (`key.pem`, and `full.bin` of two full chunks), a changed `.env`,
  * a file that only the worktree holds, a symbolic link to the file at the same path in the main checkout, a file that is a directory in the main
  * checkout, and a file with a different last chunk.
+ *
+ * @returns The folder of the worktree as `dir` and the folder of the main checkout as `main`.
  */
 const copiesOfMain = async (): Promise<{ dir: string; main: string }> => {
   await ignoreGlobally(".env", "*.pem", "*.bin", "secrets");
@@ -53,7 +55,12 @@ const copiesOfMain = async (): Promise<{ dir: string; main: string }> => {
   return { dir, main };
 };
 
-/** Commits in `dir` and gives the short hash of the commit. */
+/**
+ * Commits in `dir` and gives the short hash of the commit.
+ *
+ * @param dir - The folder of the checkout that gets the empty commit.
+ * @returns The short hash of the new commit.
+ */
 const commitIn = async (dir: string): Promise<string> => {
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", "local only");
   const short = await git(dir, "rev-parse", "--short", "HEAD");

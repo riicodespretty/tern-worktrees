@@ -24,7 +24,13 @@ import {
 /** True when the tests run as root, who can read a folder with mode `000`. */
 const AS_ROOT = process.getuid?.() === 0;
 
-/** Adds a linked worktree of the main checkout `dir` at a new folder, with its submodules initialized at each depth. Returns its folder. */
+/**
+ * Adds a linked worktree of the main checkout `dir` at a new folder, with its submodules initialized at each depth. Returns its folder.
+ *
+ * @param dir - The folder of the main checkout.
+ * @param flags - The flags that `git worktree add` gets before the new folder.
+ * @returns The folder of the new linked worktree.
+ */
 const linkedWorktree = async (
   dir: string,
   ...flags: string[]
@@ -44,7 +50,12 @@ const linkedWorktree = async (
   return checkout;
 };
 
-/** A main checkout with the submodule at `sub`, and a linked worktree where it is not initialized. */
+/**
+ * A main checkout with the submodule at `sub`, and a linked worktree where it is not initialized.
+ *
+ * @param sub - The path of the submodule in the repository, `vendor` by default.
+ * @returns The folder of the linked worktree as `checkout` and the folder of the main checkout as `main`.
+ */
 const uninitializedSubmodule = async (
   sub = "vendor"
 ): Promise<{ checkout: string; main: string }> => {
@@ -67,7 +78,11 @@ const uninitializedSubmodule = async (
   return { checkout, main: repo.dir };
 };
 
-/** A main checkout with the submodule `outer`, which holds the submodule `inner`, and a linked worktree where only `outer` is initialized. */
+/**
+ * A main checkout with the submodule `outer`, which holds the submodule `inner`, and a linked worktree where only `outer` is initialized.
+ *
+ * @returns The folder of the linked worktree as `checkout` and the folder of the main checkout as `main`.
+ */
 const uninitializedNestedSubmodule = async (): Promise<{
   checkout: string;
   main: string;

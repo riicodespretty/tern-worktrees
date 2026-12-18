@@ -19,7 +19,11 @@ import type { RepoFixture, Sandbox } from "./helpers.ts";
 let sandbox: Sandbox;
 let repo: RepoFixture;
 
-/** Gives the main checkout a local `feature/x` at `origin/feature/x`, sets the teardown policy `worktree+branch`, and opens a checkout on `feature/x`. */
+/**
+ * Gives the main checkout a local `feature/x` at `origin/feature/x`, sets the teardown policy `worktree+branch`, and opens a checkout on `feature/x`.
+ *
+ * @returns The folder of the new checkout on `feature/x`.
+ */
 const checkoutOnBranch = async (): Promise<string> => {
   await git(
     repo.dir,

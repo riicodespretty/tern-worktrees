@@ -19,7 +19,14 @@ import {
 
 const FAKE_OVNFS = path.join(FIXTURE_BIN, "ovnfs");
 
-/** Finishes the one checkout of the fake ovnfs, as a left checkout of `main`, on `branch` from `start`, with a branch step that does nothing. Gives the warnings. */
+/**
+ * Finishes the one checkout of the fake ovnfs, as a left checkout of `main`, on `branch` from `start`, with a branch step that does nothing. Gives the warnings.
+ *
+ * @param main - The folder of the main checkout.
+ * @param branch - The branch that the left checkout gets.
+ * @param start - The ref that the branch starts from.
+ * @returns The warnings of `finishLeft`.
+ */
 const finishLeftCheckout = async (
   main: string,
   branch: string,

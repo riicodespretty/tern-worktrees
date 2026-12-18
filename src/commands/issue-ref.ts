@@ -7,6 +7,9 @@ import { parseIssueRef, repoKey } from "../repo-ref.ts";
 /**
  * `issue-ref -- <text>` or `issue-ref --stdin`: reads one issue or pull request reference, with no git and no network. With `--stdin`, the text
  * comes on standard input, so no process list shows it. `repo` is the name with owner in lowercase, or null for a bare number.
+ *
+ * @param args - The command line arguments after `issue-ref`, with the reference text or the `--stdin` flag.
+ * @returns An object with `ref` that holds the `kind`, the number and lowercase `repo` of the reference, or null when the text is not a reference.
  */
 export const run = (args: string[]) => {
   const { positionals, values } = parseArgs({

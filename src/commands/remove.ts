@@ -226,7 +226,13 @@ const SHELLS = new Set([
   "cmd.exe",
 ]);
 
-/** The first process other than this `tern-wt remove` that the shell `pid` of `block` started, for example a job in the background, or null. A failed `pgrep` is `tern_failed`. */
+/**
+ * The first process other than this `tern-wt remove` that the shell `pid` of `block` started, for example a job in the background, or null. A failed `pgrep` is `tern_failed`.
+ *
+ * @param block - The ID of the block, for the error message.
+ * @param pid - The process ID of the shell in the block.
+ * @returns The first child process other than this `tern-wt remove`, or null when the shell has no such process.
+ */
 const jobOf = async (
   block: number,
   pid: number
@@ -261,6 +267,9 @@ const jobOf = async (
  * The process that keeps `block` busy, or null. Idle: no program, or a shell at its prompt that runs no job.
  * A shell is at its prompt with no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it.
  * A program other than a shell is busy also with no foreground process.
+ *
+ * @param block - The ID of the block to check.
+ * @returns The process that keeps the block busy, or null when the block is idle.
  */
 const busyProcess = async (
   block: number,
@@ -282,7 +291,11 @@ const placeOf = (tab: TernTab | null): string => {
   return `in tab ${tab.name === null ? tab.id : JSON.stringify(tab.name)}`;
 };
 
-/** Throws `busy_tabs` when a terminal block in `blocks` runs a program or a job other than its idle shell. It does not read a block that is not a terminal. */
+/**
+ * Throws `busy_tabs` when a terminal block in `blocks` runs a program or a job other than its idle shell. It does not read a block that is not a terminal.
+ *
+ * @param blocks - The blocks of the worktree to check.
+ */
 const guardBusyTabs = async (blocks: PlacedBlock[]): Promise<void> => {
   const terminals = blocks.filter(({ block }) => block.program !== "");
 
@@ -363,6 +376,11 @@ const hasMergedPullRequest = async (
 /**
  * Tells if the tip of `site` is merged. It fetches in `site.dir`, and reads the default branch in the main checkout. The fallback of that read
  * is the current branch of the main checkout.
+ *
+ * @param ctx - The state of the removal, with the main checkout, the origin and the warnings.
+ * @param branch - The name of the branch for the merged pull request check.
+ * @param site - The repository and the tip that the merge check tests.
+ * @returns True when the default branch of `origin` or a merged pull request holds the tip.
  */
 const isMerged = async (
   ctx: Context,
@@ -383,7 +401,15 @@ const isMerged = async (
   );
 };
 
-/** Why the teardown policy keeps `branch`, or null when it deletes it. */
+/**
+ * Why the teardown policy keeps `branch`, or null when it deletes it.
+ *
+ * @param ctx - The state of the removal, with the main checkout, the origin and the warnings.
+ * @param teardown - The teardown policy from the config.
+ * @param branch - The name of the local branch.
+ * @param site - The repository and the tip that the merge check tests.
+ * @returns The `branchKept` value when the policy keeps the branch, or null when the policy deletes it.
+ */
 const keptByPolicy = async (
   ctx: Context,
   teardown: Teardown,
@@ -411,7 +437,14 @@ const keptByPolicy = async (
   return null;
 };
 
-/** Keeps the local `branch` of the main checkout: adds the warning `branch <branch> not deleted: <reason>` and gives `not_deleted`. */
+/**
+ * Keeps the local `branch` of the main checkout: adds the warning `branch <branch> not deleted: <reason>` and gives `not_deleted`.
+ *
+ * @param ctx - The state of the removal that gets the warning.
+ * @param branch - The name of the local branch to keep.
+ * @param reason - The cause that the warning tells.
+ * @returns The value `not_deleted`.
+ */
 const keepBranch = (
   ctx: Context,
   branch: string,
@@ -422,7 +455,13 @@ const keepBranch = (
   return "not_deleted";
 };
 
-/** Deletes the local `branch` of the main checkout with `git branch -D`, which refuses a branch that is checked out. Gives `not_deleted` when git refuses. */
+/**
+ * Deletes the local `branch` of the main checkout with `git branch -D`, which refuses a branch that is checked out. Gives `not_deleted` when git refuses.
+ *
+ * @param ctx - The state of the removal, with the main checkout and the warnings.
+ * @param branch - The name of the local branch to delete.
+ * @returns Null when git deletes the branch, or `not_deleted` when git refuses.
+ */
 const deleteBranch = async (
   ctx: Context,
   branch: string
@@ -453,6 +492,11 @@ type CheckoutStep =
  * The {@link CheckoutStep} for `branch`, read before `ovnfs rm` removes the checkout. The cause is null when the main checkout has no local branch of
  * that name. It deletes the branch only when the HEAD commit of the checkout holds the tip of the branch of the main checkout, so a commit that the main
  * checkout added to the branch after the open keeps the branch. The merge check tests the HEAD commit of the checkout, in the checkout.
+ *
+ * @param ctx - The state of the removal, with the main checkout, the checkout and the warnings.
+ * @param teardown - The teardown policy from the config.
+ * @param branch - The name of the branch of the checkout.
+ * @returns The branch and its tip to delete, or the cause that keeps the branch.
  */
 const checkoutStep = async (
   ctx: Context,
@@ -487,6 +531,11 @@ const checkoutStep = async (
  * Deletes the local `branch` of the main checkout when it still points at `tip`, so a commit that the main checkout adds to the branch during the
  * teardown keeps the branch. The delete runs `git branch -D`, which refuses a branch that a worktree, a `git rebase` or a `git bisect` holds, and removes the
  * config of the branch. Gives `not_deleted` when the branch moved or git refuses.
+ *
+ * @param ctx - The state of the removal, with the main checkout and the warnings.
+ * @param branch - The name of the local branch to delete.
+ * @param tip - The commit that the branch pointed at before the teardown.
+ * @returns Null when git deletes the branch, or `not_deleted` when the branch moved or git refuses.
  */
 const deleteBranchAt = async (
   ctx: Context,
@@ -497,7 +546,13 @@ const deleteBranchAt = async (
     ? await deleteBranch(ctx, branch)
     : keepBranch(ctx, branch, "it moved during the teardown");
 
-/** Reads the blocks of the worktree, none with `--keep-tab`, and throws `busy_tabs` for a busy block unless `--close-busy-tabs`. */
+/**
+ * Reads the blocks of the worktree, none with `--keep-tab`, and throws `busy_tabs` for a busy block unless `--close-busy-tabs`.
+ *
+ * @param ctx - The state of the removal, with the target folder and the warnings.
+ * @param options - The parsed flags and the target of `remove`.
+ * @returns The block of this `tern-wt remove` and the other blocks of the worktree.
+ */
 const readTabs = async (ctx: Context, options: Options): Promise<Tabs> => {
   const blocks = options["keep-tab"]
     ? []
@@ -552,7 +607,13 @@ const resultOf = (
   };
 };
 
-/** The main checkout of the managed linked worktree at `target`, in the worktree root. Throws `not_managed` for each other folder. */
+/**
+ * The main checkout of the managed linked worktree at `target`, in the worktree root. Throws `not_managed` for each other folder.
+ *
+ * @param wtRoot - The worktree root that holds the managed worktrees.
+ * @param target - The real path of the folder to remove.
+ * @returns The path of the main checkout of the linked worktree.
+ */
 const linkedMain = async (
   wtRoot: WorktreeRoot,
   target: string
@@ -585,6 +646,10 @@ const linkedMain = async (
 /**
  * The managed checkout at `target`. Null when no checkout holds `target`. Throws `not_managed` in three cases: `target` is a folder in a checkout
  * but not its top folder, ovnfs opened the checkout on a folder in a checkout, or the checkout is not a managed checkout.
+ *
+ * @param bin - The path of the ovnfs binary.
+ * @param target - The real path of the folder to remove.
+ * @returns The managed checkout with its ovnfs binary and main checkout, or null when no checkout holds `target`.
  */
 const managedCheckoutAt = async (
   bin: string,
@@ -628,7 +693,14 @@ const managedCheckoutAt = async (
   return { bin, checkout, main: source.main };
 };
 
-/** The managed checkout at `target`, a folder that is not in the worktree root. With no ovnfs, or `"checkout": "linked"`, it starts no ovnfs process and throws `not_managed`. */
+/**
+ * The managed checkout at `target`, a folder that is not in the worktree root. With no ovnfs, or `"checkout": "linked"`, it starts no ovnfs process and throws `not_managed`.
+ *
+ * @param config - The loaded config of `tern-wt`.
+ * @param wtRoot - The worktree root, for the error message.
+ * @param target - The real path of the folder to remove.
+ * @returns The managed checkout with its ovnfs binary and main checkout.
+ */
 const checkoutTarget = async (
   config: Config,
   wtRoot: WorktreeRoot,
@@ -676,6 +748,10 @@ const tearDownLinked = async (
  * Tears down a managed checkout. In order: it reads the tabs and runs the busy check, runs the guard unless `--force`, selects the branch step,
  * runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main checkout when the step gives its tip. A failed `ovnfs rm` is
  * `ovnfs_failed`, and then no tab closes and no branch is deleted.
+ *
+ * @param options - The parsed flags and the target of `remove`.
+ * @param config - The loaded config of `tern-wt`.
+ * @returns The output of `remove` for the checkout.
  */
 const tearDownCheckout = async (
   options: Options,
@@ -726,6 +802,9 @@ const tearDownCheckout = async (
  * `ovnfs rm` removes its own `ovnfs/<name>` remote there.
  * A block that runs a program or a job other than its idle shell stops it with `busy_tabs`, also with `--force`. `--close-busy-tabs` skips that check.
  * The block of this `tern-wt remove` (`$TERN_PANE`) is idle when it is a shell that runs only this `tern-wt remove`. It stays open with a warning in each mode.
+ *
+ * @param args - The command line arguments after `remove`.
+ * @returns The output of `remove`, with the removed folder, the branch result, the closed blocks and the warnings.
  */
 export const run = async (args: string[]): Promise<RemoveResult> => {
   const options = parse(args);

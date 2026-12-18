@@ -16,11 +16,7 @@ export default defineConfig({
   fmt: oxfmtConfig,
   lint: {
     ...oxlintConfig,
-    options: {
-      denyWarnings: true,
-      typeAware: true,
-      typeCheck: true,
-    },
+    options: { ...oxlintConfig.options, denyWarnings: true, typeCheck: true },
   },
   // eslint-disable-next-line sort-keys
   staged: {

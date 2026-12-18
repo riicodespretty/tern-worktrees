@@ -22,6 +22,8 @@ let mainSub: string;
 /**
  * Gives the main checkout the submodule `lib/sub`, which holds the submodule `inner`, with an ignored `.env` in each. The branch
  * `feature/x` on `origin` records a newer commit of `lib/sub` than the main checkout has. Gives the commit of `lib/sub` in the main checkout.
+ *
+ * @returns The commit of `lib/sub` in the main checkout, as the output of `git rev-parse HEAD`.
  */
 const addSubmodules = async (): Promise<string> => {
   const [sub, inner] = await Promise.all([tmpRepo("sub"), tmpRepo("inner")]);
