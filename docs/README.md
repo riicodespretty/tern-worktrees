@@ -316,7 +316,13 @@ export OVNFS_STATE=$S/ostate OVNFS_MOUNT=$S/home/checkouts
   "theme": "Dark",
   "material": "Solid",
   "new_blocks": "Shell",
-  "widgets": [{ "id": "cwd" }, { "id": "git" }, { "id": "tern-worktrees/worktree" }, { "id": "spacer" }, { "id": "size" }]
+  "widgets": [
+    { "id": "cwd" },
+    { "id": "git" },
+    { "id": "tern-worktrees/worktree" },
+    { "id": "spacer" },
+    { "id": "size" }
+  ]
 }
 ```
 
@@ -375,12 +381,12 @@ When a GIF is 4 MB or larger, build it again with `scale=960:-1`.
 
 The repository uses git flow, with [git-flow-next](https://git-flow.sh/) (`brew install git-flow-next`):
 
-| Branch              | Holds                                                                            |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `main`              | The released code. This is the default branch, so `tern plugin install` gets it. |
-| `develop`           | The next release. A pull request for a change goes into `develop`.               |
-| `release/<version>` | One release, from `develop`.                                                     |
-| `hotfix/<version>`  | One fix of a release, from `main`.                                               |
+| Branch | Holds |
+| --- | --- |
+| `main` | The released code. This is the default branch, so `tern plugin install` gets it. |
+| `develop` | The next release. A pull request for a change goes into `develop`. |
+| `release/<version>` | One release, from `develop`. |
+| `hotfix/<version>` | One fix of a release, from `main`. |
 
 A release or a hotfix goes into `main` with a merge commit, and `main` then merges back into `develop`. The tag is the bare version, for example `0.1.0`, with no `v` prefix. The committed `.gitflow` file holds the settings: the branch names, the prefixes, merge commits on finish, and a push after finish. The first `git flow` command in a clone asks to copy `.gitflow` into the local configuration, and `git flow config sync` copies it again.
 

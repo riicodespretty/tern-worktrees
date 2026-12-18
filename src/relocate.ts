@@ -1,11 +1,12 @@
-import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { gitMust, gitRun, updateSubmodules } from './git.ts';
-import type { Worktree } from './git.ts';
-import { makeTernWtHome } from './paths.ts';
-import { CliError } from './proc.ts';
-import { guardWorkToLose } from './work-to-lose.ts';
+import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { gitMust, gitRun, updateSubmodules } from "./git.ts";
+import type { Worktree } from "./git.ts";
+import { makeTernWtHome } from "./paths.ts";
+import { CliError } from "./proc.ts";
+import { guardWorkToLose } from "./work-to-lose.ts";
 
 /** The main checkout `root` of the repository, and the path segments that the options file lists as `rebuildable` for it. */
 export interface RelocateSite {
@@ -55,28 +56,46 @@ const copyAll = (from: string, to: string, files: string[]): void => {
 /** Copies each staged file of `carry` into the worktree at `dir`, and adds a warning to `warnings` for each file that the worktree has. Gives the copied files. */
 const unstage = (carry: Carry, dir: string, warnings: string[]): string[] => {
   const carried: string[] = [];
+
   for (const file of carry.files) {
     const to = path.join(dir, file);
+
     if (lstatSync(to, { throwIfNoEntry: false })) {
-      warnings.push(`not carried: ${file} exists in the new worktree; the old copy stays in ${carry.staging}`);
+      warnings.push(
+        `not carried: ${file} exists in the new worktree; the old copy stays in ${carry.staging}`
+      );
       continue;
     }
+
     copyEntry(path.join(carry.staging, file), to);
     carried.push(file);
   }
+
   if (carried.length === carry.files.length) {
     rmSync(carry.staging, { recursive: true });
   }
+
   return carried;
 };
 
 const withStaging = (error: Error, staging: string): CliError => {
-  const [code, extra] = error instanceof CliError ? [error.code, error.extra] : (['git_failed', {}] as const);
-  return new CliError(code, `${error.message}; the carried files stay in ${staging}`, { ...extra, staging });
+  const [code, extra] =
+    error instanceof CliError
+      ? [error.code, error.extra]
+      : (["git_failed", {}] as const);
+
+  return new CliError(
+    code,
+    `${error.message}; the carried files stay in ${staging}`,
+    { ...extra, staging }
+  );
 };
 
 /** Runs `step`, and adds the staging folder of `carry` to each error that it throws. */
-const afterStaging = async <T>(carry: Carry, step: () => Promise<T>): Promise<T> => {
+const afterStaging = async <T>(
+  carry: Carry,
+  step: () => Promise<T>
+): Promise<T> => {
   try {
     return await step();
   } catch (error) {
@@ -85,29 +104,70 @@ const afterStaging = async <T>(carry: Carry, step: () => Promise<T>): Promise<T>
   }
 };
 
-const moveOrClear = async (site: RelocateSite, target: RelocateTarget, existing: Worktree): Promise<Cleared | null> => {
-  const moved = await gitRun(site.root, 'worktree', 'move', existing.path, target.path);
+const moveOrClear = async (
+  site: RelocateSite,
+  target: RelocateTarget,
+  existing: Worktree
+): Promise<Cleared | null> => {
+  const moved = await gitRun(
+    site.root,
+    "worktree",
+    "move",
+    existing.path,
+    target.path
+  );
+
   if (moved.status === 0) {
     return null;
   }
-  const files = await guardWorkToLose(existing.path, 'recreating', site.root, site.rebuildable);
-  const carry: Carry = { files, staging: mkdtempSync(path.join(tmpdir(), 'tern-wt-carry-')) };
+
+  const files = await guardWorkToLose(
+    existing.path,
+    "recreating",
+    site.root,
+    site.rebuildable
+  );
+
+  const carry: Carry = {
+    files,
+    staging: mkdtempSync(path.join(tmpdir(), "tern-wt-carry-")),
+  };
+
   await afterStaging(carry, async () => {
     copyAll(existing.path, carry.staging, carry.files);
-    await gitMust(site.root, 'worktree', 'remove', '--force', '--force', existing.path);
+    await gitMust(
+      site.root,
+      "worktree",
+      "remove",
+      "--force",
+      "--force",
+      existing.path
+    );
   });
-  const [refusal] = moved.stderr.split('\n');
+  const [refusal] = moved.stderr.split("\n");
+
   return { carry, refusal };
 };
 
 /**
  * Adds the worktree of `target` again with `addAgain` after `moveOrClear` removed it, updates its submodules, then copies the carried files into it.
  */
-const rebuild = async (site: RelocateSite, target: RelocateTarget, cleared: Cleared, addAgain: () => Promise<void>): Promise<Relocated> =>
+const rebuild = async (
+  site: RelocateSite,
+  target: RelocateTarget,
+  cleared: Cleared,
+  addAgain: () => Promise<void>
+): Promise<Relocated> =>
   await afterStaging(cleared.carry, async () => {
     await addAgain();
-    const warnings = [`recreated: git worktree move refused (${cleared.refusal})`, ...(await updateSubmodules(site.root, target.path))];
+
+    const warnings = [
+      `recreated: git worktree move refused (${cleared.refusal})`,
+      ...(await updateSubmodules(site.root, target.path)),
+    ];
+
     const carried = unstage(cleared.carry, target.path, warnings);
+
     return { carried, warnings };
   });
 
@@ -116,24 +176,45 @@ const rebuild = async (site: RelocateSite, target: RelocateTarget, cleared: Clea
  * removes the first worktree, runs `addAgain` to add the worktree of `target` with plain git, and copies the staged files into it. It unlocks a
  * locked worktree first, and locks it again when it stops before the move. The caller checks that the path of `target` is free.
  */
-export const relocate = async (site: RelocateSite, target: RelocateTarget, existing: Worktree, addAgain: () => Promise<void>): Promise<Relocated> => {
+export const relocate = async (
+  site: RelocateSite,
+  target: RelocateTarget,
+  existing: Worktree,
+  addAgain: () => Promise<void>
+): Promise<Relocated> => {
   makeTernWtHome(target.path);
   mkdirSync(path.dirname(target.path), { recursive: true });
   const lockReason = existing.locked;
+
   if (lockReason !== null) {
-    await gitMust(site.root, 'worktree', 'unlock', existing.path);
+    await gitMust(site.root, "worktree", "unlock", existing.path);
   }
+
   let cleared: Cleared | null;
+
   try {
     cleared = await moveOrClear(site, target, existing);
   } catch (error) {
     if (lockReason !== null) {
-      await gitMust(site.root, 'worktree', 'lock', '--reason', lockReason, existing.path);
+      await gitMust(
+        site.root,
+        "worktree",
+        "lock",
+        "--reason",
+        lockReason,
+        existing.path
+      );
     }
+
     throw error;
   }
+
   if (cleared === null) {
-    return { carried: [], warnings: await updateSubmodules(site.root, target.path) };
+    return {
+      carried: [],
+      warnings: await updateSubmodules(site.root, target.path),
+    };
   }
+
   return await rebuild(site, target, cleared, addAgain);
 };

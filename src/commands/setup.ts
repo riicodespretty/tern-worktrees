@@ -1,11 +1,23 @@
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readlinkSync, realpathSync, statSync, symlinkSync, unlinkSync } from 'node:fs';
-import path from 'node:path';
-import { parseArgs } from 'node:util';
-import { realpathOfExistingPart, userHome } from '../paths.ts';
-import { CliError } from '../proc.ts';
+import {
+  accessSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readlinkSync,
+  realpathSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+} from "node:fs";
+import path from "node:path";
+import { parseArgs } from "node:util";
+
+import { realpathOfExistingPart, userHome } from "../paths.ts";
+import { CliError } from "../proc.ts";
 
 /** What `setup` did to a symbolic link. */
-export type LinkAction = 'created' | 'kept' | 'replaced';
+export type LinkAction = "created" | "kept" | "replaced";
 
 /** A symbolic link that `setup` manages, its target and what `setup` did to it. */
 export interface SetupLink {
@@ -18,7 +30,7 @@ export interface SetupLink {
 export interface OldSkillLink {
   path: string;
   target: string;
-  action: 'kept' | 'removed';
+  action: "kept" | "removed";
 }
 
 /** The output of `setup`. It has no `oldSkillLink` when no skill link of earlier versions is there. */
@@ -27,7 +39,8 @@ export interface SetupResult {
   oldSkillLink?: OldSkillLink;
 }
 
-const conflict = (target: string, reason: string): CliError => new CliError('path_conflict', `${target} ${reason}`, { path: target });
+const conflict = (target: string, reason: string): CliError =>
+  new CliError("path_conflict", `${target} ${reason}`, { path: target });
 
 const onDisk = <T>(target: string, action: () => T): T => {
   try {
@@ -40,6 +53,7 @@ const onDisk = <T>(target: string, action: () => T): T => {
 const existingAncestor = (dir: string): string => {
   try {
     lstatSync(dir);
+
     return dir;
   } catch {
     return existingAncestor(path.dirname(dir));
@@ -48,32 +62,41 @@ const existingAncestor = (dir: string): string => {
 
 const existingDirAbove = (link: string): string => {
   const ancestor = existingAncestor(path.dirname(link));
+
   if (!onDisk(ancestor, () => statSync(ancestor)).isDirectory()) {
-    throw conflict(ancestor, 'is not a directory');
+    throw conflict(ancestor, "is not a directory");
   }
+
   return ancestor;
 };
 
 const linkAction = (link: string, target: string): LinkAction => {
   const stat = onDisk(link, () => lstatSync(link, { throwIfNoEntry: false }));
+
   if (!stat) {
-    return 'created';
+    return "created";
   }
+
   if (!stat.isSymbolicLink()) {
-    throw conflict(link, 'exists and is not a symbolic link');
+    throw conflict(link, "exists and is not a symbolic link");
   }
-  return onDisk(link, () => readlinkSync(link)) === target ? 'kept' : 'replaced';
+
+  return onDisk(link, () => readlinkSync(link)) === target
+    ? "kept"
+    : "replaced";
 };
 
-type PlannedLink = Pick<SetupLink, 'path' | 'target'>;
+type PlannedLink = Pick<SetupLink, "path" | "target">;
 
 const planLink = (link: string, target: string): PlannedLink => {
   const ancestor = existingDirAbove(link);
-  if (linkAction(link, target) !== 'kept') {
+
+  if (linkAction(link, target) !== "kept") {
     onDisk(ancestor, () => {
       accessSync(ancestor, constants.W_OK);
     });
   }
+
   return { path: link, target };
 };
 
@@ -81,40 +104,58 @@ const planLink = (link: string, target: string): PlannedLink => {
 const makeLink = (link: SetupLink): SetupLink => {
   try {
     symlinkSync(link.target, link.path);
+
     return link;
   } catch (error) {
     // SAFETY: `symlinkSync` throws a Node error, which has an optional string `code`.
-    if ((error as NodeJS.ErrnoException).code === 'EEXIST' && lstatSync(link.path).isSymbolicLink() && readlinkSync(link.path) === link.target) {
-      return { ...link, action: 'kept' };
+    if (
+      (error as NodeJS.ErrnoException).code === "EEXIST" &&
+      lstatSync(link.path).isSymbolicLink() &&
+      readlinkSync(link.path) === link.target
+    ) {
+      return { ...link, action: "kept" };
     }
+
     throw error;
   }
 };
 
 /** Checks the link again, then makes or replaces it. */
 const applyLink = (planned: PlannedLink): SetupLink => {
-  const link: SetupLink = { ...planned, action: linkAction(planned.path, planned.target) };
-  if (link.action === 'kept') {
+  const link: SetupLink = {
+    ...planned,
+    action: linkAction(planned.path, planned.target),
+  };
+
+  if (link.action === "kept") {
     return link;
   }
+
   return onDisk(link.path, () => {
-    if (link.action === 'replaced') {
+    if (link.action === "replaced") {
       unlinkSync(link.path);
     }
+
     mkdirSync(path.dirname(link.path), { recursive: true });
+
     return makeLink(link);
   });
 };
 
-const SKILL = 'tern-worktrees';
+const SKILL = "tern-worktrees";
 
 /** The target of `link` when it is a symbolic link to a `tern-worktrees` skill folder, one with a `SKILL.md` or one that is gone, else null. */
 const oldSkillTarget = (link: string): string | null => {
   if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
     return null;
   }
+
   const target = readlinkSync(link);
-  return path.basename(target) === SKILL && (!existsSync(link) || existsSync(path.join(link, 'SKILL.md'))) ? target : null;
+
+  return path.basename(target) === SKILL &&
+    (!existsSync(link) || existsSync(path.join(link, "SKILL.md")))
+    ? target
+    : null;
 };
 
 /**
@@ -124,23 +165,50 @@ const oldSkillTarget = (link: string): string | null => {
  * When the two skills folders are one folder, that path is the new skill link, and `setup` reports no skill link of earlier versions.
  */
 export const run = (args: string[]): SetupResult => {
-  const { values } = parseArgs({ args, options: { 'remove-old-skill-link': { type: 'boolean' } } });
-  const pkg = realpathSync(path.join(import.meta.dirname, '..', '..'));
+  const { values } = parseArgs({
+    args,
+    options: { "remove-old-skill-link": { type: "boolean" } },
+  });
+
+  const pkg = realpathSync(path.join(import.meta.dirname, "..", ".."));
   const home = userHome();
-  const skillLink = path.join(home, '.agents', 'skills', SKILL);
-  const links = [planLink(path.join(home, '.local', 'bin', 'tern-wt'), path.join(pkg, 'bin', 'tern-wt')), planLink(skillLink, path.join(pkg, 'skills', SKILL))];
-  const oldLink = path.join(home, '.omp', 'agent', 'skills', SKILL);
-  const sharedFolder = realpathOfExistingPart(path.dirname(oldLink)) === realpathOfExistingPart(path.dirname(skillLink));
+  const skillLink = path.join(home, ".agents", "skills", SKILL);
+
+  const links = [
+    planLink(
+      path.join(home, ".local", "bin", "tern-wt"),
+      path.join(pkg, "bin", "tern-wt")
+    ),
+    planLink(skillLink, path.join(pkg, "skills", SKILL)),
+  ];
+
+  const oldLink = path.join(home, ".omp", "agent", "skills", SKILL);
+
+  const sharedFolder =
+    realpathOfExistingPart(path.dirname(oldLink)) ===
+    realpathOfExistingPart(path.dirname(skillLink));
+
   const oldTarget = sharedFolder ? null : oldSkillTarget(oldLink);
   const result: SetupResult = { links: links.map(applyLink) };
+
   if (oldTarget === null) {
     return result;
   }
-  const remove = values['remove-old-skill-link'] === true;
+
+  const remove = values["remove-old-skill-link"] === true;
+
   if (remove) {
     onDisk(oldLink, () => {
       unlinkSync(oldLink);
     });
   }
-  return { ...result, oldSkillLink: { action: remove ? 'removed' : 'kept', path: oldLink, target: oldTarget } };
+
+  return {
+    ...result,
+    oldSkillLink: {
+      action: remove ? "removed" : "kept",
+      path: oldLink,
+      target: oldTarget,
+    },
+  };
 };

@@ -1,4 +1,4 @@
 /** Fails with a plain `Error`. */
 export const run = (): never => {
-  throw new Error('boom');
+  throw new Error("boom");
 };

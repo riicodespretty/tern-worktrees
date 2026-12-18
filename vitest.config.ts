@@ -1,29 +1,32 @@
-import { defineConfig } from 'vite-plus';
+import { defineConfig } from "vite-plus";
 
 const envSet = (name: string): boolean => {
   const value = process.env[name];
-  return value !== undefined && value !== '';
+
+  return value !== undefined && value !== "";
 };
 
 const reporters = (): string[] => {
-  if (envSet('STRYKER_MUTATOR_WORKER')) {
-    return ['dot'];
+  if (envSet("STRYKER_MUTATOR_WORKER")) {
+    return ["dot"];
   }
-  if (envSet('GITHUB_ACTIONS')) {
-    return ['default', 'github-actions'];
+
+  if (envSet("GITHUB_ACTIONS")) {
+    return ["default", "github-actions"];
   }
-  return ['default'];
+
+  return ["default"];
 };
 
 export default defineConfig({
   test: {
     coverage: {
-      exclude: ['src/bin.ts'],
-      ignoreClassMethods: ['constructor'],
-      include: ['src/**/*.ts'],
-      provider: 'v8',
+      exclude: ["src/bin.ts"],
+      ignoreClassMethods: ["constructor"],
+      include: ["src/**/*.ts"],
+      provider: "v8",
       reportOnFailure: true,
-      reporter: ['text', 'json-summary', 'json'],
+      reporter: ["text", "json-summary", "json"],
       thresholds: {
         branches: 100,
         functions: 100,
@@ -35,9 +38,9 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          environment: 'node',
-          include: ['test/**/*.test.ts'],
-          name: 'unit',
+          environment: "node",
+          include: ["test/**/*.test.ts"],
+          name: "unit",
           testTimeout: 30_000,
         },
       },

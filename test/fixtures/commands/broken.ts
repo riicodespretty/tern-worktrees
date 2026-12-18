@@ -1,1 +1,1 @@
-throw new Error('broken module');
+throw new Error("broken module");

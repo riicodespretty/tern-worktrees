@@ -7,12 +7,7 @@
 
 Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your agents.
 
-[![Latest release](https://img.shields.io/github/v/release/riicodespretty/tern-worktrees?style=for-the-badge&color=ff7eb6&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/releases/latest)
-[![CI status](https://img.shields.io/github/actions/workflow/status/riicodespretty/tern-worktrees/ci.yml?event=push&label=CI&style=for-the-badge&color=ed81c4&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/github/license/riicodespretty/tern-worktrees?style=for-the-badge&color=dc83d1&labelColor=1e1b2e)](LICENSE)
-[![Tern 0.9.40+](https://img.shields.io/badge/Tern-0.9.40%2B-ca86df?style=for-the-badge&labelColor=1e1b2e)](https://docs.stencil.so/tern)
-[![100% coverage · 100% mutation score](https://img.shields.io/badge/100%25%20coverage%20%C2%B7%20100%25%20mutation%20score-b988ec?style=for-the-badge&labelColor=1e1b2e)](stryker.config.json)
-[![Agent skill included](https://img.shields.io/badge/Agent%20skill%20included-a78bfa?style=for-the-badge&labelColor=1e1b2e)](skills/tern-worktrees/SKILL.md)
+[![Latest release](https://img.shields.io/github/v/release/riicodespretty/tern-worktrees?style=for-the-badge&color=ff7eb6&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/releases/latest) [![CI status](https://img.shields.io/github/actions/workflow/status/riicodespretty/tern-worktrees/ci.yml?event=push&label=CI&style=for-the-badge&color=ed81c4&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/riicodespretty/tern-worktrees?style=for-the-badge&color=dc83d1&labelColor=1e1b2e)](LICENSE) [![Tern 0.9.40+](https://img.shields.io/badge/Tern-0.9.40%2B-ca86df?style=for-the-badge&labelColor=1e1b2e)](https://docs.stencil.so/tern) [![100% coverage · 100% mutation score](https://img.shields.io/badge/100%25%20coverage%20%C2%B7%20100%25%20mutation%20score-b988ec?style=for-the-badge&labelColor=1e1b2e)](stryker.config.json) [![Agent skill included](https://img.shields.io/badge/Agent%20skill%20included-a78bfa?style=for-the-badge&labelColor=1e1b2e)](skills/tern-worktrees/SKILL.md)
 
 [Usage](docs/Usage.md) · [Options file](docs/Options-file.md) · [Worktree variables](docs/Worktree-variables.md) · [omp and ovnfs](docs/Work-with-omp-and-ovnfs.md) · [Command line](docs/Command-line.md)
 
@@ -124,11 +119,11 @@ Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy w
 
 ## ⚖️ Comparison
 
-|                                | tern-worktrees                                                                | `git worktree` by hand                                 | A worktree app apart from Tern                        |
-| ------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------------------------- |
-| Where a worktree opens         | As a tab in the Tern session of its repository                                | In a folder, where you open a shell yourself           | In its own app, apart from the terminal               |
-| Where you see your worktrees   | One: the tabs of Tern                                                         | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
-| A worktree that an agent makes | With `tern-wt create`, a tab that you see, unless the agent passes `--no-tab` | A folder with no tab                                   | An entry in the app, with no Tern tab                 |
+|  | tern-worktrees | `git worktree` by hand | A worktree app apart from Tern |
+| --- | --- | --- | --- |
+| Where a worktree opens | As a tab in the Tern session of its repository | In a folder, where you open a shell yourself | In its own app, apart from the terminal |
+| Where you see your worktrees | One: the tabs of Tern | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
+| A worktree that an agent makes | With `tern-wt create`, a tab that you see, unless the agent passes `--no-tab` | A folder with no tab | An entry in the app, with no Tern tab |
 
 ## 📚 Docs
 
