@@ -16,7 +16,7 @@ let current: ListSetup | null = null;
  *
  * @returns The sandbox and the repository.
  */
-export const setUpList = async (): Promise<ListSetup> => {
+export const setUpList = async () => {
   const sandbox = useSandbox();
   current = { repo: await tmpRepo("aoyama"), sandbox };
 
@@ -28,7 +28,7 @@ export const setUpList = async (): Promise<ListSetup> => {
  *
  * @returns The path of the worktree root.
  */
-export const worktreeRootDir = (): string => {
+export const worktreeRootDir = () => {
   if (!current) {
     throw new Error("call setUpList before the list helpers");
   }
@@ -48,7 +48,7 @@ export const addWorktree = async (
   target: RepoFixture,
   dirName: string,
   ...flags: string[]
-): Promise<string> => {
+) => {
   const dir = path.join(worktreeRootDir(), path.basename(target.dir), dirName);
   await git(
     target.dir,

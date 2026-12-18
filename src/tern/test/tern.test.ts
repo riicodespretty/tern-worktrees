@@ -13,7 +13,6 @@ import {
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { repoRoot } from "@/git/layout.ts";
-import type { TernBlock } from "@/tern/tern.ts";
 import {
   blocksUnder,
   close,
@@ -29,7 +28,7 @@ import {
   waitForPrompt,
 } from "@/tern/tern.ts";
 
-const block = (id: number, cwd: string | null): TernBlock => ({
+const block = (id: number, cwd: string | null) => ({
   cwd,
   id,
   program: "sh",

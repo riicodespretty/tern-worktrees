@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-const stoppable = async (ms: number, signal: AbortSignal): Promise<void> => {
+const stoppable = async (ms: number, signal: AbortSignal) => {
   try {
     await sleep(ms, undefined, { signal });
   } catch (error) {
@@ -16,10 +16,7 @@ const stoppable = async (ms: number, signal: AbortSignal): Promise<void> => {
  * @param done - The promise that the wait watches until it settles.
  * @param ms - The maximum number of milliseconds to wait.
  */
-export const within = async (
-  done: Promise<unknown>,
-  ms: number
-): Promise<void> => {
+export const within = async (done: Promise<unknown>, ms: number) => {
   const timer = new AbortController();
 
   try {

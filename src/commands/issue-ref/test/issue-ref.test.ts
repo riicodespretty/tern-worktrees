@@ -2,19 +2,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { run as issueRef } from "@/commands/issue-ref/issue-ref.ts";
 
-/** Standard input that holds `text`, and the count of its reads. */
 interface Stdin {
   input: () => string;
   reads: () => number;
 }
 
-/**
- * Standard input that holds `text`. It counts each read.
- *
- * @param text - The text that standard input holds.
- * @returns The reader of standard input and the count of its reads.
- */
-const stdinWith = (text: string): Stdin => {
+const stdinWith = (text: string) => {
   let reads = 0;
 
   return {
@@ -24,15 +17,9 @@ const stdinWith = (text: string): Stdin => {
       return text;
     },
     reads: () => reads,
-  };
+  } satisfies Stdin;
 };
 
-/**
- * Runs `issue-ref` with `args` and an empty standard input.
- *
- * @param args - The arguments of `issue-ref`.
- * @returns The output of `issue-ref`.
- */
 const run = (args: string[]) => issueRef(args, stdinWith("").input);
 
 describe("issue-ref command", () => {

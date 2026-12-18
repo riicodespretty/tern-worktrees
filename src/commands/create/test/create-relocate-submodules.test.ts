@@ -44,7 +44,7 @@ const SUBMODULE_REFUSED =
 let sandbox: Sandbox;
 let repo: RepoFixture;
 
-const expectKept = async (old: string, changes: string[]): Promise<void> => {
+const expectKept = async (old: string, changes: string[]) => {
   await expect(
     run(["--repo", repo.dir, "--branch", "feature/s", "--relocate", "--no-tab"])
   ).rejects.toMatchObject({
@@ -56,16 +56,7 @@ const expectKept = async (old: string, changes: string[]): Promise<void> => {
   expect(existsSync(managedPath("feature-s"))).toBeFalsy();
 };
 
-/**
- * Relocates a locked submodule worktree with an ignored `.env` of mode 000, so that copying the file out fails.
- * Gives the settled run and the path of the first worktree.
- *
- * @returns The settled run as `failure` and the path of the first worktree as `old`.
- */
-const failCopyOut = async (): Promise<{
-  failure: Promise<unknown>;
-  old: string;
-}> => {
+const failCopyOut = async () => {
   await ignoreGlobally(".env");
   const old = await submoduleWorktree();
   await git(repo.dir, "worktree", "lock", "--reason", "on usb", old);
@@ -88,7 +79,7 @@ const failCopyOut = async (): Promise<{
   return { failure, old };
 };
 
-const expectLockedKept = async (old: string): Promise<void> => {
+const expectLockedKept = async (old: string) => {
   await expect(headName(old)).resolves.toBe("feature/s");
   await expect(
     git(repo.dir, "worktree", "list", "--porcelain")
@@ -164,7 +155,7 @@ describe("create command", () => {
 
         const target = managedPath("feature-s");
 
-        const read = (file: string): string =>
+        const read = (file: string) =>
           readFileSync(path.join(target, file), "utf-8");
 
         expect({

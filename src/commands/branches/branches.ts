@@ -49,7 +49,6 @@ export interface BranchWorktree {
   kind: WorktreeKind | null;
 }
 
-/** A branch name and the commit time of its tip in seconds. */
 interface DatedBranch {
   date: number;
   name: string;
@@ -67,7 +66,6 @@ export interface BranchesResult {
   warnings: string[];
 }
 
-/** The open pull requests. `failed` is true when `gh pr list` failed. */
 interface OpenPullRequests {
   failed: boolean;
   prs: PullRequest[];
@@ -76,17 +74,7 @@ interface OpenPullRequests {
 const REMOTE_PREFIX = "refs/remotes/origin/";
 const LOCAL_PREFIX = "refs/heads/";
 
-/**
- * Each local branch and each branch on `origin`, with the date of its tip. A name with a local and an `origin` ref comes twice.
- *
- * @param root - The root folder of the repository.
- * @param originPresent - True when the repository has an `origin` remote, so that the list also holds the branches on `origin`.
- * @returns The name of each local branch and each `origin` branch, with the commit time of its tip.
- */
-const listBranches = async (
-  root: string,
-  originPresent: boolean
-): Promise<DatedBranch[]> => {
+const listBranches = async (root: string, originPresent: boolean) => {
   const patterns = originPresent
     ? ["refs/remotes/origin", "refs/heads"]
     : ["refs/heads"];
@@ -115,17 +103,7 @@ const listBranches = async (
     .filter((branch) => branch.name !== "HEAD");
 };
 
-/**
- * The names of `dated` and the branch of each head that is not in `dated`, each once at its newest date, newest first. On an equal date, `dated` comes first in its order.
- *
- * @param dated - The branches of the repository, with the date of each tip.
- * @param heads - The HEAD of each managed checkout.
- * @returns The branch names, each once, newest first.
- */
-const mergeBranches = (
-  dated: DatedBranch[],
-  heads: CheckoutHead[]
-): string[] => {
+const mergeBranches = (dated: DatedBranch[], heads: CheckoutHead[]) => {
   const known = new Set(dated.map((branch) => branch.name));
 
   const extra = heads.flatMap((head) =>
@@ -143,21 +121,12 @@ const mergeBranches = (
   ];
 };
 
-/**
- * The git worktrees of the repository at `root`, then a managed checkout entry for each head of `heads`.
- *
- * @param wtRoot - The worktree root that tells who owns each worktree.
- * @param root - The root folder of the repository.
- * @param repoWorktrees - The git worktrees of the repository.
- * @param heads - The HEAD of each managed checkout.
- * @returns The git worktrees, then an entry for each managed checkout.
- */
 const listedWorktrees = (
   wtRoot: WorktreeRoot,
   root: string,
   repoWorktrees: Worktree[],
   heads: CheckoutHead[]
-): BranchWorktree[] => [
+) => [
   ...repoWorktrees.map(({ branch, main, path: dir }) => {
     const owner = worktreeOwner(wtRoot, root, dir);
     const kind = main ? null : ("linked" as const);
@@ -175,10 +144,7 @@ const listedWorktrees = (
   })),
 ];
 
-const openPullRequests = async (
-  repoRef: GithubRepoRef,
-  warnings: string[]
-): Promise<OpenPullRequests> => {
+const openPullRequests = async (repoRef: GithubRepoRef, warnings: string[]) => {
   const { error, prs } = await listPullRequests(
     repoRef,
     ["--state", "open", "--limit", "200"],
@@ -197,7 +163,7 @@ const openPullRequests = async (
       number: pr.number,
       title: pr.title,
     })),
-  };
+  } satisfies OpenPullRequests;
 };
 
 /**
@@ -208,7 +174,7 @@ const openPullRequests = async (
  * @param args - The command line arguments that come after `branches`.
  * @returns The branches, open pull requests, worktrees and warnings of the repository.
  */
-export const run = async (args: string[]): Promise<BranchesResult> => {
+export const run = async (args: string[]) => {
   const { values } = parseArgs({
     args,
     options: {
@@ -262,5 +228,5 @@ export const run = async (args: string[]): Promise<BranchesResult> => {
     repo: root,
     warnings: warningLines,
     worktrees: listedWorktrees(wtRoot, root, repoWorktrees, heads),
-  };
+  } satisfies BranchesResult;
 };

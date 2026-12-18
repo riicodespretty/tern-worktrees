@@ -21,7 +21,7 @@ export interface NewRepoResult {
  * @param args - The arguments of the command, with the `owner/name` of the repository and the `--visibility` flag.
  * @returns The root folder of the clone and the `owner/name` of the new repository.
  */
-export const run = async (args: string[]): Promise<NewRepoResult> => {
+export const run = async (args: string[]) => {
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
@@ -48,5 +48,8 @@ export const run = async (args: string[]): Promise<NewRepoResult> => {
   );
   const { root } = await cloneRepo(repoRef);
 
-  return { nameWithOwner: nameWithOwner(repoRef), root };
+  return {
+    nameWithOwner: nameWithOwner(repoRef),
+    root,
+  } satisfies NewRepoResult;
 };

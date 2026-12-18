@@ -31,7 +31,7 @@ interface OwnerRepos {
   repos: GhRepo[];
 }
 
-const listOrgs = async (warnings: string[]): Promise<string[]> => {
+const listOrgs = async (warnings: string[]) => {
   const { error, stdout } = await ghTry("org", "list");
 
   if (error !== null) {
@@ -43,10 +43,7 @@ const listOrgs = async (warnings: string[]): Promise<string[]> => {
   return stdout.split("\n").filter((org) => org !== "");
 };
 
-const listRepos = async (
-  owner: string,
-  warnings: string[]
-): Promise<OwnerRepos | null> => {
+const listRepos = async (owner: string, warnings: string[]) => {
   const { error, stdout } = await ghTry(
     "repo",
     "list",
@@ -64,13 +61,10 @@ const listRepos = async (
   }
 
   // SAFETY: `gh repo list --json` prints an array with the fields it names.
-  return { owner, repos: JSON.parse(stdout) as GhRepo[] };
+  return { owner, repos: JSON.parse(stdout) as GhRepo[] } satisfies OwnerRepos;
 };
 
-const localClone = async (
-  cloneRoot: string,
-  text: string
-): Promise<string | null> => {
+const localClone = async (cloneRoot: string, text: string) => {
   const repoRef = parseRepoRef(text);
 
   if (repoRef === null) {
@@ -89,7 +83,7 @@ const localClone = async (
  * @param args - The command-line arguments after `repos`. The command has no flags.
  * @returns The owners, the GitHub repositories with their local clones, and the warnings.
  */
-export const run = async (args: string[]): Promise<ReposResult> => {
+export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });
   const { cloneRoot } = loadConfig();
   const loginOutput = await ghMust("api", "user", "--jq", ".login");
@@ -111,5 +105,9 @@ export const run = async (args: string[]): Promise<ReposResult> => {
     })
   );
 
-  return { owners: listed.map((entry) => entry.owner), repos, warnings };
+  return {
+    owners: listed.map((entry) => entry.owner),
+    repos,
+    warnings,
+  } satisfies ReposResult;
 };

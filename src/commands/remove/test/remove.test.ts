@@ -30,7 +30,7 @@ import { gitSucceeds } from "@/git/git.ts";
 let sandbox: Sandbox;
 let repo: RepoFixture;
 
-const hasBranch = async (branch: string): Promise<boolean> =>
+const hasBranch = async (branch: string) =>
   await gitSucceeds(
     repo.dir,
     "rev-parse",
@@ -39,14 +39,14 @@ const hasBranch = async (branch: string): Promise<boolean> =>
     `refs/heads/${branch}`
   );
 
-const addUnmerged = async (): Promise<string> => {
+const addUnmerged = async () => {
   const dir = await addFeature();
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", "wip");
 
   return dir;
 };
 
-const fakeMergedPrs = (headRefOids: string[]): void => {
+const fakeMergedPrs = (headRefOids: string[]) => {
   ghFixture(
     [
       "pr",

@@ -27,25 +27,13 @@ import { gitRun } from "@/git/git.ts";
 
 let repo: RepoFixture;
 
-/**
- * Changes the tracked `README.md` of the checkout at `dir`. Gives its `git status --porcelain` line.
- *
- * @param dir - The path of the checkout to change.
- * @returns The `git status --porcelain` line of the changed file.
- */
-const changeTrackedFile = (dir: string): string => {
+const changeTrackedFile = (dir: string) => {
   writeFileSync(path.join(dir, "README.md"), "draft\n");
 
   return " M README.md";
 };
 
-/**
- * Commits in the checkout at `dir`. Gives the `unpushed <commit>` entry of that commit.
- *
- * @param dir - The path of the checkout to commit in.
- * @returns The `unpushed <commit>` entry of the new commit.
- */
-const commitWork = async (dir: string): Promise<string> => {
+const commitWork = async (dir: string) => {
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", "work");
   const short = await git(dir, "rev-parse", "--short", "HEAD");
 

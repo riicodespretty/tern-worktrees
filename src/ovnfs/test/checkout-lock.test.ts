@@ -20,15 +20,12 @@ import { rejection } from "@/core/test/proc.test-utils.ts";
 import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
 import type { LockHost } from "@/ovnfs/checkout-place.ts";
 
-/** The file system calls that {@link race} can run code before. */
 type FsCall = "link" | "read" | "rename" | "rm";
 
-/** A hook that runs before a file system call, where a second `create` that runs at the same time can change the lock first. */
 const race = {
-  before: (_call: FsCall, _path: string): void => {},
+  before: (_call: FsCall, _path: string) => {},
 };
 
-/** The real file system calls of the lock, each after the hook {@link race}. */
 const racingHost: LockHost = {
   ...lockHost,
   link: (existing, target) => {
@@ -50,38 +47,18 @@ const racingHost: LockHost = {
   },
 };
 
-/**
- * Runs {@link holdCheckout} with the real file system calls of {@link racingHost}.
- *
- * @param name - The name of the checkout to lock.
- * @param work - The work that runs while this process holds the lock.
- * @returns The value that `work` gives.
- */
 const holdRacing = async <T>(
   name: string,
   work: (name: string) => Promise<T>
-): Promise<T> => await holdCheckout(name, work, racingHost);
+) => await holdCheckout(name, work, racingHost);
 
-/**
- * The text of the lock that the running process `pid` holds: its process id, then its start time as `ps` gives it.
- *
- * @param pid - The process id of the running process that holds the lock.
- * @returns The process id, a newline, and the start time of the process as `ps` gives it.
- */
-const holderText = async (pid: number): Promise<string> => {
+const holderText = async (pid: number) => {
   const ps = await run(["ps", "-o", "lstart=", "-p", String(pid)]);
 
   return `${pid}\n${ps.stdout.trim()}`;
 };
 
-/**
- * Runs `effect` before the first call `call` on `file`, one time.
- *
- * @param call - The file system call that `effect` runs before.
- * @param file - The path that the call must get for `effect` to run.
- * @param effect - The code that runs one time before the call.
- */
-const onceBefore = (call: FsCall, file: string, effect: () => void): void => {
+const onceBefore = (call: FsCall, file: string, effect: () => void) => {
   race.before = (seen, target) => {
     if (seen === call && target === file) {
       race.before = () => {};
@@ -91,38 +68,17 @@ const onceBefore = (call: FsCall, file: string, effect: () => void): void => {
   };
 };
 
-/** Work for {@link holdCheckout} that fails with `gh_failed`. */
-const failingStep = async (): Promise<void> => {
+const failingStep = async () => {
   await Promise.reject(
     new CliError("gh_failed", "no pull request", { path: "/p" })
   );
 };
 
-/**
- * The folder of the checkout locks of the sandbox.
- *
- * @returns The path of the folder `locks` in `TERN_WT_HOME`.
- */
-const lockFolder = (): string =>
-  path.join(process.env.TERN_WT_HOME ?? "", "locks");
+const lockFolder = () => path.join(process.env.TERN_WT_HOME ?? "", "locks");
 
-/**
- * The lock file of the checkout `name` in the lock folder of the sandbox.
- *
- * @param name - The name of the checkout that the lock is for.
- * @returns The path of the lock file of the checkout.
- */
-const lockOf = (name: string): string =>
-  path.join(lockFolder(), `${name}.lock`);
+const lockOf = (name: string) => path.join(lockFolder(), `${name}.lock`);
 
-/**
- * Writes the lock file of the checkout `name` with the text `holder`, and gives its path.
- *
- * @param name - The name of the checkout that the lock is for.
- * @param holder - The text that the lock file holds.
- * @returns The path of the lock file.
- */
-const writeLock = (name: string, holder: string): string => {
+const writeLock = (name: string, holder: string) => {
   const lock = lockOf(name);
   mkdirSync(path.dirname(lock), { mode: 0o700, recursive: true });
   writeFileSync(lock, holder);
@@ -130,15 +86,9 @@ const writeLock = (name: string, holder: string): string => {
   return lock;
 };
 
-/**
- * Work for {@link holdCheckout} that gives `value`.
- *
- * @param value - The function that makes the value of the work.
- * @returns The work for `holdCheckout`, which gives the value of `value`.
- */
 const giving =
   <T>(value: () => T) =>
-  async (): Promise<T> =>
+  async () =>
     await Promise.resolve(value());
 
 describe("the lock of a checkout", () => {
@@ -396,28 +346,28 @@ describe("the lock of a checkout", () => {
     it.each([
       [
         "that the group and other users can write to",
-        (folder: string): void => {
+        (folder: string) => {
           mkdirSync(folder, { recursive: true });
           chmodSync(folder, 0o777);
         },
       ],
       [
         "that only the group can also write to",
-        (folder: string): void => {
+        (folder: string) => {
           mkdirSync(folder, { recursive: true });
           chmodSync(folder, 0o720);
         },
       ],
       [
         "that only other users can also write to",
-        (folder: string): void => {
+        (folder: string) => {
           mkdirSync(folder, { recursive: true });
           chmodSync(folder, 0o702);
         },
       ],
       [
         "that is a symbolic link",
-        (folder: string): void => {
+        (folder: string) => {
           const real = tempDir("real-locks");
           chmodSync(real, 0o700);
           mkdirSync(path.dirname(folder), { recursive: true });
@@ -446,13 +396,13 @@ describe("the lock of a checkout", () => {
     it.each([
       [
         "a file",
-        (folder: string): void => {
+        (folder: string) => {
           writeFileSync(folder, "");
         },
       ],
       [
         "a symbolic link to nothing",
-        (folder: string): void => {
+        (folder: string) => {
           symlinkSync(path.join(path.dirname(folder), "absent"), folder);
         },
       ],
@@ -480,7 +430,7 @@ describe("the lock of a checkout", () => {
     it.each([
       [
         "gives path_conflict when a third create takes the lock",
-        (): void => {
+        () => {
           writeFileSync(lockOf("aoyama-feature-x"), "third");
         },
         { code: "path_conflict" },

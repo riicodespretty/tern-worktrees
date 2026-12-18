@@ -23,13 +23,7 @@ import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
 import { rejection } from "@/core/test/proc.test-utils.ts";
 
-/**
- * The `worktree` lines of `git worktree list --porcelain` in `dir`.
- *
- * @param dir - The folder of the repository that git lists the worktrees of.
- * @returns The lines of the listing that start with `worktree `, one line for each worktree.
- */
-const worktreeLines = async (dir: string): Promise<string[]> => {
+const worktreeLines = async (dir: string) => {
   const listing = await git(dir, "worktree", "list", "--porcelain");
 
   return listing.split("\n").filter((line) => line.startsWith("worktree "));

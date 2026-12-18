@@ -25,7 +25,7 @@ export const buildRepo = async (
   base: string,
   name: string,
   readme: string
-): Promise<RepoFixture> => {
+) => {
   const origin = path.join(base, "origin.git");
   const dir = path.join(base, name);
   await git(base, "init", "--quiet", "--bare", "--initial-branch=main", origin);
@@ -37,11 +37,13 @@ export const buildRepo = async (
   await git(dir, "push", "--quiet", "-u", "origin", "main");
   await git(dir, "remote", "set-head", "origin", "main");
 
-  return {
+  const fixture: RepoFixture = {
     dir,
     origin,
     pushBranch: async (branch: string) => {
       await git(dir, "push", "--quiet", "origin", `main:refs/heads/${branch}`);
     },
   };
+
+  return fixture;
 };

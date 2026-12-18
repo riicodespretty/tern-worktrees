@@ -16,18 +16,8 @@ import type { CommandLoader, CommandModule } from "@/cli/cli.ts";
 import { commandLoader, main } from "@/cli/cli.ts";
 import { CliError } from "@/core/proc.ts";
 
-/**
- * Standard input with no text.
- *
- * @returns The empty text.
- */
-const noInput = (): string => "";
+const noInput = () => "";
 
-/**
- * A loader of a command that gives its arguments as its output.
- *
- * @returns A command module that gives `{ args }`.
- */
 const echo: CommandLoader = async () =>
   await Promise.resolve({ run: (args: string[]) => ({ args }) });
 
@@ -35,10 +25,10 @@ interface Envelope {
   error: { code: string; message: string };
 }
 
-const envelope = (code: string, message: string): string =>
+const envelope = (code: string, message: string) =>
   `${JSON.stringify({ error: { code, message } })}\n`;
 
-const parseEnvelope = (stdout: string): Envelope =>
+const parseEnvelope = (stdout: string) =>
   // SAFETY: main prints the error envelope as one JSON line.
   JSON.parse(stdout) as Envelope;
 

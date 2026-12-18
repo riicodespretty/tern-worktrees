@@ -53,10 +53,10 @@ export const linkHost: LinkHost = {
   symlink: symlinkSync,
 };
 
-const conflict = (target: string, reason: string): CliError =>
+const conflict = (target: string, reason: string) =>
   new CliError("path_conflict", `${target} ${reason}`, { path: target });
 
-const onDisk = <T>(target: string, action: () => T): T => {
+const onDisk = <T>(target: string, action: () => T) => {
   try {
     return action();
   } catch (error) {
@@ -64,7 +64,7 @@ const onDisk = <T>(target: string, action: () => T): T => {
   }
 };
 
-const existingAncestor = (dir: string): string => {
+const existingAncestor = (dir: string) => {
   try {
     lstatSync(dir);
 
@@ -74,7 +74,7 @@ const existingAncestor = (dir: string): string => {
   }
 };
 
-const existingDirAbove = (link: string): string => {
+const existingDirAbove = (link: string) => {
   const ancestor = existingAncestor(path.dirname(link));
 
   if (!onDisk(ancestor, () => statSync(ancestor)).isDirectory()) {
@@ -84,7 +84,7 @@ const existingDirAbove = (link: string): string => {
   return ancestor;
 };
 
-const linkAction = (link: string, target: string): LinkAction => {
+const linkAction = (link: string, target: string) => {
   const stat = onDisk(link, () => lstatSync(link, { throwIfNoEntry: false }));
 
   if (!stat) {
@@ -102,11 +102,7 @@ const linkAction = (link: string, target: string): LinkAction => {
 
 type PlannedLink = Pick<SetupLink, "path" | "target">;
 
-const planLink = (
-  link: string,
-  target: string,
-  host: LinkHost
-): PlannedLink => {
+const planLink = (link: string, target: string, host: LinkHost) => {
   const ancestor = existingDirAbove(link);
 
   if (linkAction(link, target) !== "kept") {
@@ -118,14 +114,7 @@ const planLink = (
   return { path: link, target };
 };
 
-/**
- * Makes `link`. When a second `setup`, from a window that starts at the same time, made the same link first, the link is `kept`.
- *
- * @param link - The link to make, with its path, its target and its planned action.
- * @param host - The file system calls of `setup`.
- * @returns The link with the action that `setup` did to it.
- */
-const makeLink = (link: SetupLink, host: LinkHost): SetupLink => {
+const makeLink = (link: SetupLink, host: LinkHost) => {
   try {
     host.symlink(link.target, link.path);
 
@@ -137,21 +126,14 @@ const makeLink = (link: SetupLink, host: LinkHost): SetupLink => {
       lstatSync(link.path).isSymbolicLink() &&
       readlinkSync(link.path) === link.target
     ) {
-      return { ...link, action: "kept" };
+      return { ...link, action: "kept" } satisfies SetupLink;
     }
 
     throw error;
   }
 };
 
-/**
- * Checks the link again, then makes or replaces it.
- *
- * @param planned - The path and the target of the link that `setup` planned.
- * @param host - The file system calls of `setup`.
- * @returns The link with the action that `setup` did to it.
- */
-const applyLink = (planned: PlannedLink, host: LinkHost): SetupLink => {
+const applyLink = (planned: PlannedLink, host: LinkHost) => {
   const link: SetupLink = {
     ...planned,
     action: linkAction(planned.path, planned.target),
@@ -174,13 +156,7 @@ const applyLink = (planned: PlannedLink, host: LinkHost): SetupLink => {
 
 const SKILL = "tern-worktrees";
 
-/**
- * The target of `link` when it is a symbolic link to a `tern-worktrees` skill folder, one with a `SKILL.md` or one that is gone, else null.
- *
- * @param link - The path of the skill link of earlier versions.
- * @returns The target of the link, or null when `link` is not a link to a `tern-worktrees` skill folder.
- */
-const oldSkillTarget = (link: string): string | null => {
+const oldSkillTarget = (link: string) => {
   if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
     return null;
   }
@@ -198,6 +174,9 @@ const oldSkillTarget = (link: string): string | null => {
  * It reports the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`, and `--remove-old-skill-link` removes that link, not its target.
  * It checks each link and its parent directories before it changes anything, so a `path_conflict` keeps the machine as it was. A second run changes nothing.
  * When the two skills folders are one folder, that path is the new skill link, and `setup` reports no skill link of earlier versions.
+ * It checks each link again right before it makes or replaces it. When a second `setup`, from a window that starts at the same time, made the
+ * same link first, the link is `kept`. The skill link of earlier versions counts only when it is a symbolic link to a `tern-worktrees` folder
+ * with a `SKILL.md`, or to one that is gone.
  *
  * @param args - The arguments of `setup`, which can hold `--remove-old-skill-link`.
  * @param _input - The reader of standard input, which `setup` does not read.
@@ -208,7 +187,7 @@ export const run = (
   args: string[],
   _input?: () => string,
   host: LinkHost = linkHost
-): SetupResult => {
+) => {
   const { values } = parseArgs({
     args,
     options: { "remove-old-skill-link": { type: "boolean" } },
@@ -251,7 +230,7 @@ export const run = (
     });
   }
 
-  return {
+  const withOldLink: SetupResult = {
     ...result,
     oldSkillLink: {
       action: remove ? "removed" : "kept",
@@ -259,4 +238,6 @@ export const run = (
       target: oldTarget,
     },
   };
+
+  return withOldLink;
 };

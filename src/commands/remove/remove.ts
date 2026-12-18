@@ -38,7 +38,7 @@ import {
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
-const parse = (args: string[]): Options => {
+const parse = (args: string[]) => {
   const parsed = parseArgs({
     args,
     allowPositionals: true,
@@ -63,7 +63,6 @@ const parse = (args: string[]): Options => {
   };
 };
 
-/** A checkout that `tern-wt` manages, the ovnfs binary that removes it, and its main checkout. */
 interface ManagedCheckout {
   bin: string;
   checkout: OvnfsCheckout;
@@ -74,7 +73,7 @@ const removeWorktree = async (
   ctx: Context,
   force: boolean,
   rebuildable: readonly string[]
-): Promise<void> => {
+) => {
   if (force) {
     const forcedRemoval = await gitRun(
       ctx.root,
@@ -129,7 +128,7 @@ const resultOf = (
   branch: string | null,
   branchKept: BranchKept | null,
   closedBlocks: number[]
-): RemoveResult => {
+) => {
   const branchDeleted = branch !== null && branchKept === null;
 
   return {
@@ -140,20 +139,10 @@ const resultOf = (
     removed: ctx.target,
     repo: ctx.root,
     warnings: ctx.warnings,
-  };
+  } satisfies RemoveResult;
 };
 
-/**
- * The main checkout of the managed linked worktree at `target`, in the worktree root. Throws `not_managed` for each other folder.
- *
- * @param wtRoot - The worktree root that holds the managed worktrees.
- * @param target - The real path of the folder to remove.
- * @returns The path of the main checkout of the linked worktree.
- */
-const linkedMain = async (
-  wtRoot: WorktreeRoot,
-  target: string
-): Promise<string> => {
+const linkedMain = async (wtRoot: WorktreeRoot, target: string) => {
   const checkout = await requireCheckoutAt(target);
 
   if (checkout.role !== "linked") {
@@ -179,18 +168,7 @@ const linkedMain = async (
   return main;
 };
 
-/**
- * The managed checkout at `target`. Null when no checkout holds `target`. Throws `not_managed` in three cases: `target` is a folder in a checkout
- * but not its top folder, ovnfs opened the checkout on a folder in a checkout, or the checkout is not a managed checkout.
- *
- * @param bin - The path of the ovnfs binary.
- * @param target - The real path of the folder to remove.
- * @returns The managed checkout with its ovnfs binary and main checkout, or null when no checkout holds `target`.
- */
-const managedCheckoutAt = async (
-  bin: string,
-  target: string
-): Promise<ManagedCheckout | null> => {
+const managedCheckoutAt = async (bin: string, target: string) => {
   const all = await listCheckouts(bin);
   const checkout = checkoutContaining(all, target);
 
@@ -229,19 +207,11 @@ const managedCheckoutAt = async (
   return { bin, checkout, main: source.main };
 };
 
-/**
- * The managed checkout at `target`, a folder that is not in the worktree root. With no ovnfs, or `"checkout": "linked"`, it starts no ovnfs process and throws `not_managed`.
- *
- * @param config - The loaded config of `tern-wt`.
- * @param wtRoot - The worktree root, for the error message.
- * @param target - The real path of the folder to remove.
- * @returns The managed checkout with its ovnfs binary and main checkout.
- */
 const checkoutTarget = async (
   config: Config,
   wtRoot: WorktreeRoot,
   target: string
-): Promise<ManagedCheckout> => {
+) => {
   const bin = checkoutBackend(config);
   const managed = bin === null ? null : await managedCheckoutAt(bin, target);
 
@@ -256,7 +226,7 @@ const tearDownLinked = async (
   options: Options,
   config: Config,
   main: string
-): Promise<RemoveResult> => {
+) => {
   const branch = await currentBranch(options.target);
 
   const ctx: Context = {
@@ -280,20 +250,11 @@ const tearDownLinked = async (
   return resultOf(ctx, branch, branchKept, closedBlocks);
 };
 
-/**
- * Tears down a managed checkout. In order: it reads the tabs and runs the busy check, runs the guard unless `--force`, selects the branch step,
- * runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main checkout when the step gives its tip. A failed `ovnfs rm` is
- * `ovnfs_failed`, and then no tab closes and no branch is deleted.
- *
- * @param options - The parsed flags and the target of `remove`.
- * @param config - The loaded config of `tern-wt`.
- * @returns The output of `remove` for the checkout.
- */
 const tearDownCheckout = async (
   options: Options,
   config: Config,
   { bin, checkout, main }: ManagedCheckout
-): Promise<RemoveResult> => {
+) => {
   const branch = await currentBranch(options.target);
 
   const ctx: Context = {
@@ -339,10 +300,17 @@ const tearDownCheckout = async (
  * A block that runs a program or a job other than its idle shell stops it with `busy_tabs`, also with `--force`. `--close-busy-tabs` skips that check.
  * The block of this `tern-wt remove` (`$TERN_PANE`) is idle when it is a shell that runs only this `tern-wt remove`. It stays open with a warning in each mode.
  *
+ * A linked worktree is managed when it is in the worktree root, and `not_managed` names each other folder. A folder that is not in the
+ * worktree root is a managed checkout or `not_managed`: with no ovnfs, or `"checkout": "linked"`, it starts no ovnfs process. It is
+ * `not_managed` when the folder is in a checkout but is not its top folder, when ovnfs opened the checkout on a folder in a checkout, or when
+ * the checkout is not a managed checkout of a main checkout. A checkout tears down in this order: it reads the tabs and runs the busy check,
+ * runs the guard unless `--force`, selects the branch step, runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main
+ * checkout when the step gives its tip. A failed `ovnfs rm` is `ovnfs_failed`, and then no tab closes and no branch is deleted.
+ *
  * @param args - The command line arguments after `remove`.
  * @returns The output of `remove`, with the removed folder, the branch result, the closed blocks and the warnings.
  */
-export const run = async (args: string[]): Promise<RemoveResult> => {
+export const run = async (args: string[]) => {
   const options = parse(args);
   const config = loadConfig();
   const wtRoot = await worktreeRoot();

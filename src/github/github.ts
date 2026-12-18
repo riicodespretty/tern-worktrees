@@ -4,7 +4,7 @@ import path from "node:path";
 import { loadConfig } from "@/config/config.ts";
 import { makeTernWtHome } from "@/config/paths.ts";
 import { CliError, must, run } from "@/core/proc.ts";
-import type { RunOptions, RunResult } from "@/core/proc.ts";
+import type { RunOptions } from "@/core/proc.ts";
 import {
   nameWithOwner,
   parseGithubUrl,
@@ -42,8 +42,7 @@ export interface GhPullRequest {
  * @param args - The arguments that gh gets.
  * @returns The exit status, standard output and standard error of gh.
  */
-export const ghRun = async (...args: string[]): Promise<RunResult> =>
-  await run(["gh", ...args]);
+export const ghRun = async (...args: string[]) => await run(["gh", ...args]);
 
 /**
  * Runs `gh <args>` and gives its standard output as `stdout`.
@@ -52,9 +51,7 @@ export const ghRun = async (...args: string[]): Promise<RunResult> =>
  * @param args - The arguments that gh gets.
  * @returns The standard output of gh and the error text of gh, or null as `error` when gh exits with status 0.
  */
-export const ghTry = async (
-  ...args: string[]
-): Promise<{ error: string | null; stdout: string }> => {
+export const ghTry = async (...args: string[]) => {
   const result = await ghRun(...args);
 
   return {
@@ -73,7 +70,7 @@ export const ghTry = async (
 export const ghMustWith = async (
   opts: RunOptions | undefined,
   ...args: string[]
-): Promise<string> => await must(["gh", ...args], "gh_failed", opts);
+) => await must(["gh", ...args], "gh_failed", opts);
 
 /**
  * Runs `gh <args>` and returns its standard output. Throws `gh_failed` when gh exits with a status other than 0.
@@ -81,7 +78,7 @@ export const ghMustWith = async (
  * @param args - The arguments that gh gets.
  * @returns The standard output of gh.
  */
-export const ghMust = async (...args: string[]): Promise<string> =>
+export const ghMust = async (...args: string[]) =>
   await ghMustWith(undefined, ...args);
 
 /**
@@ -97,7 +94,7 @@ export const listPullRequests = async <Field extends keyof GhPullRequest>(
   repoRef: GithubRepoRef,
   filters: string[],
   fields: Field[]
-): Promise<{ error: string | null; prs: Pick<GhPullRequest, Field>[] }> => {
+) => {
   const { error, stdout } = await ghTry(
     "pr",
     "list",
@@ -131,7 +128,7 @@ export interface Origin {
  * @param root - The folder of the repository.
  * @returns The `origin` remote of the repository, with its GitHub owner and name when the URL has them.
  */
-export const readOrigin = async (root: string): Promise<Origin> => {
+export const readOrigin = async (root: string) => {
   const result = await gitRun(root, "remote", "get-url", "origin");
   const url = result.stdout.trim();
 
@@ -148,7 +145,7 @@ export const readOrigin = async (root: string): Promise<Origin> => {
 export const defaultBranch = async (
   root: string,
   repoRef: GithubRepoRef | null
-): Promise<string> => {
+) => {
   const head = await gitRun(
     root,
     "symbolic-ref",
@@ -186,10 +183,7 @@ export const defaultBranch = async (
  * @param positionals - The positional arguments of the command.
  * @returns The GitHub owner and name from the one positional.
  */
-export const parseNameWithOwner = (
-  command: string,
-  positionals: string[]
-): GithubRepoRef => {
+export const parseNameWithOwner = (command: string, positionals: string[]) => {
   const repoRef =
     positionals.length === 1 ? parseRepoRef(positionals[0]) : null;
 
@@ -208,14 +202,13 @@ export const parseNameWithOwner = (
  * @param cloneRoot - The folder that holds the clones.
  * @returns The clone path and its state.
  */
-export const clonePath = async (
-  repoRef: GithubRepoRef,
-  cloneRoot: string
-): Promise<ClonePath> => {
+export const clonePath = async (repoRef: GithubRepoRef, cloneRoot: string) => {
   const root = path.join(cloneRoot, repoRef.owner, repoRef.name);
 
   if (!existsSync(root)) {
-    return { root, state: null };
+    const empty: ClonePath = { root, state: null };
+
+    return empty;
   }
 
   const checkout = await checkoutAt(root);
@@ -223,7 +216,9 @@ export const clonePath = async (
   const originRef = origin?.github;
   const isClone = originRef ? repoKey(originRef) === repoKey(repoRef) : false;
 
-  return { root, state: isClone ? "clone" : "conflict" };
+  const taken: ClonePath = { root, state: isClone ? "clone" : "conflict" };
+
+  return taken;
 };
 
 /**
@@ -233,9 +228,7 @@ export const clonePath = async (
  * @param repoRef - The GitHub repository to find the clone path of.
  * @returns The clone path and its state, `'clone'` or null.
  */
-export const cloneDestination = async (
-  repoRef: GithubRepoRef
-): Promise<ClonePath & { state: "clone" | null }> => {
+export const cloneDestination = async (repoRef: GithubRepoRef) => {
   const found = await clonePath(repoRef, loadConfig().cloneRoot);
 
   if (found.state === "conflict") {
@@ -255,9 +248,7 @@ export const cloneDestination = async (
  * @param repoRef - The GitHub repository to clone.
  * @returns The path of the clone, and true as `cloned` when this call ran `gh repo clone`.
  */
-export const cloneRepo = async (
-  repoRef: GithubRepoRef
-): Promise<GithubClone> => {
+export const cloneRepo = async (repoRef: GithubRepoRef) => {
   const { root, state } = await cloneDestination(repoRef);
 
   if (state === "clone") {

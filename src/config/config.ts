@@ -78,7 +78,7 @@ const rejectUnknownKeys = (
   known: readonly string[],
   prefix: string,
   fail: Fail
-): void => {
+) => {
   const unknownKey = keys.find((key) => !known.includes(key));
 
   if (unknownKey !== undefined) {
@@ -86,7 +86,7 @@ const rejectUnknownKeys = (
   }
 };
 
-const readTeardown = (raw: RawOptions, fail: Fail): Teardown => {
+const readTeardown = (raw: RawOptions, fail: Fail) => {
   if (!("teardown" in raw)) {
     return "worktree+merged-branch";
   }
@@ -97,7 +97,7 @@ const readTeardown = (raw: RawOptions, fail: Fail): Teardown => {
   );
 };
 
-const readCheckout = (raw: RawOptions, fail: Fail): CheckoutMode => {
+const readCheckout = (raw: RawOptions, fail: Fail) => {
   if (!("checkout" in raw)) {
     return "auto";
   }
@@ -108,7 +108,7 @@ const readCheckout = (raw: RawOptions, fail: Fail): CheckoutMode => {
   );
 };
 
-const readCloneRoot = (raw: RawOptions, fail: Fail): string => {
+const readCloneRoot = (raw: RawOptions, fail: Fail) => {
   if (!("cloneRoot" in raw)) {
     return expandHome("~/Developer");
   }
@@ -127,7 +127,7 @@ const readCloneRoot = (raw: RawOptions, fail: Fail): string => {
       );
 };
 
-const readNewTabHotkeys = (raw: RawOptions, fail: Fail): string[] => {
+const readNewTabHotkeys = (raw: RawOptions, fail: Fail) => {
   if (!("hotkeys" in raw)) {
     return [...DEFAULT_NEW_TAB_HOTKEYS];
   }
@@ -148,10 +148,7 @@ const readNewTabHotkeys = (raw: RawOptions, fail: Fail): string[] => {
     : fail("hotkeys.new", "expected an array of strings");
 };
 
-const readIssueBranch = (
-  raw: RawOptions,
-  fail: Fail
-): Config["issueBranch"] => {
+const readIssueBranch = (raw: RawOptions, fail: Fail) => {
   if (!("issueBranch" in raw)) {
     return { fixLabels: [...DEFAULT_FIX_LABELS] };
   }
@@ -177,13 +174,11 @@ const readIssueBranch = (
     : fail("issueBranch.fixLabels", "expected an array of strings");
 };
 
-/** One check of the list of one repository in the options file: the lists that it accepts, and the error for each other value. */
 interface ListCheck {
   accepts: (list: unknown) => list is string[];
   reason: string;
 }
 
-/** How the options file checks the list of one repository: each check in order. The error is the text of the first check that fails. */
 type ListRule = readonly ListCheck[];
 
 const readRepoLists = (
@@ -191,7 +186,7 @@ const readRepoLists = (
   key: "rebuildable" | "setup",
   rule: ListRule,
   fail: Fail
-): RepoLists => {
+) => {
   if (!(key in raw)) {
     return {};
   }
@@ -259,7 +254,7 @@ const REBUILDABLE_RULE: ListRule = [
   },
 ];
 
-const decode = (file: string, fail: Fail): RawOptions => {
+const decode = (file: string, fail: Fail) => {
   let decoded: unknown;
 
   try {
@@ -278,11 +273,12 @@ const decode = (file: string, fail: Fail): RawOptions => {
 
 /**
  * Reads the options file. A missing file gives the defaults, and each key in the file replaces its default.
- * Throws `config_invalid` on a file it cannot read, invalid JSON, an unknown key or an incorrect value.
+ * Throws `config_invalid` on a file it cannot read, invalid JSON, an unknown key or an incorrect value. It checks the list of each repository
+ * in `setup` and `rebuildable` with each check in order, and the error is the text of the first check that fails.
  *
  * @returns The plugin settings from the options file, with the defaults for each missing key.
  */
-export const loadConfig = (): Config => {
+export const loadConfig = () => {
   const file = path.join(pluginData(), "config.json");
 
   const fail: Fail = (key, reason) => {
@@ -305,7 +301,7 @@ export const loadConfig = (): Config => {
     fail
   );
 
-  return {
+  const config: Config = {
     checkout: readCheckout(raw, fail),
     cloneRoot: readCloneRoot(raw, fail),
     hotkeys: { new: readNewTabHotkeys(raw, fail) },
@@ -314,6 +310,8 @@ export const loadConfig = (): Config => {
     setup: readRepoLists(raw, "setup", SETUP_RULE, fail),
     teardown: readTeardown(raw, fail),
   };
+
+  return config;
 };
 
 /**
@@ -324,10 +322,8 @@ export const loadConfig = (): Config => {
  * @param repoRef - The GitHub owner and name of the repository.
  * @returns The setup commands for the repository, or an empty list when the options file lists none.
  */
-export const setupCommands = (
-  options: Config,
-  repoRef: GithubRepoRef
-): string[] => options.setup[repoKey(repoRef)] ?? [];
+export const setupCommands = (options: Config, repoRef: GithubRepoRef) =>
+  options.setup[repoKey(repoRef)] ?? [];
 
 /**
  * The path segments that the options file `options` adds to the built-in `REBUILDABLE` list for the repository with the GitHub owner and name
@@ -340,5 +336,4 @@ export const setupCommands = (
 export const rebuildableSegments = (
   options: Config,
   repoRef: GithubRepoRef | null
-): string[] =>
-  repoRef === null ? [] : (options.rebuildable[repoKey(repoRef)] ?? []);
+) => (repoRef === null ? [] : (options.rebuildable[repoKey(repoRef)] ?? []));

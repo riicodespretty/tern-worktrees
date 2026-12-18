@@ -6,9 +6,7 @@ import { CliError } from "@/core/proc.ts";
  * @param promise - The promise that must reject with a `CliError`.
  * @returns The `CliError` of the rejection.
  */
-export const rejection = async (
-  promise: Promise<unknown>
-): Promise<CliError> => {
+export const rejection = async (promise: Promise<unknown>) => {
   try {
     await promise;
   } catch (error) {

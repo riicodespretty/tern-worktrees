@@ -47,8 +47,7 @@ export class CliError extends Error {
  * @param message - The text that tells the problem with the arguments.
  * @returns A `CliError` with the code `bad_args` and the given message.
  */
-export const badArgs = (message: string): CliError =>
-  new CliError("bad_args", message);
+export const badArgs = (message: string) => new CliError("bad_args", message);
 
 /** The exit status and output of a completed process. */
 export interface RunResult {
@@ -73,10 +72,7 @@ export interface RunOptions {
  * @param opts - The folder where the process runs, the added env vars, and the text for its standard input.
  * @returns The exit status, standard output and standard error of the process.
  */
-export const run = async (
-  argv: string[],
-  opts: RunOptions = {}
-): Promise<RunResult> => {
+export const run = async (argv: string[], opts: RunOptions = {}) => {
   const [command, ...args] = argv;
 
   const child = spawn(command, args, {
@@ -121,7 +117,7 @@ export const must = async (
   argv: string[],
   code: ErrorCode,
   opts: RunOptions = {}
-): Promise<string> => {
+) => {
   const result = await run(argv, opts);
 
   if (result.status !== 0) {

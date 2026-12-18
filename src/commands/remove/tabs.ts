@@ -16,10 +16,7 @@ interface Tabs {
   others: number[];
 }
 
-const closeBlocks = async (
-  ctx: Context,
-  blocks: number[]
-): Promise<number[]> => {
+const closeBlocks = async (ctx: Context, blocks: number[]) => {
   const closed = await Promise.all(
     blocks.map(
       async (block) =>
@@ -54,17 +51,7 @@ const SHELLS = new Set([
   "cmd.exe",
 ]);
 
-/**
- * The first process other than this `tern-wt remove` that the shell `pid` of `block` started, for example a job in the background, or null. A failed `pgrep` is `tern_failed`.
- *
- * @param block - The ID of the block, for the error message.
- * @param pid - The process ID of the shell in the block.
- * @returns The first child process other than this `tern-wt remove`, or null when the shell has no such process.
- */
-const jobOf = async (
-  block: number,
-  pid: number
-): Promise<BusyBlock["process"] | null> => {
+const jobOf = async (block: number, pid: number) => {
   const listed = await runProcess(["pgrep", "-l", "-P", String(pid)]);
 
   if (listed.status === 1) {
@@ -91,18 +78,10 @@ const jobOf = async (
   return jobs.find((job) => job.pid !== process.pid) ?? null;
 };
 
-/**
- * The process that keeps `block` busy, or null. Idle: no program, or a shell at its prompt that runs no job.
- * A shell is at its prompt with no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it.
- * A program other than a shell is busy also with no foreground process.
- *
- * @param block - The ID of the block to check.
- * @returns The process that keeps the block busy, or null when the block is idle.
- */
 const busyProcess = async (
   block: number,
   { child, foreground }: TernProcessSnapshot
-): Promise<BusyBlock["process"] | null> => {
+) => {
   const atPrompt =
     child !== null &&
     SHELLS.has(child.name) &&
@@ -111,7 +90,7 @@ const busyProcess = async (
   return atPrompt ? await jobOf(block, child.pid) : (foreground ?? child);
 };
 
-const placeOf = (tab: TernTab | null): string => {
+const placeOf = (tab: TernTab | null) => {
   if (tab === null) {
     return "parked";
   }
@@ -119,12 +98,7 @@ const placeOf = (tab: TernTab | null): string => {
   return `in tab ${tab.name === null ? tab.id : JSON.stringify(tab.name)}`;
 };
 
-/**
- * Throws `busy_tabs` when a terminal block in `blocks` runs a program or a job other than its idle shell. It does not read a block that is not a terminal.
- *
- * @param blocks - The blocks of the worktree to check.
- */
-const guardBusyTabs = async (blocks: PlacedBlock[]): Promise<void> => {
+const guardBusyTabs = async (blocks: PlacedBlock[]) => {
   const terminals = blocks.filter(({ block }) => block.program !== "");
 
   const found = await Promise.all(
@@ -168,14 +142,16 @@ const guardBusyTabs = async (blocks: PlacedBlock[]): Promise<void> => {
 /**
  * Reads the blocks of the worktree, none with `--keep-tab`, and throws `busy_tabs` for a busy block unless `--close-busy-tabs`.
  *
+ * The busy check reads only the terminal blocks. A block is idle when it runs no program, or when it runs a shell at its prompt that runs no
+ * job. A shell is at its prompt when it has no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it. Its
+ * job is the first process other than this `tern-wt remove` that the shell started, for example a job in the background, and a failed `pgrep`
+ * is `tern_failed`. A program other than a shell is busy also with no foreground process.
+ *
  * @param ctx - The state of the removal, with the target folder and the warnings.
  * @param options - The parsed flags and the target of `remove`.
  * @returns The block of this `tern-wt remove` and the other blocks of the worktree.
  */
-export const readTabs = async (
-  ctx: Context,
-  options: Options
-): Promise<Tabs> => {
+export const readTabs = async (ctx: Context, options: Options) => {
   const blocks = options["keep-tab"]
     ? []
     : await warnOnCliError(ctx, "tabs not closed", [], async () =>
@@ -204,10 +180,7 @@ export const readTabs = async (
  * @param tabs - The blocks that {@link readTabs} found.
  * @returns The ids of the closed blocks.
  */
-export const closeTabs = async (
-  ctx: Context,
-  { others, own }: Tabs
-): Promise<number[]> => {
+export const closeTabs = async (ctx: Context, { others, own }: Tabs) => {
   ctx.warnings.push(
     ...own.map(
       (block) => `block ${block} not closed: it runs this tern-wt remove`

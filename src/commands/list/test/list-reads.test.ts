@@ -150,32 +150,24 @@ describe("list command with a worktree that git cannot read", () => {
   });
 });
 
-/**
- * Adds a worktree for each name, one after the other, and gives their folders in the order of `names`.
- *
- * @param names - The names that make the folder and branch of each worktree.
- * @returns The folders of the new worktrees in the order of `names`.
- */
-const addWorktrees = async (names: string[]): Promise<string[]> =>
-  names.length === 0
-    ? []
-    : [
-        await addWorktree(
-          repo,
-          `worktree-${names[0]}`,
-          "-b",
-          `branch-${names[0]}`
-        ),
-        ...(await addWorktrees(names.slice(1))),
-      ];
+const addWorktrees = async (names: string[]) => {
+  if (names.length === 0) {
+    return [];
+  }
 
-/**
- * Reads `count` bytes from the FIFO `fifo`. A read waits until a writer writes a byte.
- *
- * @param fifo - The FIFO, open for reading and writing, so a read waits for a writer and does not see the end of the file.
- * @param count - The count of bytes to read.
- */
-const readBytes = async (fifo: FileHandle, count: number): Promise<void> => {
+  const first = await addWorktree(
+    repo,
+    `worktree-${names[0]}`,
+    "-b",
+    `branch-${names[0]}`
+  );
+
+  const rest: string[] = await addWorktrees(names.slice(1));
+
+  return [first, ...rest];
+};
+
+const readBytes = async (fifo: FileHandle, count: number) => {
   if (count === 0) {
     return;
   }

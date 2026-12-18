@@ -19,13 +19,7 @@ export type CommandLoader = (name: string) => Promise<CommandModule>;
 
 const COMMAND_NAME = /^[a-z-]+$/u;
 
-/**
- * Returns `name` when it is lowercase letters and dashes only, the form of a command module name. Else it throws `bad_args`.
- *
- * @param name - The command name to check.
- * @returns The same `name` when it has the form of a command module name.
- */
-const checkCommandName = (name: string): string => {
+const checkCommandName = (name: string) => {
   if (!COMMAND_NAME.test(name)) {
     throw new CliError("bad_args", `unknown command ${name}`);
   }
@@ -40,8 +34,7 @@ const checkCommandName = (name: string): string => {
  * @returns A loader that checks the name before it imports the module.
  */
 export const commandLoader =
-  (importCommand: CommandLoader): CommandLoader =>
-  async (name) => {
+  (importCommand: CommandLoader) => async (name: string) => {
     checkCommandName(name);
 
     try {
@@ -57,7 +50,7 @@ const loadCommand = commandLoader(
     (await import(`../commands/${name}/${name}.ts`)) as CommandModule
 );
 
-const toCliError = (cause: unknown): CliError => {
+const toCliError = (cause: unknown) => {
   if (cause instanceof CliError) {
     return cause;
   }
@@ -77,14 +70,7 @@ const toCliError = (cause: unknown): CliError => {
 
 const HELP_FLAGS = new Set(["--help", "-h"]);
 
-/**
- * The help text that `name` and `args` ask for, or null when they ask for none. `help <topic>` with a topic that is not a command throws `bad_args`. A help flag after `--` belongs to the command.
- *
- * @param name - The first word of the command line, or an empty string when there is none.
- * @param args - The words of the command line after the command name.
- * @returns The help text that the command line asks for, or null when it asks for none.
- */
-const helpFor = (name: string, args: string[]): string | null => {
+const helpFor = (name: string, args: string[]) => {
   if (name === "" || name === "help" || HELP_FLAGS.has(name)) {
     const topic = name === "help" ? args.at(0) : undefined;
 
@@ -119,21 +105,25 @@ export const main = async (
   argv: string[],
   input: () => string,
   load: CommandLoader = loadCommand
-): Promise<CliResult> => {
+) => {
   const [name = "", ...args] = argv;
 
   try {
     const help = helpFor(name, args);
 
     if (help !== null) {
-      return { code: 0, stderr: "", stdout: help };
+      return { code: 0, stderr: "", stdout: help } satisfies CliResult;
     }
 
     loadConfig();
     const command = await load(name);
     const result = await command.run(args, input);
 
-    return { code: 0, stderr: "", stdout: `${JSON.stringify(result)}\n` };
+    return {
+      code: 0,
+      stderr: "",
+      stdout: `${JSON.stringify(result)}\n`,
+    } satisfies CliResult;
   } catch (error) {
     const failure = toCliError(error);
 
@@ -145,6 +135,6 @@ export const main = async (
       code: 1,
       stderr: `${failure.message}\n`,
       stdout: `${JSON.stringify(envelope)}\n`,
-    };
+    } satisfies CliResult;
   }
 };

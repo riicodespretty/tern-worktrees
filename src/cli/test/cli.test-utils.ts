@@ -8,7 +8,7 @@ import { main } from "@/cli/cli.ts";
  * @param argv - The arguments of the tern-wt command.
  * @returns The parsed JSON value of the standard output.
  */
-export const cliJson = async (argv: string[]): Promise<Json> => {
+export const cliJson = async (argv: string[]) => {
   const { stdout } = await main(argv, () => "");
 
   // SAFETY: each tern-wt command prints one JSON document on standard output.

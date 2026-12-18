@@ -39,17 +39,10 @@ import {
   reusableCheckout,
   sourceDirOf,
 } from "@/ovnfs/ovnfs.ts";
-import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
 const FAKE_OVNFS = path.join(FIXTURE_BIN, "ovnfs");
 
-/**
- * Makes `TERN_WT_OVNFS` a script that runs the shell `body`.
- *
- * @param body - The shell commands that the script runs.
- * @returns The path of the script file.
- */
-const scriptOvnfs = (body: string): string => {
+const scriptOvnfs = (body: string) => {
   const file = path.join(tempDir("ovnfs-script"), "ovnfs");
   writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   vi.stubEnv("TERN_WT_OVNFS", file);
@@ -57,15 +50,7 @@ const scriptOvnfs = (body: string): string => {
   return file;
 };
 
-/**
- * A checkout record as `ovnfs ls --json` gives it. `isGit` is its `git` field.
- *
- * @param name - The name of the checkout, which also gives its path in `/m`.
- * @param source - The folder that the checkout comes from.
- * @param isGit - The value of the `git` field, true when the checkout is a git checkout.
- * @returns The checkout record with the path `/m/<name>`.
- */
-const entry = (name: string, source: string, isGit = true): OvnfsCheckout => ({
+const entry = (name: string, source: string, isGit = true) => ({
   name,
   source,
   git: isGit,
@@ -454,12 +439,12 @@ describe("ovnfs", () => {
     it.each([
       [
         "a checkout of a different folder",
-        (main: string): OvnfsCheckout =>
+        (main: string) =>
           entry("aoyama-feature-x", path.join(path.dirname(main), "other")),
       ],
       [
         "a checkout that is not a git checkout",
-        (main: string): OvnfsCheckout => entry("aoyama-feature-x", main, false),
+        (main: string) => entry("aoyama-feature-x", main, false),
       ],
     ])(
       "refuses %s with the name, with path_conflict",

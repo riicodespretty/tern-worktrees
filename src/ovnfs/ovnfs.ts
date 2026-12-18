@@ -20,7 +20,6 @@ export interface OvnfsCheckout {
   source: string;
 }
 
-/** One entry of `ovnfs ls --json`, before {@link isCheckout} checks the fields that `tern-wt` reads. */
 interface RawCheckout {
   git?: unknown;
   name?: unknown;
@@ -28,12 +27,10 @@ interface RawCheckout {
   source?: unknown;
 }
 
-/** The part of the output of `ovnfs ls --json` that `tern-wt` reads. */
 interface RawList {
   checkouts?: unknown;
 }
 
-/** The part of the output of `ovnfs status --json` that `tern-wt` reads. */
 interface RawStatus {
   mount?: unknown;
 }
@@ -47,8 +44,7 @@ const NO_MOUNT = "ovnfs status --json printed no mount";
  *
  * @returns The path of the ovnfs binary, or null when no executable file is found.
  */
-export const findOvnfs = (): string | null =>
-  findExecutable("TERN_WT_OVNFS", "ovnfs");
+export const findOvnfs = () => findExecutable("TERN_WT_OVNFS", "ovnfs");
 
 /**
  * The ovnfs binary when the options file `config` says `checkout: "auto"` and the binary is found. Else null, and `tern-wt` makes linked worktrees.
@@ -56,16 +52,10 @@ export const findOvnfs = (): string | null =>
  * @param config - The values of the options file of `tern-wt`.
  * @returns The path of the ovnfs binary, or null when `tern-wt` makes linked worktrees.
  */
-export const checkoutBackend = (config: Config): string | null =>
+export const checkoutBackend = (config: Config) =>
   config.checkout === "auto" ? findOvnfs() : null;
 
-/**
- * `text` in the form that ovnfs accepts in a checkout name: lowercase, with each character that is not in `[a-z0-9._-]` made `-`.
- *
- * @param text - The text to put in a checkout name.
- * @returns The text in lowercase with each character not in `[a-z0-9._-]` made `-`.
- */
-const checkoutPart = (text: string): string =>
+const checkoutPart = (text: string) =>
   text.toLowerCase().replaceAll(/[^a-z0-9._-]/gu, "-");
 
 /**
@@ -76,29 +66,16 @@ const checkoutPart = (text: string): string =>
  * @param branch - The branch of the checkout.
  * @returns The checkout name in the form `<repo>-<slug>`.
  */
-export const checkoutName = (main: string, branch: string): string =>
+export const checkoutName = (main: string, branch: string) =>
   checkoutPart(`${path.basename(main)}-${branch}`);
 
-/**
- * Tells if `entry` has a string `name`, `path` and `source` and a boolean `git`.
- *
- * @param entry - One entry of the output of `ovnfs ls --json`.
- * @returns True when `entry` has all the fields of a checkout with the correct types.
- */
 const isCheckout = (entry: RawCheckout): entry is OvnfsCheckout =>
   typeof entry.git === "boolean" &&
   isString(entry.name) &&
   isString(entry.path) &&
   isString(entry.source);
 
-/**
- * The `checkouts` array of the output of `ovnfs ls --json`. Throws `ovnfs_failed` for output that is not JSON, with the message of the JSON
- * parser after `: `, and for `null` or JSON with no `checkouts` array.
- *
- * @param stdout - The standard output of `ovnfs ls --json`.
- * @returns The entries of the `checkouts` array.
- */
-const parseList = (stdout: string): unknown[] => {
+const parseList = (stdout: string) => {
   let parsed: RawList | null;
 
   try {
@@ -118,17 +95,20 @@ const parseList = (stdout: string): unknown[] => {
     throw new CliError("ovnfs_failed", NO_LIST);
   }
 
-  return checkouts;
+  const entries: unknown[] = checkouts;
+
+  return entries;
 };
 
 /**
  * Each entry of `ovnfs ls --json` with a string `name`, `path` and `source` and a boolean `git`, also a checkout that is not a git checkout,
- * so a caller sees each name in use. Throws `ovnfs_failed` when ovnfs fails or prints no list of checkouts.
+ * so a caller sees each name in use. Throws `ovnfs_failed` when ovnfs fails or prints no list of checkouts: for output that is not JSON, with
+ * the message of the JSON parser after `: `, and for `null` or JSON with no `checkouts` array.
  *
  * @param bin - The path of the ovnfs binary.
  * @returns The checkouts that ovnfs lists.
  */
-export const listCheckouts = async (bin: string): Promise<OvnfsCheckout[]> =>
+export const listCheckouts = async (bin: string) =>
   parseList(await must([bin, "ls", "--json"], "ovnfs_failed"))
     .filter(isJsonObject)
     .filter(isCheckout)
@@ -145,9 +125,7 @@ export const listCheckouts = async (bin: string): Promise<OvnfsCheckout[]> =>
  * @param config - The values of the options file of `tern-wt`.
  * @returns The checkouts that ovnfs lists, or an empty list when there is no ovnfs binary to use.
  */
-export const knownCheckouts = async (
-  config: Config
-): Promise<OvnfsCheckout[]> => {
+export const knownCheckouts = async (config: Config) => {
   const bin = checkoutBackend(config);
 
   return bin === null ? [] : await listCheckouts(bin);
@@ -159,7 +137,7 @@ export const knownCheckouts = async (
  * @param main - The path of the main checkout.
  * @returns The folder name of `main` and `-`, in the form of a checkout name.
  */
-export const managedPrefix = (main: string): string =>
+export const managedPrefix = (main: string) =>
   checkoutPart(`${path.basename(main)}-`);
 
 /**
@@ -170,10 +148,7 @@ export const managedPrefix = (main: string): string =>
  * @param main - The path of the main checkout.
  * @returns True when `entry` is a managed checkout of `main`.
  */
-export const isManagedCheckout = (
-  entry: OvnfsCheckout,
-  main: string
-): boolean =>
+export const isManagedCheckout = (entry: OvnfsCheckout, main: string) =>
   entry.git &&
   entry.name.startsWith(managedPrefix(main)) &&
   realpathOfExistingPart(entry.source) === realpathOfExistingPart(main);
@@ -185,10 +160,8 @@ export const isManagedCheckout = (
  * @param main - The path of the main checkout.
  * @returns The checkouts of `all` that are managed checkouts of `main`.
  */
-export const managedCheckouts = (
-  all: readonly OvnfsCheckout[],
-  main: string
-): OvnfsCheckout[] => all.filter((entry) => isManagedCheckout(entry, main));
+export const managedCheckouts = (all: readonly OvnfsCheckout[], main: string) =>
+  all.filter((entry) => isManagedCheckout(entry, main));
 
 /**
  * The checkout that holds `dir`: its path is `dir` or a parent folder of `dir`. Null when no checkout holds `dir`.
@@ -200,20 +173,7 @@ export const managedCheckouts = (
 export const checkoutContaining = (
   all: readonly OvnfsCheckout[],
   dir: string
-): OvnfsCheckout | null =>
-  all.find((entry) => isUnder(dir, entry.path)) ?? null;
-
-const sourceDirFrom = (
-  all: readonly OvnfsCheckout[],
-  dir: string,
-  seen: ReadonlySet<string>
-): string => {
-  const checkout = checkoutContaining(all, dir);
-
-  return checkout === null || seen.has(checkout.path)
-    ? dir
-    : sourceDirFrom(all, checkout.source, new Set([...seen, checkout.path]));
-};
+) => all.find((entry) => isUnder(dir, entry.path)) ?? null;
 
 /**
  * The folder that gives the repository of `dir`. When a checkout of `all` holds `dir`, it is the folder that ovnfs opened that checkout on,
@@ -225,10 +185,21 @@ const sourceDirFrom = (
  * @param dir - The folder to find the source folder for.
  * @returns The folder that gives the repository of `dir`.
  */
-export const sourceDirOf = (
-  all: readonly OvnfsCheckout[],
-  dir: string
-): string => sourceDirFrom(all, dir, new Set());
+export const sourceDirOf = (all: readonly OvnfsCheckout[], dir: string) => {
+  const seen = new Set<string>();
+  let source = dir;
+
+  for (
+    let checkout = checkoutContaining(all, source);
+    checkout !== null && !seen.has(checkout.path);
+    checkout = checkoutContaining(all, source)
+  ) {
+    seen.add(checkout.path);
+    ({ source } = checkout);
+  }
+
+  return source;
+};
 
 /** The HEAD of a checkout at `path`: its branch, null when HEAD is detached, and `date`, the commit time of HEAD in seconds, 0 when git cannot read it. */
 export interface CheckoutHead {
@@ -237,13 +208,7 @@ export interface CheckoutHead {
   path: string;
 }
 
-/**
- * The commit time of `HEAD` of the repository at `dir` in seconds, or 0 when git cannot read it, for example for a `HEAD` with no commit.
- *
- * @param dir - The directory of the repository.
- * @returns The commit time of `HEAD` in seconds, or 0 when git cannot read it.
- */
-const headTime = async (dir: string): Promise<number> => {
+const headTime = async (dir: string) => {
   try {
     return Number(await gitMust(dir, "log", "-1", "--format=%ct", "HEAD"));
   } catch {
@@ -251,7 +216,7 @@ const headTime = async (dir: string): Promise<number> => {
   }
 };
 
-const readHead = async (checkout: OvnfsCheckout): Promise<CheckoutHead> => {
+const readHead = async (checkout: OvnfsCheckout) => {
   const branch = await currentBranch(checkout.path);
 
   return { branch, date: await headTime(checkout.path), path: checkout.path };
@@ -263,11 +228,10 @@ const readHead = async (checkout: OvnfsCheckout): Promise<CheckoutHead> => {
  * @param checkouts - The checkouts to read the HEAD of.
  * @returns The HEAD of each checkout, in the order of `checkouts`.
  */
-export const checkoutHeads = async (
-  checkouts: readonly OvnfsCheckout[]
-): Promise<CheckoutHead[]> => await inspectItems(checkouts, readHead);
+export const checkoutHeads = async (checkouts: readonly OvnfsCheckout[]) =>
+  await inspectItems(checkouts, readHead);
 
-const parseMount = (stdout: string): string => {
+const parseMount = (stdout: string) => {
   try {
     // SAFETY: `ovnfs status --json` prints an object. Output that is not JSON, `null`, or no string `mount` throws, and the catch gives `ovnfs_failed`.
     const { mount } = JSON.parse(stdout) as RawStatus;
@@ -288,7 +252,7 @@ const parseMount = (stdout: string): string => {
  * @param bin - The path of the ovnfs binary.
  * @returns The path of the folder that holds the checkouts.
  */
-export const checkoutMount = async (bin: string): Promise<string> =>
+export const checkoutMount = async (bin: string) =>
   parseMount(await must([bin, "status", "--json"], "ovnfs_failed"));
 
 /**
@@ -306,7 +270,7 @@ export const openCheckout = async (
   main: string,
   name: string,
   commit: string
-): Promise<string> => {
+) => {
   const stdout = await must(
     [bin, "new", main, "--name", name, "--rev", commit],
     "ovnfs_failed"
@@ -327,10 +291,7 @@ export const openCheckout = async (
  * @param bin - The path of the ovnfs binary.
  * @param name - The name of the checkout to remove.
  */
-export const removeCheckout = async (
-  bin: string,
-  name: string
-): Promise<void> => {
+export const removeCheckout = async (bin: string, name: string) => {
   await must([bin, "rm", "--force", name], "ovnfs_failed");
 };
 
@@ -346,7 +307,7 @@ export const removeCheckout = async (
 export const checkoutsByBranch = async (
   all: readonly OvnfsCheckout[],
   main: string
-): Promise<Map<string, OvnfsCheckout>> => {
+) => {
   const managed = managedCheckouts(all, main);
 
   const heads = await inspectItems(
@@ -382,12 +343,14 @@ export const reusableCheckout = async (
   main: string,
   name: string,
   branch: string
-): Promise<BranchCheckout | null> => {
+) => {
   const byBranch = await checkoutsByBranch(all, main);
   const onBranch = byBranch.get(branch);
 
   if (onBranch) {
-    return { reuse: onBranch };
+    const reuse: BranchCheckout = { reuse: onBranch };
+
+    return reuse;
   }
 
   const taken = all.find((checkout) => checkout.name === name);
@@ -400,7 +363,9 @@ export const reusableCheckout = async (
     managedCheckouts(all, main).includes(taken) &&
     (await currentBranch(taken.path)) === null
   ) {
-    return { left: taken };
+    const left: BranchCheckout = { left: taken };
+
+    return left;
   }
 
   throw pathConflict(taken.path, branch);

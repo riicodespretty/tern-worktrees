@@ -40,8 +40,8 @@ describe("create command", () => {
 
   describe("relocation", () => {
     it.each([
-      ["inside", (): string => path.join(managedPath("feature-x"), "inner")],
-      ["above", (): string => path.dirname(managedPath("feature-x"))],
+      ["inside", () => path.join(managedPath("feature-x"), "inner")],
+      ["above", () => path.dirname(managedPath("feature-x"))],
     ])(
       "does not reuse a worktree %s the target path",
       async (_place, where) => {

@@ -48,19 +48,12 @@ let job: ChildProcess | null = null;
 
 let jobInput: FileHandle | null = null;
 
-/** A real `sh` that runs `cat` in the background, and that `cat`, in the form of `tern process`. */
 interface BackgroundJob {
   cat: TernProcess;
   sh: TernProcess;
 }
 
-/**
- * Starts a real `sh` that runs `cat` in the background, as an idle shell with a job does. The shell writes the process id of `cat` to a FIFO,
- * and `cat` opens a second FIFO after it starts, so the open of that FIFO for writing returns when `cat` runs.
- *
- * @returns The `sh` process and its `cat` process, in the form of `tern process`.
- */
-const startBackgroundJob = async (): Promise<BackgroundJob> => {
+const startBackgroundJob = async () => {
   const [input, pid] = fifos("input", "pid");
 
   job = spawn(
@@ -75,7 +68,7 @@ const startBackgroundJob = async (): Promise<BackgroundJob> => {
   return {
     cat: { argv: ["cat"], cwd: null, name: "cat", pid: Number(catPid.trim()) },
     sh: { argv: ["sh"], cwd: null, name: "sh", pid: Number(job.pid) },
-  };
+  } satisfies BackgroundJob;
 };
 
 describe("remove command", () => {
@@ -233,11 +226,11 @@ describe("remove command", () => {
 
     it.each([
       {
-        foreground: (sh: TernProcess): TernProcess | null => sh,
+        foreground: (sh: TernProcess) => sh,
         name: "holds its terminal",
       },
       {
-        foreground: (): TernProcess | null => null,
+        foreground: () => null,
         name: "has no foreground process",
       },
     ])(

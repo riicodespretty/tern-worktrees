@@ -173,12 +173,13 @@ describe("paths", () => {
       env: Record<string, string | undefined>,
       onDisk: string[] = [],
       platform: NodeJS.Platform = "linux"
-    ): OmpDirsEnv => ({
-      env,
-      platform,
-      exists: (target) => onDisk.includes(target),
-      home: HOME,
-    });
+    ) =>
+      ({
+        env,
+        platform,
+        exists: (target) => onDisk.includes(target),
+        home: HOME,
+      }) satisfies OmpDirsEnv;
 
     it.each([
       ["/abs", "/abs"],
@@ -477,11 +478,11 @@ describe("paths", () => {
     it.each([
       [
         "a folder whose name starts with the name of the tern-wt folder",
-        (): string => `${home}-other/x`,
+        () => `${home}-other/x`,
       ],
       [
         "a folder outside the tern-wt folder",
-        (): string => path.join(path.dirname(home), "x"),
+        () => path.join(path.dirname(home), "x"),
       ],
     ])("makes nothing for %s", (_name, dir) => {
       makeTernWtHome(dir());

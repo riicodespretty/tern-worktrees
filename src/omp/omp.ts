@@ -19,7 +19,6 @@ export type OmpProbe =
   | { omp: string; settings: null; warning: string }
   | { omp: string; settings: OmpSettings; warning: null };
 
-/** The part of `omp config list --json` that `tern-wt` reads: the entry of each setting, with `value` when the setting has one. */
 interface OmpListing {
   "worktree.base"?: { value?: unknown } | null;
   "worktree.clone"?: { value?: unknown } | null;
@@ -31,7 +30,7 @@ interface OmpListing {
  * @param file - The path of the file to check.
  * @returns True when `file` is a regular file, or a link to one, that the user can run.
  */
-export const isExecutableFile = (file: string): boolean => {
+export const isExecutableFile = (file: string) => {
   try {
     accessSync(file, constants.X_OK);
 
@@ -48,7 +47,7 @@ export const isExecutableFile = (file: string): boolean => {
  * @param name - The file name of the executable to look for in `PATH`.
  * @returns The path of the executable, or null when no executable file is found.
  */
-export const findExecutable = (envVar: string, name: string): string | null => {
+export const findExecutable = (envVar: string, name: string) => {
   const configured = process.env[envVar];
 
   const candidates =
@@ -66,10 +65,9 @@ export const findExecutable = (envVar: string, name: string): string | null => {
  *
  * @returns The path of the omp binary, or null when no executable file is found.
  */
-export const findOmp = (): string | null =>
-  findExecutable("TERN_WT_OMP", "omp");
+export const findOmp = () => findExecutable("TERN_WT_OMP", "omp");
 
-const parseSettings = (stdout: string): OmpSettings | null => {
+const parseSettings = (stdout: string) => {
   try {
     const parsed: unknown = JSON.parse(stdout);
 
@@ -97,7 +95,7 @@ const parseSettings = (stdout: string): OmpSettings | null => {
  * @param cwd - The folder where omp runs, so that the config of its project applies.
  * @returns The omp binary, the settings, and a warning that tells why the settings are null.
  */
-export const ompSettings = async (cwd: string): Promise<OmpProbe> => {
+export const ompSettings = async (cwd: string) => {
   const omp = findOmp();
 
   if (omp === null) {
@@ -143,7 +141,7 @@ export const ompWorktreeAdd = async (
   omp: string,
   repo: string,
   args: string[]
-): Promise<string[]> => {
+) => {
   const result = await run([omp, "worktree", "add", "-q", "-C", repo, ...args]);
 
   if (result.status !== 0) {

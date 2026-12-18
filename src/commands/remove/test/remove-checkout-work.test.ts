@@ -272,7 +272,7 @@ describe("remove a checkout", () => {
     it.each([
       [
         "keeps its origin",
-        async (): Promise<string[]> =>
+        async () =>
           await Promise.resolve([
             "-c",
             "feature/x",
@@ -282,7 +282,7 @@ describe("remove a checkout", () => {
       ],
       [
         "has no origin",
-        async (): Promise<string[]> => {
+        async () => {
           await git(repo.dir, "remote", "remove", "origin");
 
           return ["-c", "feature/x"];

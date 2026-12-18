@@ -60,12 +60,7 @@ interface CreatedBlock {
 /** Where the macOS app bundle keeps the Tern binary. */
 export const TERN_APP_BIN = "/Applications/Tern.app/Contents/MacOS/tern";
 
-/**
- * The executable that `$TERN_EXE` names, else undefined.
- *
- * @returns The path in `$TERN_EXE` when it names an executable file, else undefined.
- */
-const ternExe = (): string | undefined => {
+const ternExe = () => {
   const exe = envVar("TERN_EXE");
 
   return isString(exe) && isExecutableFile(exe) ? exe : undefined;
@@ -77,10 +72,10 @@ const ternExe = (): string | undefined => {
  * @param appBin - The path of the Tern binary in the app bundle.
  * @returns The path or the name of the Tern binary to run.
  */
-export const ternBin = (appBin: string = TERN_APP_BIN): string =>
+export const ternBin = (appBin: string = TERN_APP_BIN) =>
   envVar("TERN_BIN") ?? ternExe() ?? (existsSync(appBin) ? appBin : "tern");
 
-const tern = async (args: string[]): Promise<string> =>
+const tern = async (args: string[]) =>
   await must([ternBin(), ...args, "--json"], "tern_failed");
 
 /**
@@ -88,7 +83,7 @@ const tern = async (args: string[]): Promise<string> =>
  *
  * @returns The sessions, tabs, blocks and parked panes that `tern ls --json` prints.
  */
-export const ls = async (): Promise<TernListing> =>
+export const ls = async () =>
   // SAFETY: `tern ls --json` prints the TernListing layout.
   JSON.parse(await tern(["ls"])) as TernListing;
 
@@ -114,7 +109,6 @@ export interface BusyBlock {
   process: Pick<TernProcess, "name" | "pid">;
 }
 
-/** One process of the output of `tern process --json`, before {@link isProcess} checks its fields. */
 interface RawProcess {
   argv?: unknown;
   cwd?: unknown;
@@ -122,7 +116,6 @@ interface RawProcess {
   pid?: unknown;
 }
 
-/** The part of the output of `tern process --json` that `tern-wt` reads. */
 interface RawSnapshot {
   child?: unknown;
   foreground?: unknown;
@@ -131,12 +124,6 @@ interface RawSnapshot {
 const isStringOrNull = (value: unknown): value is string | null =>
   value === null || isString(value);
 
-/**
- * Tells if `raw` has a safe integer `pid`, a string `name`, an array of strings `argv`, and a string or null `cwd`.
- *
- * @param raw - One process from the output of `tern process --json`.
- * @returns True when all fields of `raw` have the types of a `TernProcess`.
- */
 const isProcess = (raw: RawProcess): raw is TernProcess =>
   Number.isSafeInteger(raw.pid) &&
   isString(raw.name) &&
@@ -152,9 +139,7 @@ const isProcessOrNull = (value: unknown): value is TernProcess | null =>
  * @param block - The id of the block to examine.
  * @returns The `child` and the `foreground` process of the block.
  */
-export const processOf = async (
-  block: number
-): Promise<TernProcessSnapshot> => {
+export const processOf = async (block: number) => {
   try {
     // SAFETY: `tern process --json` prints an object. JSON of a different type gives no `child` and no `foreground` below.
     const raw = JSON.parse(
@@ -178,7 +163,7 @@ export const processOf = async (
   }
 };
 
-const newBlock = async (args: string[]): Promise<number> => {
+const newBlock = async (args: string[]) => {
   // SAFETY: `tern new --json` prints the id of the new block in the `block` field.
   const created = JSON.parse(await tern(["new", ...args])) as CreatedBlock;
 
@@ -192,7 +177,7 @@ const newBlock = async (args: string[]): Promise<number> => {
  * @param cwd - The folder where the new tab starts.
  * @returns The id of the block of the new tab.
  */
-export const newTab = async (session: string, cwd: string): Promise<number> =>
+export const newTab = async (session: string, cwd: string) =>
   await newBlock(["tab", session, "--cwd", cwd]);
 
 /**
@@ -202,7 +187,7 @@ export const newTab = async (session: string, cwd: string): Promise<number> =>
  * @param cwd - The folder where the new session starts.
  * @returns The id of the block of the new session.
  */
-export const newSession = async (name: string, cwd: string): Promise<number> =>
+export const newSession = async (name: string, cwd: string) =>
   await newBlock(["session", name, "--cwd", cwd]);
 
 /**
@@ -211,7 +196,7 @@ export const newSession = async (name: string, cwd: string): Promise<number> =>
  * @param block - The id of a block in the tab to name.
  * @param name - The new name of the tab.
  */
-export const rename = async (block: number, name: string): Promise<void> => {
+export const rename = async (block: number, name: string) => {
   await tern(["rename", String(block), name]);
 };
 
@@ -220,7 +205,7 @@ export const rename = async (block: number, name: string): Promise<void> => {
  *
  * @param block - The id of the block to show.
  */
-export const focus = async (block: number): Promise<void> => {
+export const focus = async (block: number) => {
   await tern(["focus", String(block)]);
 };
 
@@ -229,7 +214,7 @@ export const focus = async (block: number): Promise<void> => {
  *
  * @param block - The id of the block to close.
  */
-export const close = async (block: number): Promise<void> => {
+export const close = async (block: number) => {
   await tern(["close", String(block)]);
 };
 
@@ -239,7 +224,7 @@ export const close = async (block: number): Promise<void> => {
  * @param block - The id of the block with the shell that gets the line.
  * @param line - The text to type into the shell.
  */
-export const typeInto = async (block: number, line: string): Promise<void> => {
+export const typeInto = async (block: number, line: string) => {
   await must([ternBin(), "run", String(block), line], "tern_failed");
 };
 
@@ -250,10 +235,7 @@ export const typeInto = async (block: number, line: string): Promise<void> => {
  * @param seconds - The maximum number of seconds to wait.
  * @returns True when the shell shows its prompt, and false on a timeout.
  */
-export const waitForPrompt = async (
-  block: number,
-  seconds: number
-): Promise<boolean> => {
+export const waitForPrompt = async (block: number, seconds: number) => {
   const bin = ternBin();
 
   const result = await run([
@@ -280,17 +262,16 @@ export const waitForPrompt = async (
   return true;
 };
 
-const tabBlocks = (listing: TernListing): TabBlock[] =>
+const tabBlocks = (listing: TernListing) =>
   listing.sessions.flatMap((session) =>
     session.tabs.flatMap((tab) =>
       tab.blocks.map((block) => ({ block, session, tab }))
     )
   );
 
-const cwdOf = (block: TernBlock): string | null =>
-  block.cwd === "" ? null : block.cwd;
+const cwdOf = (block: TernBlock) => (block.cwd === "" ? null : block.cwd);
 
-const isIn = (dir: string, block: TernBlock): boolean => {
+const isIn = (dir: string, block: TernBlock) => {
   const cwd = cwdOf(block);
 
   return cwd !== null && isUnder(cwd, dir);
@@ -303,7 +284,7 @@ const isIn = (dir: string, block: TernBlock): boolean => {
  * @param dir - The folder that holds the `cwd` of each block to find.
  * @returns The blocks of the tabs with a `cwd` in `dir`, each with its session and tab.
  */
-export const blocksUnder = (listing: TernListing, dir: string): TabBlock[] =>
+export const blocksUnder = (listing: TernListing, dir: string) =>
   tabBlocks(listing).filter(({ block }) => isIn(dir, block));
 
 /**
@@ -313,10 +294,7 @@ export const blocksUnder = (listing: TernListing, dir: string): TabBlock[] =>
  * @param dir - The folder that holds the `cwd` of each block to find.
  * @returns The blocks of the tabs and the parked panes with a `cwd` in `dir`.
  */
-export const placedUnder = (
-  listing: TernListing,
-  dir: string
-): PlacedBlock[] => [
+export const placedUnder = (listing: TernListing, dir: string) => [
   ...blocksUnder(listing, dir),
   ...(listing.detached ?? [])
     .filter((block) => isIn(dir, block))
@@ -336,7 +314,7 @@ export const sessionForRepo = async (
   listing: TernListing,
   root: string,
   checkouts: readonly OvnfsCheckout[]
-): Promise<TernSession | null> => {
+) => {
   const placed = tabBlocks(listing);
   const cwds = [...new Set(placed.map(({ block }) => cwdOf(block)))];
 

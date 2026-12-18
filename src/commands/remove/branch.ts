@@ -4,7 +4,6 @@ import type { Teardown } from "@/config/config.ts";
 import { commitIfAny, fetchOrigin, gitRun, isAncestor } from "@/git/git.ts";
 import { defaultBranch, listPullRequests } from "@/github/github.ts";
 
-/** Where the merge check tests the branch: `dir` is the repository that git runs in, and `tip` is the ref or commit that it tests. */
 interface MergeSite {
   dir: string;
   tip: string;
@@ -14,7 +13,7 @@ const hasMergedPullRequest = async (
   ctx: Context,
   branch: string,
   site: MergeSite
-): Promise<boolean> => {
+) => {
   const repoRef = ctx.origin.github;
 
   if (repoRef === null) {
@@ -40,20 +39,7 @@ const hasMergedPullRequest = async (
   return held.includes(true);
 };
 
-/**
- * Tells if the tip of `site` is merged. It fetches in `site.dir`, and reads the default branch in the main checkout. The fallback of that read
- * is the current branch of the main checkout.
- *
- * @param ctx - The state of the removal, with the main checkout, the origin and the warnings.
- * @param branch - The name of the branch for the merged pull request check.
- * @param site - The repository and the tip that the merge check tests.
- * @returns True when the default branch of `origin` or a merged pull request holds the tip.
- */
-const isMerged = async (
-  ctx: Context,
-  branch: string,
-  site: MergeSite
-): Promise<boolean> => {
+const isMerged = async (ctx: Context, branch: string, site: MergeSite) => {
   const fetchWarning = await fetchOrigin(site.dir, false);
 
   if (fetchWarning !== null) {
@@ -68,21 +54,12 @@ const isMerged = async (
   );
 };
 
-/**
- * Why the teardown policy keeps `branch`, or null when it deletes it.
- *
- * @param ctx - The state of the removal, with the main checkout, the origin and the warnings.
- * @param teardown - The teardown policy from the config.
- * @param branch - The name of the local branch.
- * @param site - The repository and the tip that the merge check tests.
- * @returns The `branchKept` value when the policy keeps the branch, or null when the policy deletes it.
- */
 const keptByPolicy = async (
   ctx: Context,
   teardown: Teardown,
   branch: string,
   site: MergeSite
-): Promise<BranchKept | null> => {
+) => {
   if (teardown === "worktree") {
     return "policy";
   }
@@ -104,35 +81,15 @@ const keptByPolicy = async (
   return null;
 };
 
-/**
- * Keeps the local `branch` of the main checkout: adds the warning `branch <branch> not deleted: <reason>` and gives `not_deleted`.
- *
- * @param ctx - The state of the removal that gets the warning.
- * @param branch - The name of the local branch to keep.
- * @param reason - The cause that the warning tells.
- * @returns The value `not_deleted`.
- */
-const keepBranch = (
-  ctx: Context,
-  branch: string,
-  reason: string
-): BranchKept => {
+const keepBranch = (ctx: Context, branch: string, reason: string) => {
   ctx.warnings.unshift(`branch ${branch} not deleted: ${reason}`);
 
-  return "not_deleted";
+  const kept: BranchKept = "not_deleted";
+
+  return kept;
 };
 
-/**
- * Deletes the local `branch` of the main checkout with `git branch -D`, which refuses a branch that is checked out. Gives `not_deleted` when git refuses.
- *
- * @param ctx - The state of the removal, with the main checkout and the warnings.
- * @param branch - The name of the local branch to delete.
- * @returns Null when git deletes the branch, or `not_deleted` when git refuses.
- */
-const deleteBranch = async (
-  ctx: Context,
-  branch: string
-): Promise<BranchKept | null> => {
+const deleteBranch = async (ctx: Context, branch: string) => {
   const deletion = await gitRun(ctx.root, "branch", "-D", "--", branch);
 
   return deletion.status === 0
@@ -143,6 +100,11 @@ const deleteBranch = async (
 /**
  * Applies the teardown policy to the local `branch` of the main checkout: it keeps the branch, or deletes it with `git branch -D`.
  *
+ * The merge check fetches `origin` where it tests the tip, and reads the default branch in the main checkout, with the current branch of the
+ * main checkout as the fallback of that read. The tip is merged when the default branch of `origin` holds it, or when the head of a merged pull
+ * request of the branch holds it. A branch that the check finds not merged is kept with the warning `kept local branch <branch>: not merged`. A
+ * branch that git refuses to delete is kept with the warning `branch <branch> not deleted: <reason>`, and gives `not_deleted`.
+ *
  * @param ctx - The state of the removal, with the main checkout, the origin and the warnings.
  * @param teardown - The teardown policy from the config.
  * @param branch - The name of the local branch.
@@ -152,13 +114,12 @@ export const applyPolicy = async (
   ctx: Context,
   teardown: Teardown,
   branch: string
-): Promise<BranchKept | null> =>
+) =>
   (await keptByPolicy(ctx, teardown, branch, {
     dir: ctx.root,
     tip: `refs/heads/${branch}`,
   })) ?? (await deleteBranch(ctx, branch));
 
-/** What the teardown of a checkout does to the local branch of the main checkout: keep it, with the cause or null when it has none, or delete `branch` at `tip`. */
 type CheckoutStep =
   | { kept: BranchKept | null }
   | { branch: string; tip: string };
@@ -177,21 +138,25 @@ export const checkoutStep = async (
   ctx: Context,
   teardown: Teardown,
   branch: string
-): Promise<CheckoutStep> => {
+) => {
   const tip = await commitIfAny(ctx.root, `refs/heads/${branch}`);
 
   if (tip === null) {
-    return { kept: null };
+    const unknownBranch: CheckoutStep = { kept: null };
+
+    return unknownBranch;
   }
 
   if (teardown !== "worktree" && !(await isAncestor(ctx.target, tip, "HEAD"))) {
-    return {
+    const movedTip: CheckoutStep = {
       kept: keepBranch(
         ctx,
         branch,
         "the main checkout has commits on it that the checkout does not hold"
       ),
     };
+
+    return movedTip;
   }
 
   const kept = await keptByPolicy(ctx, teardown, branch, {
@@ -199,7 +164,9 @@ export const checkoutStep = async (
     tip: "HEAD",
   });
 
-  return kept === null ? { branch, tip } : { kept };
+  const step: CheckoutStep = kept === null ? { branch, tip } : { kept };
+
+  return step;
 };
 
 /**
@@ -216,7 +183,7 @@ export const deleteBranchAt = async (
   ctx: Context,
   branch: string,
   tip: string
-): Promise<BranchKept | null> =>
+) =>
   (await commitIfAny(ctx.root, `refs/heads/${branch}`)) === tip
     ? await deleteBranch(ctx, branch)
     : keepBranch(ctx, branch, "it moved during the teardown");

@@ -22,7 +22,7 @@ export interface RemovalSetup {
 
 let current: RemovalSetup | null = null;
 
-const active = (): RemovalSetup => {
+const active = () => {
   if (!current) {
     throw new Error("call setUpRemoval before the remove helpers");
   }
@@ -36,7 +36,7 @@ const active = (): RemovalSetup => {
  *
  * @returns The sandbox and the repository.
  */
-export const setUpRemoval = async (): Promise<RemovalSetup> => {
+export const setUpRemoval = async () => {
   const sandbox = useSandbox();
   const repo = await tmpRepo("aoyama");
   await repo.pushBranch("feature/x");
@@ -70,10 +70,7 @@ export const agent: TernProcess = {
  *
  * @returns An object that holds only the `name` and the `pid` of the process.
  */
-export const reported = ({
-  name,
-  pid,
-}: TernProcess): Pick<TernProcess, "name" | "pid"> => ({ name, pid });
+export const reported = ({ name, pid }: TernProcess) => ({ name, pid });
 
 /**
  * Makes the fake `tern process <block>` print `foreground` and `child`.
@@ -86,7 +83,7 @@ export const writeProcess = (
   block: number,
   foreground: TernProcess | null,
   child: TernProcess | null = shell
-): void => {
+) => {
   writeFileSync(
     path.join(active().sandbox.ternDir, `process-${block}.json`),
     JSON.stringify({
@@ -104,7 +101,7 @@ export const writeProcess = (
  * @param flags - The flags that `git worktree add` gets before the folder.
  * @returns The folder of the worktree.
  */
-export const addManaged = async (flags: string[]): Promise<string> => {
+export const addManaged = async (flags: string[]) => {
   const dir = managedPath("feature-x");
   mkdirSync(path.dirname(dir), { recursive: true });
   await git(
@@ -125,7 +122,7 @@ export const addManaged = async (flags: string[]): Promise<string> => {
  *
  * @returns The folder of the worktree.
  */
-export const addFeature = async (): Promise<string> =>
+export const addFeature = async () =>
   await addManaged(["--track", "-b", "feature/x"]);
 
 /**
@@ -133,7 +130,7 @@ export const addFeature = async (): Promise<string> =>
  *
  * @param teardown - The teardown policy.
  */
-export const setTeardown = (teardown: string): void => {
+export const setTeardown = (teardown: string) => {
   writeFileSync(
     path.join(active().sandbox.pluginData, "config.json"),
     JSON.stringify({ teardown })
@@ -146,7 +143,7 @@ export const setTeardown = (teardown: string): void => {
  * @param dir - The folder of the worktree.
  * @param log - The log file of the git calls.
  */
-export const expectKept = async (dir: string, log: string): Promise<void> => {
+export const expectKept = async (dir: string, log: string) => {
   expect(existsSync(dir)).toBeTruthy();
   await expect(
     git(active().repo.dir, "rev-parse", "--verify", "refs/heads/feature/x")

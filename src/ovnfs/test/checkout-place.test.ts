@@ -19,19 +19,11 @@ import { listCheckouts, openCheckout } from "@/ovnfs/ovnfs.ts";
 
 const FAKE_OVNFS = path.join(FIXTURE_BIN, "ovnfs");
 
-/**
- * Finishes the one checkout of the fake ovnfs, as a left checkout of `main`, on `branch` from `start`, with a branch step that does nothing. Gives the warnings.
- *
- * @param main - The folder of the main checkout.
- * @param branch - The branch that the left checkout gets.
- * @param start - The ref that the branch starts from.
- * @returns The warnings of `finishLeft`.
- */
 const finishLeftCheckout = async (
   main: string,
   branch: string,
   start: string
-): Promise<string[]> => {
+) => {
   const [left] = await listCheckouts(FAKE_OVNFS);
 
   return await finishLeft(
@@ -42,8 +34,7 @@ const finishLeftCheckout = async (
   );
 };
 
-/** A branch step that fails with `gh_failed` and the field `path`. */
-const failingStep = async (): Promise<void> => {
+const failingStep = async () => {
   await Promise.reject(
     new CliError("gh_failed", "no pull request", { path: "/p" })
   );
@@ -340,7 +331,7 @@ describe("checkout place", () => {
 
       const ran: string[] = [];
 
-      const step = async (at: string): Promise<void> => {
+      const step = async (at: string) => {
         ran.push(at);
         await git(at, "switch", "--quiet", "-c", "pr-7");
       };
@@ -393,7 +384,7 @@ describe("checkout place", () => {
         const repo = await tmpRepo("aoyama");
         const thrown = new Error("step broke");
 
-        const step = async (): Promise<void> => {
+        const step = async () => {
           await Promise.reject(thrown);
         };
 

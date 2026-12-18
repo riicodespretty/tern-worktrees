@@ -22,14 +22,17 @@ export interface ResolvedDir {
   owner: string | null;
 }
 
-const resolveDir = async (
-  all: readonly OvnfsCheckout[],
-  dir: string
-): Promise<ResolvedDir> => {
+const resolveDir = async (all: readonly OvnfsCheckout[], dir: string) => {
   const root = await repoRoot(sourceDirOf(all, expandHome(dir)));
 
   if (root === null) {
-    return { dir, name: null, origin: null, owner: null, root: null };
+    return {
+      dir,
+      name: null,
+      origin: null,
+      owner: null,
+      root: null,
+    } satisfies ResolvedDir;
   }
 
   const { github } = await readOrigin(root);
@@ -37,7 +40,7 @@ const resolveDir = async (
   const origin = github === null ? null : repoKey(github);
   const owner = github?.owner ?? null;
 
-  return { dir, name, origin, owner, root };
+  return { dir, name, origin, owner, root } satisfies ResolvedDir;
 };
 
 /**
@@ -48,9 +51,7 @@ const resolveDir = async (
  * @param args - The arguments of the command, which hold the directories to resolve.
  * @returns An object with `repos`, which holds one resolved repository for each directory in the order of the arguments.
  */
-export const run = async (
-  args: string[]
-): Promise<{ repos: ResolvedDir[] }> => {
+export const run = async (args: string[]) => {
   const { positionals } = parseArgs({
     args,
     allowPositionals: true,

@@ -16,7 +16,7 @@ import { run } from "@/commands/create/create.ts";
 let sandbox: Sandbox;
 let repo: RepoFixture;
 
-const expectNoWorktree = async (): Promise<void> => {
+const expectNoWorktree = async () => {
   await expect(
     git(repo.dir, "worktree", "list", "--porcelain")
   ).resolves.not.toContain(sandbox.wtHome);

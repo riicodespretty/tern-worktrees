@@ -23,7 +23,6 @@ import { blocksUnder, ls, ternBin } from "@/tern/tern.ts";
 
 import { within } from "./exit-wait.ts";
 import { buildRepo } from "./repo.fixture.ts";
-import type { RepoFixture } from "./repo.fixture.ts";
 
 const CLI = path.resolve(import.meta.dirname, "..", "bin", "tern-wt");
 const smokeName = `twt-smoke-${Math.floor(Date.now() / 1000)}`;
@@ -46,13 +45,13 @@ const env = {
 
 Object.assign(process.env, env);
 
-const check = (ok: boolean, message: string): void => {
+const check = (ok: boolean, message: string) => {
   if (!ok) {
     throw new Error(message);
   }
 };
 
-const cliWith = async <T>(opts: RunOptions, ...args: string[]): Promise<T> => {
+const cliWith = async <T>(opts: RunOptions, ...args: string[]) => {
   const result = await run([CLI, ...args], opts);
   check(
     result.status === 0,
@@ -63,10 +62,9 @@ const cliWith = async <T>(opts: RunOptions, ...args: string[]): Promise<T> => {
   return JSON.parse(result.stdout) as T;
 };
 
-const cli = async <T>(...args: string[]): Promise<T> =>
-  await cliWith<T>({}, ...args);
+const cli = async <T>(...args: string[]) => await cliWith<T>({}, ...args);
 
-const makeClone = async (): Promise<RepoFixture> => {
+const makeClone = async () => {
   const repo = await buildRepo(gitMust, tempRoot, smokeName, "smoke\n");
   await repo.pushBranch("feature/x");
 
@@ -75,20 +73,12 @@ const makeClone = async (): Promise<RepoFixture> => {
 
 const POLL_MS = 100;
 
-/**
- * Calls `ready` at an interval of {@link POLL_MS} until it gives true, at most `attempts` times. `seconds` is the total wait in seconds that the failure message shows.
- *
- * @param ready - The check that gives true when the wait can stop.
- * @param what - The text at the start of the failure message.
- * @param attempts - The maximum number of calls to `ready`.
- * @param seconds - The total wait in seconds that the failure message shows.
- */
 const waitFor = async (
   ready: () => boolean | Promise<boolean>,
   what: string,
   attempts = 50,
   seconds = (attempts * POLL_MS) / 1000
-): Promise<void> => {
+) => {
   if (await ready()) {
     return;
   }
@@ -98,15 +88,14 @@ const waitFor = async (
   await waitFor(ready, what, attempts - 1, seconds);
 };
 
-const waitForBlock = async (dir: string): Promise<void> => {
+const waitForBlock = async (dir: string) => {
   await waitFor(
     async () => blocksUnder(await ls(), dir).length > 0,
     `no block under ${dir}`
   );
 };
 
-/** Runs `create` two times on `feature/x` of a clone with setup commands, then runs `list` and `remove`. */
-const smoke = async (): Promise<void> => {
+const smoke = async () => {
   const repo = await makeClone();
   const clone = repo.dir;
   await gitMust(
@@ -176,7 +165,6 @@ const smoke = async (): Promise<void> => {
   );
 };
 
-/** The real ovnfs binary, the scratch folders and the env vars of the real-ovnfs step. */
 interface OvnfsScratch {
   bin: string;
   env: Record<string, string>;
@@ -186,17 +174,15 @@ interface OvnfsScratch {
   state: string;
 }
 
-/** True while a mount of the real-ovnfs step stays, so the smoke test keeps its scratch folder. */
 let mountLeft = false;
 
-/** Makes a repository with a submodule, opens a checkout of it with `create --issue`, then checks `list --all`, `remove` and `remove --force` against the real ovnfs. */
 const checkoutSmoke = async ({
   bin,
   env: ovnfsEnv,
   ghDir,
   mount,
   root,
-}: OvnfsScratch): Promise<void> => {
+}: OvnfsScratch) => {
   const opts = { env: ovnfsEnv };
   const subBase = path.join(root, "sub");
   const mainBase = path.join(root, "main");
@@ -311,8 +297,7 @@ const checkoutSmoke = async ({
   );
 };
 
-/** Runs {@link checkoutSmoke} with the real ovnfs on an `ovnfs serve` of its own, with its state and mount in the scratch folder, when `TERN_WT_SMOKE_OVNFS=1` and ovnfs is found. */
-const ovnfsSmoke = async (): Promise<void> => {
+const ovnfsSmoke = async () => {
   if (process.env.TERN_WT_SMOKE_OVNFS !== "1") {
     return;
   }
@@ -360,7 +345,7 @@ const ovnfsSmoke = async (): Promise<void> => {
     path.join(ghBin, "gh")
   );
 
-  const mounted = async (): Promise<string[]> => {
+  const mounted = async () => {
     const table = await run(["mount"]);
 
     return table.stdout.split("\n").filter((line) => line.includes(root));

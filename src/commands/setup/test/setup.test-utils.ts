@@ -28,7 +28,7 @@ let current: LinksSetup | null = null;
  *
  * @returns The sandbox, the home folder and the 2 link paths.
  */
-export const setUpLinks = (): LinksSetup => {
+export const setUpLinks = () => {
   const sandbox = useSandbox();
   const home = tempDir("home");
   vi.stubEnv("HOME", home);
@@ -45,7 +45,7 @@ export const setUpLinks = (): LinksSetup => {
  * @param target - The path to check.
  * @returns True when nothing is at the path.
  */
-export const isAbsent = (target: string): boolean => {
+export const isAbsent = (target: string) => {
   try {
     lstatSync(target);
 
@@ -65,7 +65,7 @@ export const isAbsent = (target: string): boolean => {
 export const expectedLinks = (
   binAction: string,
   skillAction: string = binAction
-): object[] => {
+) => {
   if (!current) {
     throw new Error("call setUpLinks before expectedLinks");
   }

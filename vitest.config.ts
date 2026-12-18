@@ -2,13 +2,13 @@ import path from "node:path";
 
 import { defineConfig } from "vite-plus";
 
-const envSet = (name: string): boolean => {
+const envSet = (name: string) => {
   const value = process.env[name];
 
   return value !== undefined && value !== "";
 };
 
-const reporters = (): string[] => {
+const reporters = () => {
   if (envSet("STRYKER_MUTATOR_WORKER")) {
     return ["dot"];
   }
