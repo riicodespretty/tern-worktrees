@@ -1,9 +1,12 @@
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
+import { open, readFile } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 import {
+  fifos,
   logGitCalls,
   tempDir,
   ternLog,
@@ -43,38 +46,35 @@ const sleeper: TernProcess = {
 
 let job: ChildProcess | null = null;
 
-/** A real `sh` that runs `sleep` in the background, and that `sleep`, in the form of `tern process`. */
+let jobInput: FileHandle | null = null;
+
+/** A real `sh` that runs `cat` in the background, and that `cat`, in the form of `tern process`. */
 interface BackgroundJob {
+  cat: TernProcess;
   sh: TernProcess;
-  sleep: TernProcess;
 }
 
 /**
- * Starts a real `sh` that runs `sleep` in the background, as an idle shell with a job does.
+ * Starts a real `sh` that runs `cat` in the background, as an idle shell with a job does. The shell writes the process id of `cat` to a FIFO,
+ * and `cat` opens a second FIFO after it starts, so the open of that FIFO for writing returns when `cat` runs.
  *
- * @returns The `sh` process and its `sleep` process, in the form of `tern process`.
+ * @returns The `sh` process and its `cat` process, in the form of `tern process`.
  */
-const startBackgroundJob = (): BackgroundJob => {
-  job = spawn("/bin/sh", ["-c", "sleep 30 & wait"], {
-    detached: true,
-    stdio: "ignore",
-  });
-  const shPid = String(job.pid);
-  spawnSync(
+const startBackgroundJob = async (): Promise<BackgroundJob> => {
+  const [input, pid] = fifos("input", "pid");
+
+  job = spawn(
     "/bin/sh",
-    ["-c", `until pgrep -x -P ${shPid} sleep >/dev/null; do sleep 0.01; done`],
-    { timeout: 5000 }
+    ["-c", 'cat "$1" & echo $! > "$2"; wait', "sh", input, pid],
+    { detached: true, stdio: "ignore" }
   );
 
-  const sleepPid = Number(
-    spawnSync("/usr/bin/pgrep", ["-x", "-P", shPid, "sleep"], {
-      encoding: "utf-8",
-    }).stdout.trim()
-  );
+  const catPid = await readFile(pid, "utf-8");
+  jobInput = await open(input, "w");
 
   return {
-    sh: { argv: ["sh"], cwd: null, name: "sh", pid: Number(shPid) },
-    sleep: { argv: ["sleep"], cwd: null, name: "sleep", pid: sleepPid },
+    cat: { argv: ["cat"], cwd: null, name: "cat", pid: Number(catPid.trim()) },
+    sh: { argv: ["sh"], cwd: null, name: "sh", pid: Number(job.pid) },
   };
 };
 
@@ -83,12 +83,14 @@ describe("remove command", () => {
     ({ repo } = await setUpRemoval());
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     if (job?.pid !== undefined) {
       process.kill(-job.pid, "SIGKILL");
     }
 
+    await jobInput?.close();
     job = null;
+    jobInput = null;
   });
 
   describe("idle and busy programs", () => {
@@ -241,17 +243,15 @@ describe("remove command", () => {
     ])(
       "refuses an idle shell that $name and runs a job in the background",
       async ({ foreground }) => {
-        const { sh, sleep } = startBackgroundJob();
+        const { cat, sh } = await startBackgroundJob();
         const dir = await addFeature();
         writeTernLs({ work: [dir] });
         writeProcess(1, foreground(sh), sh);
         await expect(cliJson(["remove", dir])).resolves.toMatchObject({
           error: {
-            blocks: [
-              { block: 1, process: reported(sleep), session: 1, tab: 1 },
-            ],
+            blocks: [{ block: 1, process: reported(cat), session: 1, tab: 1 }],
             code: "busy_tabs",
-            message: `Busy blocks: 1 in tab "tab" (sleep, pid ${sleep.pid}). Pass --close-busy-tabs to close them after the user agrees`,
+            message: `Busy blocks: 1 in tab "tab" (cat, pid ${cat.pid}). Pass --close-busy-tabs to close them after the user agrees`,
           },
         });
         expect(existsSync(dir)).toBeTruthy();

@@ -1,7 +1,10 @@
 import { cpSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
+import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
 import {
+  fifos,
   git,
   gitShim,
   logGitCalls,
@@ -166,6 +169,21 @@ const addWorktrees = async (names: string[]): Promise<string[]> =>
         ...(await addWorktrees(names.slice(1))),
       ];
 
+/**
+ * Reads `count` bytes from the FIFO `fifo`. A read waits until a writer writes a byte.
+ *
+ * @param fifo - The FIFO, open for reading and writing, so a read waits for a writer and does not see the end of the file.
+ * @param count - The count of bytes to read.
+ */
+const readBytes = async (fifo: FileHandle, count: number): Promise<void> => {
+  if (count === 0) {
+    return;
+  }
+
+  const { bytesRead } = await fifo.read(Buffer.alloc(count), 0, count);
+  await readBytes(fifo, count - bytesRead);
+};
+
 describe("list command with many worktrees", () => {
   beforeEach(async () => {
     ({ repo } = await setUpList());
@@ -177,23 +195,37 @@ describe("list command with many worktrees", () => {
     );
 
     const log = path.join(tempDir("concurrent-reads"), "reads.log");
-    await gitShim(`printf 'start\\n' >> '${log}'
-sleep 0.15
-printf 'end\\n' >> '${log}'`);
-    const result = await run(["--all"]);
-    let open = 0;
-    let peak = 0;
+    const [started, gate] = fifos("started", "gate");
 
-    for (const event of readLog(log)) {
-      open += event === "start" ? 1 : -1;
-      peak = Math.max(peak, open);
+    const startedFifo = await open(started, "r+");
+    const gateFifo = await open(gate, "r+");
+    await gitShim(`if [ "$3" = symbolic-ref ]; then
+printf 'start\\n' >> '${log}'
+printf x > '${started}'
+read -r line < '${gate}'
+printf 'end\\n' >> '${log}'
+fi`);
+
+    try {
+      const listing = run(["--all"]);
+      await readBytes(startedFifo, 8);
+      await gateFifo.write("go\n".repeat(dirs.length));
+      const result = await listing;
+      let reading = 0;
+      let peak = 0;
+
+      for (const event of readLog(log)) {
+        reading += event === "start" ? 1 : -1;
+        peak = Math.max(peak, reading);
+      }
+
+      expect(result.worktrees.map((worktree) => worktree.path)).toStrictEqual(
+        dirs
+      );
+      expect([peak, reading]).toStrictEqual([8, 0]);
+    } finally {
+      await startedFifo.close();
+      await gateFifo.close();
     }
-
-    expect(result.worktrees.map((worktree) => worktree.path)).toStrictEqual(
-      dirs
-    );
-    expect(peak).toBeGreaterThan(1);
-    expect(peak).toBeLessThanOrEqual(8);
-    expect(open).toBe(0);
   });
 });

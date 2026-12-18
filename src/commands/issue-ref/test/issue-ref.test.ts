@@ -1,30 +1,39 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { run } from "@/commands/issue-ref/issue-ref.ts";
+import { run as issueRef } from "@/commands/issue-ref/issue-ref.ts";
 
-/** The text that standard input holds for `issue-ref --stdin`, and the arguments of each read of it. */
-const stdin = vi.hoisted(() => {
-  const reads: unknown[][] = [];
+/** Standard input that holds `text`, and the count of its reads. */
+interface Stdin {
+  input: () => string;
+  reads: () => number;
+}
 
-  return { reads, text: "" };
-});
+/**
+ * Standard input that holds `text`. It counts each read.
+ *
+ * @param text - The text that standard input holds.
+ * @returns The reader of standard input and the count of its reads.
+ */
+const stdinWith = (text: string): Stdin => {
+  let reads = 0;
 
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const fs = await importOriginal();
+  return {
+    input: () => {
+      reads += 1;
 
-  // SAFETY: the mock gets the arguments of `readFileSync` and gives a string, as the call with an encoding does.
-  const readFileSync = ((...args: Parameters<typeof fs.readFileSync>) => {
-    if (args[0] !== 0) {
-      return fs.readFileSync(...args);
-    }
+      return text;
+    },
+    reads: () => reads,
+  };
+};
 
-    stdin.reads.push(args);
-
-    return stdin.text;
-  }) as typeof fs.readFileSync;
-
-  return { ...fs, readFileSync };
-});
+/**
+ * Runs `issue-ref` with `args` and an empty standard input.
+ *
+ * @param args - The arguments of `issue-ref`.
+ * @returns The output of `issue-ref`.
+ */
+const run = (args: string[]) => issueRef(args, stdinWith("").input);
 
 describe("issue-ref command", () => {
   it("returns the repository in lowercase for an issue URL", () => {
@@ -74,12 +83,11 @@ describe("issue-ref command", () => {
   );
 
   it("reads the text on standard input with --stdin, so no process list shows it", () => {
-    stdin.reads = [];
-    stdin.text = "https://github.com/ACME/App/issues/42";
-    expect(run(["--stdin"])).toStrictEqual({
+    const stdin = stdinWith("https://github.com/ACME/App/issues/42");
+    expect(issueRef(["--stdin"], stdin.input)).toStrictEqual({
       ref: { kind: "issue", number: "42", repo: "acme/app" },
     });
-    expect(stdin.reads).toStrictEqual([[0, "utf-8"]]);
+    expect(stdin.reads()).toBe(1);
   });
 
   it.each([
@@ -91,14 +99,17 @@ describe("issue-ref command", () => {
   ])(
     "reads the reference in %j, as echo or a here-string sends it with --stdin",
     (text, ref) => {
-      stdin.text = text;
-      expect(run(["--stdin"])).toStrictEqual({ ref });
+      expect(issueRef(["--stdin"], stdinWith(text).input)).toStrictEqual({
+        ref,
+      });
     }
   );
 
   it("reads no standard input for a text on the command line", () => {
-    stdin.reads = [];
-    run(["--", "#342"]);
-    expect(stdin.reads).toStrictEqual([]);
+    const stdin = stdinWith("#7");
+    expect(issueRef(["--", "#342"], stdin.input)).toStrictEqual({
+      ref: { kind: "issue", number: "342", repo: null },
+    });
+    expect(stdin.reads()).toBe(0);
   });
 });

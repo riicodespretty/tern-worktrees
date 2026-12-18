@@ -1,4 +1,7 @@
-import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
+import { readFile, writeFile } from "node:fs/promises";
+import { setImmediate } from "node:timers/promises";
+
+import { fifos, tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { CliError, must, run } from "@/core/proc.ts";
@@ -60,10 +63,26 @@ describe("proc", () => {
       ).resolves.toStrictEqual({ status: 5, stderr: "", stdout: "" });
     });
 
-    it("keeps multibyte text whole", async () => {
-      await expect(
-        run(["sh", "-c", 'printf "\\303"; sleep 0.05; printf "\\251 ok"'])
-      ).resolves.toStrictEqual({ status: 0, stderr: "", stdout: "é ok" });
+    it("keeps multibyte text whole when its bytes come in two chunks", async () => {
+      const [ready, gate] = fifos("ready", "gate");
+
+      const result = run([
+        "sh",
+        "-c",
+        'printf "\\303"; : > "$1"; read -r line < "$2"; printf "\\251 ok"',
+        "sh",
+        ready,
+        gate,
+      ]);
+
+      await readFile(ready);
+      await setImmediate();
+      await writeFile(gate, "go\n");
+      await expect(result).resolves.toStrictEqual({
+        status: 0,
+        stderr: "",
+        stdout: "é ok",
+      });
     });
 
     it("reports a process killed by a signal as status 1", async () => {

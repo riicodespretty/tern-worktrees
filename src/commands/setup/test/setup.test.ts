@@ -1,4 +1,3 @@
-import type { PathLike } from "node:fs";
 import {
   chmodSync,
   lstatSync,
@@ -13,10 +12,11 @@ import path from "node:path";
 
 import type { Sandbox } from "@test/sandbox.test-utils.ts";
 import { contract, tempDir, ternLog } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { run as setup } from "@/commands/setup/setup.ts";
+import { linkHost, run } from "@/commands/setup/setup.ts";
+import type { LinkHost, SetupResult } from "@/commands/setup/setup.ts";
 import {
   binTarget,
   expectedLinks,
@@ -29,25 +29,29 @@ import { CliError } from "@/core/proc.ts";
 type RaceCall = "accessSync" | "symlinkSync";
 
 /** A hook that runs in `accessSync` and `symlinkSync` before the call, where a second `setup` that runs at the same time can change a link. */
-const race = vi.hoisted(() => ({
-  before: (_call: string, _path: string): void => {},
-}));
+const race = {
+  before: (_call: RaceCall): void => {},
+};
 
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const fs = await importOriginal();
+/** The real file system calls of `setup`, each after the hook {@link race}. */
+const racingHost: LinkHost = {
+  access: (target, mode) => {
+    race.before("accessSync");
+    linkHost.access(target, mode);
+  },
+  symlink: (target, link) => {
+    race.before("symlinkSync");
+    linkHost.symlink(target, link);
+  },
+};
 
-  return {
-    ...fs,
-    accessSync: (target: PathLike, mode?: number): void => {
-      race.before("accessSync", String(target));
-      fs.accessSync(target, mode);
-    },
-    symlinkSync: (target: PathLike, link: PathLike): void => {
-      race.before("symlinkSync", String(link));
-      fs.symlinkSync(target, link);
-    },
-  };
-});
+/**
+ * Runs `setup` with `args` and the real file system calls of {@link racingHost}.
+ *
+ * @param args - The arguments of `setup`.
+ * @returns The output of `setup`.
+ */
+const setup = (args: string[]): SetupResult => run(args, () => "", racingHost);
 
 let sandbox: Sandbox;
 let home: string;

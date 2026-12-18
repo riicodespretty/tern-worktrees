@@ -10,7 +10,6 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import type { PathLike, RmOptions } from "node:fs";
 import path from "node:path";
 
 import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
@@ -18,41 +17,50 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CliError, run } from "@/core/proc.ts";
 import { rejection } from "@/core/test/proc.test-utils.ts";
-import { holdCheckout } from "@/ovnfs/checkout-place.ts";
+import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
+import type { LockHost } from "@/ovnfs/checkout-place.ts";
 
 /** The file system calls that {@link race} can run code before. */
 type FsCall = "link" | "read" | "rename" | "rm";
 
 /** A hook that runs before a file system call, where a second `create` that runs at the same time can change the lock first. */
-const race = vi.hoisted(() => ({
+const race = {
   before: (_call: FsCall, _path: string): void => {},
-}));
+};
 
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const fs = await importOriginal();
+/** The real file system calls of the lock, each after the hook {@link race}. */
+const racingHost: LockHost = {
+  ...lockHost,
+  link: (existing, target) => {
+    race.before("link", target);
+    lockHost.link(existing, target);
+  },
+  read: (file) => {
+    race.before("read", file);
 
-  return {
-    ...fs,
-    linkSync: (existing: PathLike, target: PathLike): void => {
-      race.before("link", String(target));
-      fs.linkSync(existing, target);
-    },
-    // SAFETY: the mock passes each argument on to `readFileSync`, so it keeps each overload of it.
-    readFileSync: ((file: PathLike, options?: BufferEncoding) => {
-      race.before("read", String(file));
+    return lockHost.read(file);
+  },
+  rename: (from, to) => {
+    race.before("rename", from);
+    lockHost.rename(from, to);
+  },
+  remove: (file, options) => {
+    race.before("rm", file);
+    lockHost.remove(file, options);
+  },
+};
 
-      return fs.readFileSync(file, options);
-    }) as typeof fs.readFileSync,
-    renameSync: (from: PathLike, to: PathLike): void => {
-      race.before("rename", String(from));
-      fs.renameSync(from, to);
-    },
-    rmSync: (target: PathLike, options?: RmOptions): void => {
-      race.before("rm", String(target));
-      fs.rmSync(target, options);
-    },
-  };
-});
+/**
+ * Runs {@link holdCheckout} with the real file system calls of {@link racingHost}.
+ *
+ * @param name - The name of the checkout to lock.
+ * @param work - The work that runs while this process holds the lock.
+ * @returns The value that `work` gives.
+ */
+const holdRacing = async <T>(
+  name: string,
+  work: (name: string) => Promise<T>
+): Promise<T> => await holdCheckout(name, work, racingHost);
 
 /**
  * The text of the lock that the running process `pid` holds: its process id, then its start time as `ps` gives it.
@@ -143,11 +151,11 @@ describe("the lock of a checkout", () => {
     it("refuses the checkout to a second holder while the first one works, and removes the lock when the work ends, also on a failure", async () => {
       const lock = lockOf("aoyama-feature-x");
 
-      const inner = await holdCheckout("aoyama-feature-x", async (name) => {
+      const inner = await holdRacing("aoyama-feature-x", async (name) => {
         expect(readFileSync(lock, "utf-8")).toBe(await holderText(process.pid));
 
         return await rejection(
-          holdCheckout(
+          holdRacing(
             name,
             giving(() => "second")
           )
@@ -160,7 +168,7 @@ describe("the lock of a checkout", () => {
         message: `${lock} holds the checkout aoyama-feature-x for the tern-wt process ${process.pid}`,
       });
       await expect(
-        holdCheckout("aoyama-feature-x", failingStep)
+        holdRacing("aoyama-feature-x", failingStep)
       ).rejects.toMatchObject({ code: "gh_failed" });
       expect(readdirSync(path.dirname(lock))).toStrictEqual([]);
     });
@@ -182,7 +190,7 @@ describe("the lock of a checkout", () => {
     ])("takes over a stale lock that names %s", async (_name, holder) => {
       const lock = writeLock("aoyama-feature-x", holder);
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => readFileSync(lock, "utf-8"))
         )
@@ -201,7 +209,7 @@ describe("the lock of a checkout", () => {
           rmSync(lock);
         });
         await expect(
-          holdCheckout(
+          holdRacing(
             "aoyama-feature-x",
             giving(() => "taken")
           )
@@ -221,7 +229,7 @@ describe("the lock of a checkout", () => {
           )
         );
       });
-      await holdCheckout(
+      await holdRacing(
         "aoyama-feature-x",
         giving(() => "held")
       );
@@ -235,7 +243,7 @@ describe("the lock of a checkout", () => {
         writeFileSync(lock, first);
       });
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => "second")
         )
@@ -252,7 +260,7 @@ describe("the lock of a checkout", () => {
     it("gives the result of the work when the lock is gone before the work ends", async () => {
       const lock = lockOf("aoyama-feature-x");
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => {
             rmSync(lock);
@@ -274,15 +282,13 @@ describe("the lock of a checkout", () => {
         return "done";
       });
 
-      await expect(holdCheckout("aoyama-feature-x", work)).resolves.toBe(
-        "done"
-      );
+      await expect(holdRacing("aoyama-feature-x", work)).resolves.toBe("done");
     });
 
     it("leaves a lock that a different holder wrote after the work removed the lock of this create", async () => {
       const lock = lockOf("aoyama-feature-x");
       const other = await holderText(1);
-      await holdCheckout(
+      await holdRacing(
         "aoyama-feature-x",
         giving(() => {
           rmSync(lock);
@@ -296,7 +302,7 @@ describe("the lock of a checkout", () => {
       const live = await holderText(1);
       const lock = writeLock("aoyama-feature-x", live);
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => "held")
         )
@@ -317,7 +323,7 @@ describe("the lock of a checkout", () => {
       vi.stubEnv("PATH", `${bin}:${process.env.PATH ?? ""}`);
       writeLock("aoyama-feature-x", `${ended}\nMon Jan  1 00:00:00 2001`);
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => "held")
         )
@@ -330,7 +336,7 @@ describe("the lock of a checkout", () => {
         throw Object.assign(new Error("disk failed"), { code: "EIO" });
       });
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => "held")
         )
@@ -345,7 +351,7 @@ describe("the lock of a checkout", () => {
 
       try {
         await expect(
-          holdCheckout(
+          holdRacing(
             "aoyama-feature-x",
             giving(() => "held")
           )
@@ -358,7 +364,7 @@ describe("the lock of a checkout", () => {
 
   describe("the lock folder", () => {
     it("keeps the locks in the folder locks of TERN_WT_HOME, which it makes with mode 700", async () => {
-      const seen = await holdCheckout(
+      const seen = await holdRacing(
         "aoyama-feature-x",
         giving(() => existsSync(lockOf("aoyama-feature-x")))
       );
@@ -380,7 +386,7 @@ describe("the lock of a checkout", () => {
       );
 
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => readFileSync(lock, "utf-8"))
         )
@@ -424,7 +430,7 @@ describe("the lock of a checkout", () => {
         const folder = lockFolder();
         prepare(folder);
         await expect(
-          holdCheckout(
+          holdRacing(
             "aoyama-feature-x",
             giving(() => "held")
           )
@@ -457,7 +463,7 @@ describe("the lock of a checkout", () => {
         mkdirSync(path.dirname(folder), { recursive: true });
         prepare(folder);
         await expect(
-          holdCheckout(
+          holdRacing(
             "aoyama-feature-x",
             giving(() => "held")
           )
@@ -495,7 +501,7 @@ describe("the lock of a checkout", () => {
           onceBefore("link", lock, effect);
         });
         await expect(
-          holdCheckout(
+          holdRacing(
             "aoyama-feature-x",
             giving(() => "held")
           )
@@ -517,7 +523,7 @@ describe("the lock of a checkout", () => {
         });
       });
       await expect(
-        holdCheckout(
+        holdRacing(
           "aoyama-feature-x",
           giving(() => "held")
         )
@@ -539,9 +545,7 @@ describe("the lock of a checkout", () => {
         return "done";
       });
 
-      await expect(holdCheckout("aoyama-feature-x", work)).resolves.toBe(
-        "done"
-      );
+      await expect(holdRacing("aoyama-feature-x", work)).resolves.toBe("done");
     });
 
     it("throws an error of the file system other than a missing lock when it reads the lock to remove it", async () => {
@@ -555,9 +559,9 @@ describe("the lock of a checkout", () => {
         return "done";
       });
 
-      await expect(
-        holdCheckout("aoyama-feature-x", work)
-      ).rejects.toMatchObject({ code: "EIO" });
+      await expect(holdRacing("aoyama-feature-x", work)).rejects.toMatchObject({
+        code: "EIO",
+      });
     });
   });
 });

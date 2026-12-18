@@ -9,17 +9,10 @@ import {
 import path from "node:path";
 
 import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { rejection } from "@/core/test/proc.test-utils.ts";
-import { holdCheckout } from "@/ovnfs/checkout-place.ts";
+import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
 
 /** The user id of the process. */
 const OWN_UID = process.getuid?.() ?? 0;
@@ -30,12 +23,14 @@ const AS_ROOT = OWN_UID === 0;
 /**
  * Runs `holdCheckout` with work that gives `held`.
  *
+ * @param host - The file system calls and the user id of the lock.
  * @returns The value that the work gives, which is `held`.
  */
-const hold = async (): Promise<string> =>
+const hold = async (host = lockHost): Promise<string> =>
   await holdCheckout(
     "aoyama-feature-x",
-    async () => await Promise.resolve("held")
+    async () => await Promise.resolve("held"),
+    host
   );
 
 /**
@@ -68,10 +63,6 @@ describe("the tern-wt folder of the checkout locks", () => {
     useSandbox();
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it("makes the tern-wt folder and each parent folder that is not there with mode 700", async () => {
     const parent = path.join(tempDir("fresh"), "parent");
     const home = path.join(parent, "home");
@@ -99,8 +90,9 @@ describe("the tern-wt folder of the checkout locks", () => {
 
   it("refuses a tern-wt folder of a different user, and makes no lock folder in it", async () => {
     const home = process.env.TERN_WT_HOME ?? "";
-    vi.spyOn(process, "getuid").mockReturnValue(OWN_UID + 1);
-    await expect(rejection(hold())).resolves.toMatchObject(conflictAt(home));
+    await expect(
+      rejection(hold({ ...lockHost, uid: () => OWN_UID + 1 }))
+    ).resolves.toMatchObject(conflictAt(home));
     expect(readdirSync(home)).toStrictEqual([]);
   });
 

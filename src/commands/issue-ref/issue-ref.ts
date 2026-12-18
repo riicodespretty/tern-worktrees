@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { CliError } from "@/core/proc.ts";
@@ -9,9 +8,10 @@ import { parseIssueRef, repoKey } from "@/core/repo-ref.ts";
  * comes on standard input, so no process list shows it. `repo` is the name with owner in lowercase, or null for a bare number.
  *
  * @param args - The command line arguments after `issue-ref`, with the reference text or the `--stdin` flag.
+ * @param input - The function that reads standard input. Only `--stdin` calls it.
  * @returns An object with `ref` that holds the `kind`, the number and lowercase `repo` of the reference, or null when the text is not a reference.
  */
-export const run = (args: string[]) => {
+export const run = (args: string[], input: () => string) => {
   const { positionals, values } = parseArgs({
     args,
     allowPositionals: true,
@@ -24,9 +24,7 @@ export const run = (args: string[]) => {
     throw new CliError("bad_args", "issue-ref needs one issue reference");
   }
 
-  const ref = parseIssueRef(
-    fromStdin ? readFileSync(0, "utf-8").trim() : positionals[0]
-  );
+  const ref = parseIssueRef(fromStdin ? input().trim() : positionals[0]);
 
   return {
     ref:
