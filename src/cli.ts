@@ -1,6 +1,6 @@
-import { loadConfig } from "./config.ts";
-import { CliError } from "./proc.ts";
-import { commandHelp, overview } from "./usage.ts";
+import { loadConfig } from "@/config.ts";
+import { CliError } from "@/proc.ts";
+import { commandHelp, overview } from "@/usage.ts";
 
 /** What the process prints and how it exits. */
 export interface CliResult {

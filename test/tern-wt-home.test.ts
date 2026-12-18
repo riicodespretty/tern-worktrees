@@ -3,8 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run as clone } from "../src/commands/clone.ts";
-import { run as create } from "../src/commands/create.ts";
+import { run as clone } from "@/commands/clone.ts";
+import { run as create } from "@/commands/create.ts";
+
 import {
   ghFixture,
   git,

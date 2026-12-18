@@ -1,14 +1,14 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { loadConfig } from "../config.ts";
-import { repoRoot } from "../git.ts";
-import { readOrigin } from "../github.ts";
-import { inspectItems } from "../inspection-pool.ts";
-import { knownCheckouts, sourceDirOf } from "../ovnfs.ts";
-import type { OvnfsCheckout } from "../ovnfs.ts";
-import { expandHome } from "../paths.ts";
-import { repoKey } from "../repo-ref.ts";
+import { loadConfig } from "@/config.ts";
+import { repoRoot } from "@/git.ts";
+import { readOrigin } from "@/github.ts";
+import { inspectItems } from "@/inspection-pool.ts";
+import { knownCheckouts, sourceDirOf } from "@/ovnfs.ts";
+import type { OvnfsCheckout } from "@/ovnfs.ts";
+import { expandHome } from "@/paths.ts";
+import { repoKey } from "@/repo-ref.ts";
 
 /**
  * The repository that holds a directory, with null values when the directory is not in a repository. `origin` is the name with owner of the

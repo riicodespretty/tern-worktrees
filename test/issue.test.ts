@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { issueBranchName } from "../src/issue.ts";
+import { issueBranchName } from "@/issue.ts";
 
 const fixLabels = ["bug", "fix", "regression", "hotfix"];
 

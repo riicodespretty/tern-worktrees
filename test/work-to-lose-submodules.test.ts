@@ -3,9 +3,10 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { gitRun } from "../src/git.ts";
-import { must } from "../src/proc.ts";
-import { guardWorkToLose } from "../src/work-to-lose.ts";
+import { gitRun } from "@/git.ts";
+import { must } from "@/proc.ts";
+import { guardWorkToLose } from "@/work-to-lose.ts";
+
 import {
   ALLOW_FILE_PROTOCOL,
   git,

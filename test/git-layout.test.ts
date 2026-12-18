@@ -3,7 +3,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { checkoutAt, repoRoot } from "../src/git.ts";
+import { checkoutAt, repoRoot } from "@/git.ts";
+
 import {
   git,
   logGitCalls,

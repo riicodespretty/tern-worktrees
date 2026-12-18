@@ -13,8 +13,8 @@ import {
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { realpathOfExistingPart, userHome } from "../paths.ts";
-import { CliError } from "../proc.ts";
+import { realpathOfExistingPart, userHome } from "@/paths.ts";
+import { CliError } from "@/proc.ts";
 
 /** What `setup` did to a symbolic link. */
 export type LinkAction = "created" | "kept" | "replaced";

@@ -5,7 +5,7 @@ import {
   parseGithubUrl,
   parseIssueRef,
   repoKey,
-} from "../src/repo-ref.ts";
+} from "@/repo-ref.ts";
 
 describe(nameWithOwner, () => {
   it("joins the owner and the name", () => {

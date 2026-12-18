@@ -2,11 +2,11 @@ import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { gitMust, gitRun, updateSubmodules } from "./git.ts";
-import type { Worktree } from "./git.ts";
-import { makeTernWtHome } from "./paths.ts";
-import { CliError } from "./proc.ts";
-import { guardWorkToLose } from "./work-to-lose.ts";
+import { gitMust, gitRun, updateSubmodules } from "@/git.ts";
+import type { Worktree } from "@/git.ts";
+import { makeTernWtHome } from "@/paths.ts";
+import { CliError } from "@/proc.ts";
+import { guardWorkToLose } from "@/work-to-lose.ts";
 
 /** The main checkout `root` of the repository, and the path segments that the options file lists as `rebuildable` for it. */
 export interface RelocateSite {

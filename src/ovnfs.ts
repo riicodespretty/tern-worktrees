@@ -1,12 +1,12 @@
 import path from "node:path";
 
-import type { Config } from "./config.ts";
-import { currentBranch, gitMust } from "./git.ts";
-import { inspectItems } from "./inspection-pool.ts";
-import { isJsonObject, isString } from "./json.ts";
-import { findExecutable } from "./omp.ts";
-import { isUnder, pathConflict, realpathOfExistingPart } from "./paths.ts";
-import { CliError, must } from "./proc.ts";
+import type { Config } from "@/config.ts";
+import { currentBranch, gitMust } from "@/git.ts";
+import { inspectItems } from "@/inspection-pool.ts";
+import { isJsonObject, isString } from "@/json.ts";
+import { findExecutable } from "@/omp.ts";
+import { isUnder, pathConflict, realpathOfExistingPart } from "@/paths.ts";
+import { CliError, must } from "@/proc.ts";
 
 /** A checkout that `ovnfs ls --json` lists: its name, its path in the ovnfs mount, `source`, the folder that it was opened on, and `git`, true for a git checkout. */
 export interface OvnfsCheckout {

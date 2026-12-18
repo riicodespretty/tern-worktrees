@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { ompSettings } from "./omp.ts";
-import { CliError } from "./proc.ts";
+import { ompSettings } from "@/omp.ts";
+import { CliError } from "@/proc.ts";
 
 /** The id of the plugin in Tern. */
 export const PLUGIN_ID = "tern-worktrees";

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { CliError, must, run } from "../src/proc.ts";
+import { CliError, must, run } from "@/proc.ts";
+
 import { tempDir, useSandbox } from "./helpers.ts";
 
 describe("proc", () => {

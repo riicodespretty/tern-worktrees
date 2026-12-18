@@ -3,8 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { gitSucceeds } from "../src/git.ts";
-import { guardWorkToLose } from "../src/work-to-lose.ts";
+import { gitSucceeds } from "@/git.ts";
+import { guardWorkToLose } from "@/work-to-lose.ts";
+
 import {
   git,
   ignoreGlobally,

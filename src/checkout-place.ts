@@ -20,11 +20,11 @@ import {
   heldCommits,
   isAncestor,
   originFetches,
-} from "./git.ts";
-import { openCheckout, removeCheckout } from "./ovnfs.ts";
-import { ternWtHome } from "./paths.ts";
-import { CliError, run } from "./proc.ts";
-import { guardCheckoutToFinish } from "./work-to-lose.ts";
+} from "@/git.ts";
+import { openCheckout, removeCheckout } from "@/ovnfs.ts";
+import { ternWtHome } from "@/paths.ts";
+import { CliError, run } from "@/proc.ts";
+import { guardCheckoutToFinish } from "@/work-to-lose.ts";
 
 /**
  * The start time of the process `pid`, as `ps -o lstart=` gives it, or null when no process runs with that id.

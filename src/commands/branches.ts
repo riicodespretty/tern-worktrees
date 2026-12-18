@@ -1,21 +1,21 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { loadConfig } from "../config.ts";
-import { fetchOrigin, gitMust, requireRepoRoot, worktrees } from "../git.ts";
-import type { Worktree } from "../git.ts";
-import { defaultBranch, listPullRequests, readOrigin } from "../github.ts";
+import { loadConfig } from "@/config.ts";
+import { fetchOrigin, gitMust, requireRepoRoot, worktrees } from "@/git.ts";
+import type { Worktree } from "@/git.ts";
+import { defaultBranch, listPullRequests, readOrigin } from "@/github.ts";
 import {
   checkoutHeads,
   knownCheckouts,
   managedCheckouts,
   sourceDirOf,
-} from "../ovnfs.ts";
-import type { CheckoutHead } from "../ovnfs.ts";
-import { worktreeOwner, worktreeRoot } from "../paths.ts";
-import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from "../paths.ts";
-import { CliError } from "../proc.ts";
-import type { GithubRepoRef } from "../repo-ref.ts";
+} from "@/ovnfs.ts";
+import type { CheckoutHead } from "@/ovnfs.ts";
+import { worktreeOwner, worktreeRoot } from "@/paths.ts";
+import type { WorktreeKind, WorktreeOwner, WorktreeRoot } from "@/paths.ts";
+import { CliError } from "@/proc.ts";
+import type { GithubRepoRef } from "@/repo-ref.ts";
 
 /** An open pull request of the repository. */
 export interface PullRequest {

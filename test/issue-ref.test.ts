@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "../src/commands/issue-ref.ts";
+import { run } from "@/commands/issue-ref.ts";
 
 /** The text that standard input holds for `issue-ref --stdin`, and the arguments of each read of it. */
 const stdin = vi.hoisted(() => {

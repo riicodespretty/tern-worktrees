@@ -23,8 +23,9 @@ import {
   worktreeOwner,
   worktreePath,
   worktreeRoot,
-} from "../src/paths.ts";
-import type { OmpDirsEnv, WorktreeRoot } from "../src/paths.ts";
+} from "@/paths.ts";
+import type { OmpDirsEnv, WorktreeRoot } from "@/paths.ts";
+
 import { ompLog, tempDir, useOmp, useSandbox } from "./helpers.ts";
 import type { Sandbox } from "./helpers.ts";
 

@@ -3,8 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "../src/commands/create.ts";
-import { gitSucceeds } from "../src/git.ts";
+import { run } from "@/commands/create.ts";
+import { gitSucceeds } from "@/git.ts";
+
 import {
   addFakeCheckout,
   ghFixture,

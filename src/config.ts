@@ -1,11 +1,11 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { isJsonObject, isString, isStringList } from "./json.ts";
-import { expandHome, pluginData } from "./paths.ts";
-import { CliError } from "./proc.ts";
-import { parseRepoRef, repoKey } from "./repo-ref.ts";
-import type { GithubRepoRef } from "./repo-ref.ts";
+import { isJsonObject, isString, isStringList } from "@/json.ts";
+import { expandHome, pluginData } from "@/paths.ts";
+import { CliError } from "@/proc.ts";
+import { parseRepoRef, repoKey } from "@/repo-ref.ts";
+import type { GithubRepoRef } from "@/repo-ref.ts";
 
 /** What closing a worktree tab removes: the worktree only, the worktree and its branch when merged, or the worktree and its branch. */
 export type Teardown =

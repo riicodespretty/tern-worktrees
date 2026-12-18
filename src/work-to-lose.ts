@@ -1,7 +1,7 @@
 import { closeSync, lstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 
-import { filesIn } from "./folder-files.ts";
+import { filesIn } from "@/folder-files.ts";
 import {
   commitsOffRemotes,
   dirtyFiles,
@@ -14,10 +14,10 @@ import {
   stashCommits,
   submodules,
   unpushedCommits,
-} from "./git.ts";
-import type { CommitId } from "./git.ts";
-import type { WorktreeKind } from "./paths.ts";
-import { CliError } from "./proc.ts";
+} from "@/git.ts";
+import type { CommitId } from "@/git.ts";
+import type { WorktreeKind } from "@/paths.ts";
+import { CliError } from "@/proc.ts";
 
 /** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
 export type Guarded = "recreating" | { removing: WorktreeKind };

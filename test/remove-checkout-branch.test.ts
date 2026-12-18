@@ -3,8 +3,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "../src/commands/remove.ts";
-import { must } from "../src/proc.ts";
+import { run } from "@/commands/remove.ts";
+import { must } from "@/proc.ts";
+
 import {
   addFakeCheckout,
   git,

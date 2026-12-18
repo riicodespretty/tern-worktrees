@@ -17,7 +17,8 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { holdCheckout } from "../src/checkout-place.ts";
+import { holdCheckout } from "@/checkout-place.ts";
+
 import { rejection, tempDir, useSandbox } from "./helpers.ts";
 
 /** The user id of the process. */

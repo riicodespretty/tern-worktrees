@@ -15,8 +15,9 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { holdCheckout } from "../src/checkout-place.ts";
-import { CliError, run } from "../src/proc.ts";
+import { holdCheckout } from "@/checkout-place.ts";
+import { CliError, run } from "@/proc.ts";
+
 import { rejection, tempDir, useSandbox } from "./helpers.ts";
 
 /** The file system calls that {@link race} can run code before. */

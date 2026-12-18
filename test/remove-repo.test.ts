@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { run } from "../src/commands/remove.ts";
+import { run } from "@/commands/remove.ts";
+
 import {
   git,
   managedPath,
