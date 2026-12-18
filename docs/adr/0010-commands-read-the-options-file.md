@@ -8,7 +8,7 @@ Status: Accepted
 
 ## Why
 
-The scouts of #66 rated it (C15) Speculative, and that pass kept only Strong candidates and candidates worth exploring (#66, Out of scope, D3). The refuter found that the tests get less from it than the spec said: the contract tests run through `main`, so most `config.json` writes in the tests stay. The change also needs `run` wrappers in `test/create.test.ts` and `test/remove.test.ts`, which are near `max-lines` (C15 spec §2, §3).
+The scouts of #66 rated it (C15) Speculative, and that pass kept only Strong candidates and candidates worth exploring (#66, Out of scope, D3). The refuter found that the tests get less from it than the spec said: the contract tests run through `main`, so most `config.json` writes in the tests stay. The change also needs `run` wrappers in `src/commands/create/test/create.test.ts` and `src/commands/remove/test/remove.test.ts`, which are near `max-lines` (C15 spec §2, §3).
 
 ## Reopen when
 

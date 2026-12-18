@@ -20,6 +20,26 @@ const reporters = (): string[] => {
   return ["default"];
 };
 
+const whitebox = {
+  extends: true,
+  test: {
+    environment: "node",
+    include: ["src/**/test/**/*.test.ts"],
+    name: "whitebox",
+    testTimeout: 30_000,
+  },
+};
+
+const blackbox = {
+  extends: true,
+  test: {
+    environment: "node",
+    include: ["test/*.blackbox.test.ts"],
+    name: "blackbox",
+    testTimeout: 30_000,
+  },
+};
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -29,7 +49,7 @@ export default defineConfig({
   },
   test: {
     coverage: {
-      exclude: ["src/bin.ts"],
+      exclude: ["src/bin.ts", "src/**/test/**"],
       ignoreClassMethods: ["constructor"],
       include: ["src/**/*.ts"],
       provider: "v8",
@@ -43,15 +63,8 @@ export default defineConfig({
       },
     },
     projects: [
-      {
-        extends: true,
-        test: {
-          environment: "node",
-          include: ["test/**/*.test.ts"],
-          name: "unit",
-          testTimeout: 30_000,
-        },
-      },
+      whitebox,
+      ...(envSet("STRYKER_MUTATOR_WORKER") ? [] : [blackbox]),
     ],
     reporters: reporters(),
   },
