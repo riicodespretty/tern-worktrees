@@ -76,7 +76,7 @@ interface MutationSummary {
   counts: StatusCounts;
 }
 
-const renderCoverage = (summaryPath: string): string => {
+const renderCoverage = (summaryPath: string) => {
   const summary = parse(
     CoverageSummarySchema,
     JSON.parse(readFileSync(summaryPath, "utf-8"))
@@ -143,7 +143,7 @@ const renderCoverage = (summaryPath: string): string => {
   return lines.join("\n");
 };
 
-const countStatus = (counts: StatusCounts, status: string): void => {
+const countStatus = (counts: StatusCounts, status: string) => {
   switch (status) {
     case "Killed": {
       counts.killed += 1;
@@ -179,7 +179,7 @@ const toSurvivor = (
     mutatorName: string;
     location: { start: { line: number } };
   }
-): Survivor => ({
+) => ({
   file: file.startsWith(root) ? file.slice(root.length) : file,
   line: mutant.location.start.line,
   mutator: mutant.mutatorName,
@@ -190,7 +190,7 @@ type MutationFiles = NonNullable<
   InferOutput<typeof MutationReportSchema>["files"]
 >;
 
-const tallyMutants = (files: MutationFiles, root: string): MutationSummary => {
+const tallyMutants = (files: MutationFiles, root: string) => {
   const counts: StatusCounts = {
     killed: 0,
     noCoverage: 0,
@@ -224,10 +224,10 @@ const tallyMutants = (files: MutationFiles, root: string): MutationSummary => {
     survivors,
     total,
     score: total ? (detected / total) * 100 : 100,
-  };
+  } satisfies MutationSummary;
 };
 
-const summariseMutation = (reportPaths: string[]): MutationSummary | null => {
+const summariseMutation = (reportPaths: string[]) => {
   if (
     reportPaths.length === 0 ||
     !reportPaths.every((reportPath) => existsSync(reportPath))
@@ -252,7 +252,7 @@ const summariseMutation = (reportPaths: string[]): MutationSummary | null => {
   return tallyMutants(files, root);
 };
 
-const renderMutation = (reportPaths: string[]): string => {
+const renderMutation = (reportPaths: string[]) => {
   const head = summariseMutation(reportPaths);
   const lines = ["## Mutation Test Report", ""];
 
@@ -305,7 +305,7 @@ const renderMutation = (reportPaths: string[]): string => {
   return lines.join("\n");
 };
 
-const emit = (markdown: string, out: string | undefined): void => {
+const emit = (markdown: string, out: string | undefined) => {
   if (out !== undefined && out !== "") {
     appendFileSync(out, `${markdown}\n`, "utf-8");
 
@@ -315,14 +315,14 @@ const emit = (markdown: string, out: string | undefined): void => {
   process.stdout.write(`${markdown}\n`);
 };
 
-const resolvePaths = (values: string[] | undefined, cwd: string): string[] =>
+const resolvePaths = (values: string[] | undefined, cwd: string) =>
   (values ?? [])
     .flatMap((value) => value.split(","))
     .map((value) => value.trim())
     .filter((value) => value !== "")
     .map((value) => path.resolve(cwd, value));
 
-const main = (): void => {
+const main = () => {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
     args: process.argv.slice(2),

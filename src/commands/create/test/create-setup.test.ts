@@ -29,14 +29,14 @@ let sandbox: Sandbox;
 let repo: RepoFixture;
 let originShimDir: string;
 
-const writeSetup = (setup: Record<string, string[]>): void => {
+const writeSetup = (setup: Record<string, string[]>) => {
   writeFileSync(
     path.join(sandbox.pluginData, "config.json"),
     JSON.stringify({ setup })
   );
 };
 
-const setupCalls = (): string[] =>
+const setupCalls = () =>
   ternLog().filter((line) => /^(?:run|wait) /u.test(line));
 
 describe("create command", () => {

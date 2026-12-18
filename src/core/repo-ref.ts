@@ -4,6 +4,12 @@ export interface GithubRepoRef {
   name: string;
 }
 
+interface IssueRef {
+  kind: "issue" | "pr";
+  number: string;
+  repo: GithubRepoRef | null;
+}
+
 const NAME_WITH_OWNER =
   /^(?<owner>[A-Za-z0-9][A-Za-z0-9._-]*)\/(?<name>(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*)$/u;
 
@@ -16,7 +22,7 @@ const GITHUB_URL =
  * @param repoRef - The GitHub owner and name of the repository.
  * @returns The `<owner>/<name>` text of the repository.
  */
-export const nameWithOwner = (repoRef: GithubRepoRef): string =>
+export const nameWithOwner = (repoRef: GithubRepoRef) =>
   `${repoRef.owner}/${repoRef.name}`;
 
 /**
@@ -25,7 +31,7 @@ export const nameWithOwner = (repoRef: GithubRepoRef): string =>
  * @param repoRef - The GitHub owner and name of the repository.
  * @returns The `<owner>/<name>` text of the repository in lowercase letters.
  */
-export const repoKey = (repoRef: GithubRepoRef): string =>
+export const repoKey = (repoRef: GithubRepoRef) =>
   nameWithOwner(repoRef).toLowerCase();
 
 /**
@@ -34,7 +40,7 @@ export const repoKey = (repoRef: GithubRepoRef): string =>
  * @param text - The text to read as `<owner>/<name>`.
  * @returns The owner and name from `text`, or null when `text` is not a valid `<owner>/<name>`.
  */
-export const parseRepoRef = (text: string): GithubRepoRef | null => {
+export const parseRepoRef = (text: string) => {
   const groups = NAME_WITH_OWNER.exec(text)?.groups;
 
   return groups ? { name: groups.name, owner: groups.owner } : null;
@@ -46,7 +52,7 @@ export const parseRepoRef = (text: string): GithubRepoRef | null => {
  * @param url - The remote URL of the repository.
  * @returns The owner and name from `url`, or null when `url` is not a GitHub URL.
  */
-export const parseGithubUrl = (url: string): GithubRepoRef | null => {
+export const parseGithubUrl = (url: string) => {
   const groups = GITHUB_URL.exec(url)?.groups;
 
   return groups ? { name: groups.name, owner: groups.owner } : null;
@@ -58,15 +64,13 @@ export const parseGithubUrl = (url: string): GithubRepoRef | null => {
  * @param text - The issue or pull request URL, or the issue number with an optional `#`.
  * @returns The repository, the number and the `kind` of the reference, or null when `text` is not a valid reference.
  */
-export const parseIssueRef = (
-  text: string
-): {
-  repo: GithubRepoRef | null;
-  number: string;
-  kind: "issue" | "pr";
-} | null => {
+export const parseIssueRef = (text: string) => {
   if (/^#?[1-9][0-9]*$/u.test(text)) {
-    return { kind: "issue", number: text.replace("#", ""), repo: null };
+    return {
+      kind: "issue",
+      number: text.replace("#", ""),
+      repo: null,
+    } satisfies IssueRef;
   }
 
   const groups =
@@ -81,10 +85,10 @@ export const parseIssueRef = (
   const repo = parseRepoRef(`${groups.owner}/${groups.name}`);
 
   return repo
-    ? {
+    ? ({
         kind: groups.kind === "pull" ? "pr" : "issue",
         number: groups.number,
         repo,
-      }
+      } satisfies IssueRef)
     : null;
 };

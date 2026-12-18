@@ -11,7 +11,6 @@ import { fetchOrigin } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout.ts";
 import { readOrigin } from "@/github/github.ts";
 import { issueStart, recordIssue } from "@/github/issue.ts";
-import type { SuggestedIssue } from "@/github/issue.ts";
 import { ompSettings } from "@/omp/omp.ts";
 import { checkoutBackend, knownCheckouts, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
@@ -32,7 +31,7 @@ interface CheckedOptions {
   source: Source;
 }
 
-const parse = (args: string[]): Options =>
+const parse = (args: string[]) =>
   parseArgs({
     args,
     options: {
@@ -47,7 +46,7 @@ const parse = (args: string[]): Options =>
     },
   }).values;
 
-const checkOptions = (options: Options): CheckedOptions => {
+const checkOptions = (options: Options) => {
   const { branch, pr, repo } = options;
 
   if (repo === undefined) {
@@ -59,7 +58,10 @@ const checkOptions = (options: Options): CheckedOptions => {
       throw badArgs("pass one of --branch, --pr or --issue");
     }
 
-    return { repo, source: { branch, isNew: options.new } };
+    return {
+      repo,
+      source: { branch, isNew: options.new },
+    } satisfies CheckedOptions;
   }
 
   if (branch !== undefined) {
@@ -74,7 +76,7 @@ const checkOptions = (options: Options): CheckedOptions => {
     throw badArgs(`bad pull request number ${pr}`);
   }
 
-  return { repo, source: { pr } };
+  return { repo, source: { pr } } satisfies CheckedOptions;
 };
 
 /**
@@ -88,14 +90,12 @@ const checkOptions = (options: Options): CheckedOptions => {
  * @param args - The command line arguments of `create`.
  * @returns The result of `create`, or the suggested issue branch for `--suggest`.
  */
-export const run = async (
-  args: string[]
-): Promise<CreateResult | SuggestedIssue> => {
+export const run = async (args: string[]) => {
   const options = parse(args);
   const config = loadConfig();
   let listing: Promise<OvnfsCheckout[]> | undefined;
 
-  const loadCheckouts = async (): Promise<OvnfsCheckout[]> => {
+  const loadCheckouts = async () => {
     listing ??= knownCheckouts(config);
 
     return await listing;
@@ -155,7 +155,7 @@ export const run = async (
   const setup =
     line === null ? null : { line, typed: await typeSetup(ctx, line, tab) };
 
-  return {
+  const result: CreateResult = {
     ...placed,
     ...issued,
     repo: root,
@@ -163,4 +163,6 @@ export const run = async (
     tab,
     warnings: ctx.warnings,
   };
+
+  return result;
 };

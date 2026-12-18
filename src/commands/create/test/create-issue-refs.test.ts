@@ -25,7 +25,7 @@ import { gitSucceeds } from "@/git/git.ts";
 let repo: RepoFixture;
 let cloneRoot = "";
 
-const checkoutOn = async (name: string, branch: string): Promise<string> => {
+const checkoutOn = async (name: string, branch: string) => {
   const checkout = await addFakeCheckout(repo.dir, name);
   await git(checkout, "switch", "--quiet", "-c", branch);
 

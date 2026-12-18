@@ -4,17 +4,7 @@ import path from "node:path";
 import { CliError } from "@/core/proc.ts";
 import { gitRun, gitMust, gitSucceeds, lines } from "@/git/git.ts";
 
-/**
- * The submodule paths in the `.gitmodules` file of the folder `base`, relative to `base`. Git runs in `top`.
- *
- * @param top - The directory that git runs in.
- * @param base - The folder that holds the `.gitmodules` file.
- * @returns The submodule paths, relative to `base`.
- */
-const gitmodulesPaths = async (
-  top: string,
-  base: string
-): Promise<string[]> => {
+const gitmodulesPaths = async (top: string, base: string) => {
   const result = await gitRun(
     top,
     "config",
@@ -31,10 +21,7 @@ const gitmodulesPaths = async (
     .map((entry) => entry.slice(entry.indexOf("\n") + 1));
 };
 
-const brokenGitfilesUnder = async (
-  top: string,
-  base: string
-): Promise<string[]> => {
+const brokenGitfilesUnder = async (top: string, base: string) => {
   const subs = await gitmodulesPaths(top, base);
 
   const found = await Promise.all(
@@ -46,39 +33,19 @@ const brokenGitfilesUnder = async (
         lstatSync(gitfile, { throwIfNoEntry: false })?.isFile() === true &&
         !(await gitSucceeds(subDir, "rev-parse", "--git-dir"));
 
-      return [
-        ...(broken ? [gitfile] : []),
-        ...(await brokenGitfilesUnder(top, subDir)),
-      ];
+      const nested: string[] = await brokenGitfilesUnder(top, subDir);
+
+      return [...(broken ? [gitfile] : []), ...nested];
     })
   );
 
   return found.flat();
 };
 
-/**
- * The `.git` files of the submodules of the worktree at `dir`, at each depth, that point to no git directory. It reads the submodule paths
- * from the `.gitmodules` files, so it also finds a submodule in a submodule with a broken `.git` file.
- *
- * @param dir - The directory of the worktree.
- * @returns The paths of the broken `.git` files.
- */
-const brokenSubmoduleGitfiles = async (dir: string): Promise<string[]> =>
+const brokenSubmoduleGitfiles = async (dir: string) =>
   await brokenGitfilesUnder(dir, dir);
 
-/**
- * Repairs the submodule `.git` files that omp clone mode copied into the worktree at `dir`. This copies the submodule git directories of the
- * main checkout (`.git/modules`) into the git directory of the worktree, copy-on-write where the file system can. Then it removes each broken
- * `.git` file. When the copy fails, the `.git` files stay and a `submodule repair failed:` warning tells why.
- *
- * @param root - The path of the main checkout.
- * @param dir - The directory of the worktree.
- * @returns A `submodule repair failed:` warning when the copy fails, else no warnings.
- */
-const repairClonedSubmodules = async (
-  root: string,
-  dir: string
-): Promise<string[]> => {
+const repairClonedSubmodules = async (root: string, dir: string) => {
   const broken = await brokenSubmoduleGitfiles(dir);
 
   if (broken.length === 0) {
@@ -120,14 +87,16 @@ const repairClonedSubmodules = async (
  * mode copied, then runs `git submodule update --init --recursive`. It gives the warnings in the sequence of the steps: the repair warning
  * first, then the update warning.
  *
+ * The repair finds the submodule `.git` files at each depth that point to no git directory. It reads the submodule paths from the
+ * `.gitmodules` files, so it also finds a submodule in a submodule with a broken `.git` file. It copies the submodule git directories of the
+ * main checkout (`.git/modules`) into the git directory of the worktree, copy-on-write where the file system can, then removes each broken
+ * `.git` file. When the copy fails, the `.git` files stay and a `submodule repair failed:` warning tells why.
+ *
  * @param root - The path of the main checkout of the worktree.
  * @param dir - The directory of the worktree.
  * @returns The warnings of the repair and update steps.
  */
-export const updateSubmodules = async (
-  root: string,
-  dir: string
-): Promise<string[]> => {
+export const updateSubmodules = async (root: string, dir: string) => {
   const warnings = await repairClonedSubmodules(root, dir);
 
   const result = await gitRun(
@@ -149,7 +118,7 @@ export const updateSubmodules = async (
  * @param dir - The directory of the worktree.
  * @returns The submodule paths, relative to `dir`.
  */
-export const submodules = async (dir: string): Promise<string[]> =>
+export const submodules = async (dir: string) =>
   lines(
     await gitMust(
       dir,
@@ -168,7 +137,7 @@ export const submodules = async (dir: string): Promise<string[]> =>
  * @param dir - The directory of the worktree.
  * @returns The paths of the submodule entries, relative to `dir`.
  */
-export const gitlinks = async (dir: string): Promise<string[]> => {
+export const gitlinks = async (dir: string) => {
   const output = await gitMust(dir, "ls-files", "-z", "--stage");
 
   const links = output
@@ -199,7 +168,7 @@ export const recordedSubmoduleCommit = async (
   dir: string,
   revision: string,
   sub: string
-): Promise<string | null> => {
+) => {
   const result = await gitRun(
     dir,
     "ls-tree",

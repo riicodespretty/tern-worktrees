@@ -22,7 +22,7 @@ export interface CheckoutRemovalSetup {
 
 let current: CheckoutRemovalSetup | null = null;
 
-const active = (): CheckoutRemovalSetup => {
+const active = () => {
   if (!current) {
     throw new Error("call setUpCheckoutRemoval before the checkout helpers");
   }
@@ -36,7 +36,7 @@ const active = (): CheckoutRemovalSetup => {
  *
  * @returns The sandbox, the repository and the folder that holds the checkouts.
  */
-export const setUpCheckoutRemoval = async (): Promise<CheckoutRemovalSetup> => {
+export const setUpCheckoutRemoval = async () => {
   const sandbox = useSandbox();
   const repo = await tmpRepo("aoyama");
   await repo.pushBranch("feature/x");
@@ -51,7 +51,6 @@ export const setUpCheckoutRemoval = async (): Promise<CheckoutRemovalSetup> => {
 /** The name of the checkout of `feature/x`. */
 export const NAME = "aoyama-feature-x";
 
-/** The git calls that read the main checkout. Each other call in the main checkout writes to it. */
 const READS = [
   "rev-parse",
   "rev-list",
@@ -68,7 +67,7 @@ const READS = [
  *
  * @param teardown - The teardown policy.
  */
-export const setTeardown = (teardown: string): void => {
+export const setTeardown = (teardown: string) => {
   writeFileSync(
     path.join(active().sandbox.pluginData, "config.json"),
     JSON.stringify({ teardown })
@@ -82,10 +81,7 @@ export const setTeardown = (teardown: string): void => {
  * @param name - The name of the checkout in the `ovnfs` mount.
  * @returns The folder of the new checkout.
  */
-export const openCheckout = async (
-  switchArgs: string[] = [],
-  name = NAME
-): Promise<string> => {
+export const openCheckout = async (switchArgs: string[] = [], name = NAME) => {
   const dir = await addFakeCheckout(active().repo.dir, name);
 
   if (switchArgs.length > 0) {
@@ -102,10 +98,7 @@ export const openCheckout = async (
  * @param message - The message of the commit.
  * @returns The short hash of the new commit.
  */
-export const commitIn = async (
-  dir: string,
-  message = "wip"
-): Promise<string> => {
+export const commitIn = async (dir: string, message = "wip") => {
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", message);
   const short = await git(dir, "rev-parse", "--short", "HEAD");
 
@@ -117,7 +110,7 @@ export const commitIn = async (
  *
  * @returns The refs, the status and the local config of the main checkout, one text for each.
  */
-export const mainSnapshot = async (): Promise<string[]> => {
+export const mainSnapshot = async () => {
   const { repo } = active();
   const config = await git(repo.dir, "config", "--local", "--list");
 
@@ -137,7 +130,7 @@ export const mainSnapshot = async (): Promise<string[]> => {
  * @param log - The path of the log file that holds the git calls.
  * @returns The git calls that write to the main checkout, without the `-C <dir>` part.
  */
-export const mainWrites = (log: string): string[] => {
+export const mainWrites = (log: string) => {
   const prefix = `-C ${active().repo.dir} `;
 
   return readLog(log)
@@ -155,5 +148,4 @@ export const mainWrites = (log: string): string[] => {
  *
  * @returns True when the fake ovnfs logged an `rm` call.
  */
-export const rmLogged = (): boolean =>
-  ovnfsLog().some((line) => line.startsWith("rm "));
+export const rmLogged = () => ovnfsLog().some((line) => line.startsWith("rm "));

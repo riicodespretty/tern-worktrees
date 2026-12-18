@@ -8,22 +8,10 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 const NEEDS_ONE = "issue-ref needs one issue reference";
 
-/**
- * The standard output of `issue-ref` for the reference `ref`.
- *
- * @param ref - The reference that `issue-ref` reads, or null.
- * @returns One JSON line with `ref`.
- */
 const refLine = (
   ref: { kind: string; number: string; repo: string | null } | null
-): string => `${JSON.stringify({ ref })}\n`;
+) => `${JSON.stringify({ ref })}\n`;
 
-/**
- * Runs `bin/tern-wt` with `args` and a standard input that stays open, so a process that reads it does not end.
- *
- * @param args - The arguments that `bin/tern-wt` gets.
- * @returns The exit status and standard output of the process.
- */
 const spawnWithOpenStdin = async (args: string[]) => {
   const child = spawn(path.join(REPO_DIR, "bin", "tern-wt"), args, {
     stdio: ["pipe", "pipe", "ignore"],

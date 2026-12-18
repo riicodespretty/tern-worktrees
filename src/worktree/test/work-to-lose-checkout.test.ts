@@ -14,13 +14,7 @@ import { rejection } from "@/core/test/proc.test-utils.ts";
 import { gitSucceeds } from "@/git/git.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
-/**
- * Commits in `dir` and gives the short hash of the commit.
- *
- * @param dir - The folder of the checkout that gets the empty commit.
- * @returns The short hash of the new commit.
- */
-const commitIn = async (dir: string): Promise<string> => {
+const commitIn = async (dir: string) => {
   await git(dir, "commit", "--quiet", "--allow-empty", "-m", "local only");
   const short = await git(dir, "rev-parse", "--short", "HEAD");
 

@@ -8,7 +8,6 @@ import {
   useGithubOrigin,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import type { RepoFixture } from "@test/sandbox.test-utils.ts";
 
 /** The URL of issue 342 of `virtusize/aoyama`. */
 export const url = "https://github.com/virtusize/aoyama/issues/342";
@@ -22,7 +21,7 @@ export const VIEW =
  *
  * @param extra - The fields that replace the fields of the open bug.
  */
-export const view = (extra = {}): void => {
+export const view = (extra = {}) => {
   ghFixture(
     [
       "issue",
@@ -50,10 +49,7 @@ export const view = (extra = {}): void => {
  *
  * @returns The clone root and the repository.
  */
-export const setUpIssue = async (): Promise<{
-  cloneRoot: string;
-  repo: RepoFixture;
-}> => {
+export const setUpIssue = async () => {
   const { pluginData } = useSandbox();
   const cloneRoot = tempDir("clones");
   writeFileSync(

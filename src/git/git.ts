@@ -1,5 +1,5 @@
 import { CliError, must, run } from "@/core/proc.ts";
-import type { RunOptions, RunResult } from "@/core/proc.ts";
+import type { RunOptions } from "@/core/proc.ts";
 import { filesIn, hasSegmentIn } from "@/git/folder-files.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
@@ -19,10 +19,8 @@ export interface Worktree {
  * @param args - The arguments that git gets after `-C <dir>`.
  * @returns The exit status, standard output and standard error of git.
  */
-export const gitRun = async (
-  dir: string,
-  ...args: string[]
-): Promise<RunResult> => await run(["git", "-C", dir, ...args]);
+export const gitRun = async (dir: string, ...args: string[]) =>
+  await run(["git", "-C", dir, ...args]);
 
 /**
  * Like {@link gitMust}, but runs git with `opts`: the env vars that git gets and the text that it reads on its standard input. Pass `undefined` for the defaults.
@@ -36,8 +34,7 @@ export const gitMustWith = async (
   opts: RunOptions | undefined,
   dir: string,
   ...args: string[]
-): Promise<string> =>
-  await must(["git", "-C", dir, ...args], "git_failed", opts);
+) => await must(["git", "-C", dir, ...args], "git_failed", opts);
 
 /**
  * Runs `git -C <dir> <args>` and returns its standard output. Throws `git_failed` when git exits with a status other than 0.
@@ -46,10 +43,8 @@ export const gitMustWith = async (
  * @param args - The arguments that git gets after `-C <dir>`.
  * @returns The standard output of git.
  */
-export const gitMust = async (
-  dir: string,
-  ...args: string[]
-): Promise<string> => await gitMustWith(undefined, dir, ...args);
+export const gitMust = async (dir: string, ...args: string[]) =>
+  await gitMustWith(undefined, dir, ...args);
 
 /**
  * Tells if `git -C <dir> <args>` exits with status 0.
@@ -58,10 +53,7 @@ export const gitMust = async (
  * @param args - The arguments that git gets after `-C <dir>`.
  * @returns True when git exits with status 0.
  */
-export const gitSucceeds = async (
-  dir: string,
-  ...args: string[]
-): Promise<boolean> => {
+export const gitSucceeds = async (dir: string, ...args: string[]) => {
   const result = await gitRun(dir, ...args);
 
   return result.status === 0;
@@ -74,7 +66,7 @@ export const gitSucceeds = async (
  * @param ref - The ref to look for.
  * @returns True when `ref` names an object in the repository.
  */
-export const hasRef = async (dir: string, ref: string): Promise<boolean> =>
+export const hasRef = async (dir: string, ref: string) =>
   await gitSucceeds(dir, "rev-parse", "--verify", "--quiet", ref);
 
 /**
@@ -83,18 +75,10 @@ export const hasRef = async (dir: string, ref: string): Promise<boolean> =>
  * @param output - The text that git printed.
  * @returns Each line that is not empty.
  */
-export const lines = (output: string): string[] =>
+export const lines = (output: string) =>
   output.split("\n").filter((line) => line !== "");
 
-/**
- * Tells if the fetch refspec `spec` writes the ref `ref`: its destination, the text after its `:`, is `ref`, or is a pattern with one `*` that
- * `ref` matches. The `*` can stand for no text. A refspec with no `:` has no destination, so it writes no ref.
- *
- * @param spec - The fetch refspec.
- * @param ref - The ref to match against the destination of the refspec.
- * @returns True when the refspec writes `ref`.
- */
-const writesRef = (spec: string, ref: string): boolean => {
+const writesRef = (spec: string, ref: string) => {
   const [, destination] = spec.split(":");
 
   if (!destination) {
@@ -113,15 +97,14 @@ const writesRef = (spec: string, ref: string): boolean => {
 /**
  * Tells if a fetch of `origin` in the repository at `dir` writes the ref `ref`: a fetch refspec of `remote.origin.fetch` has `ref` as its
  * destination. It gives false when a refspec starts with `^`, which keeps refs out of the fetch, and when `origin` has no fetch refspec.
+ * The destination is the text after the `:` of a refspec. A refspec writes `ref` when its destination is `ref`, or is a pattern with one `*`
+ * that `ref` matches, where the `*` can stand for no text. A refspec with no `:` has no destination, so it writes no ref.
  *
  * @param dir - The directory of the repository.
  * @param ref - The ref that the fetch can write.
  * @returns True when a fetch of `origin` writes `ref`.
  */
-export const originFetches = async (
-  dir: string,
-  ref: string
-): Promise<boolean> => {
+export const originFetches = async (dir: string, ref: string) => {
   const config = await gitRun(
     dir,
     "config",
@@ -145,11 +128,7 @@ export const originFetches = async (
  * @param of - The commit that can be the descendant.
  * @returns True when `commit` is an ancestor of `of` or the same commit.
  */
-export const isAncestor = async (
-  dir: string,
-  commit: string,
-  of: string
-): Promise<boolean> =>
+export const isAncestor = async (dir: string, commit: string, of: string) =>
   await gitSucceeds(dir, "merge-base", "--is-ancestor", commit, of);
 
 /**
@@ -158,10 +137,7 @@ export const isAncestor = async (
  * @param dir - The directory of the repository.
  * @param branch - The branch name to check.
  */
-export const requireBranchName = async (
-  dir: string,
-  branch: string
-): Promise<void> => {
+export const requireBranchName = async (dir: string, branch: string) => {
   if (!(await gitSucceeds(dir, "check-ref-format", "--branch", branch))) {
     throw new CliError("bad_args", `bad branch name ${branch}`);
   }
@@ -173,7 +149,7 @@ export const requireBranchName = async (
  * @param dir - The directory of the checkout.
  * @returns The name of the branch, or null for a detached `HEAD`.
  */
-export const currentBranch = async (dir: string): Promise<string | null> => {
+export const currentBranch = async (dir: string) => {
   const result = await gitRun(dir, "symbolic-ref", "-q", "HEAD");
   const ref = result.stdout.trim();
 
@@ -187,7 +163,7 @@ export const currentBranch = async (dir: string): Promise<string | null> => {
  * @param rev - The revision that names the commit.
  * @returns The full hash of the commit.
  */
-export const commitOf = async (dir: string, rev: string): Promise<string> => {
+export const commitOf = async (dir: string, rev: string) => {
   const stdout = await gitMust(dir, "rev-parse", "--verify", `${rev}^{commit}`);
 
   return stdout.trim();
@@ -200,10 +176,7 @@ export const commitOf = async (dir: string, rev: string): Promise<string> => {
  * @param rev - The revision that names the commit.
  * @returns The full hash of the commit, or null.
  */
-export const commitIfAny = async (
-  dir: string,
-  rev: string
-): Promise<string | null> => {
+export const commitIfAny = async (dir: string, rev: string) => {
   const result = await gitRun(
     dir,
     "rev-parse",
@@ -223,10 +196,7 @@ export const commitIfAny = async (
  * @param prune - True to remove the tracking branches of deleted branches.
  * @returns A `fetch failed:` warning, or null when the fetch succeeds.
  */
-export const fetchOrigin = async (
-  root: string,
-  prune: boolean
-): Promise<string | null> => {
+export const fetchOrigin = async (root: string, prune: boolean) => {
   const result = await gitRun(
     root,
     "fetch",
@@ -237,11 +207,7 @@ export const fetchOrigin = async (
   return result.status === 0 ? null : `fetch failed: ${result.stderr.trim()}`;
 };
 
-const parseWorktree = (
-  record: string,
-  index: number,
-  root: string
-): Worktree => {
+const parseWorktree = (record: string, index: number, root: string) => {
   const [first, ...fields] = record.split("\0");
   const main = index === 0;
 
@@ -279,7 +245,7 @@ const parseWorktree = (
  * @param root - The path of the main checkout.
  * @returns The worktrees, with the main checkout first.
  */
-export const worktrees = async (root: string): Promise<Worktree[]> => {
+export const worktrees = async (root: string) => {
   const output = await gitMust(root, "worktree", "list", "--porcelain", "-z");
 
   return output
@@ -288,7 +254,7 @@ export const worktrees = async (root: string): Promise<Worktree[]> => {
     .map((record, index) => parseWorktree(record, index, root));
 };
 
-const statusArgs = (ignoreSubmodules: "all" | "none"): string[] => [
+const statusArgs = (ignoreSubmodules: "all" | "none") => [
   "status",
   "--porcelain",
   "--untracked-files=all",
@@ -302,7 +268,7 @@ const statusArgs = (ignoreSubmodules: "all" | "none"): string[] => [
  * @param dir - The directory of the worktree.
  * @returns The `git status --porcelain` lines.
  */
-export const dirtyFiles = async (dir: string): Promise<string[]> =>
+export const dirtyFiles = async (dir: string) =>
   lines(await gitMust(dir, ...statusArgs("none")));
 
 /** The number of changed files of the worktree at `dir`, and `error`, the git error when git cannot count them, else null. */
@@ -318,7 +284,7 @@ export interface ChangedCount {
  * @param dir - The directory of the worktree.
  * @returns The count of changed files and the git error, or null.
  */
-export const changedFileCount = async (dir: string): Promise<ChangedCount> => {
+export const changedFileCount = async (dir: string) => {
   const full = await gitRun(dir, ...statusArgs("none"));
 
   if (full.status === 0) {
@@ -345,7 +311,7 @@ export const changedFileCount = async (dir: string): Promise<ChangedCount> => {
 export const ignoredEntries = async (
   dir: string,
   rebuildable: readonly string[]
-): Promise<string[]> => {
+) => {
   const output = await gitMust(
     dir,
     "ls-files",
@@ -360,7 +326,7 @@ export const ignoredEntries = async (
     .split("\0")
     .filter((entry) => entry !== "" && !hasSegmentIn(entry, rebuildable));
 
-  const holdsListedEntries = (folder: string): boolean =>
+  const holdsListedEntries = (folder: string) =>
     entries.some((entry) => entry !== folder && entry.startsWith(folder));
 
   return entries.flatMap((entry) => {

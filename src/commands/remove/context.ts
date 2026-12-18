@@ -51,7 +51,7 @@ export const warnOnCliError = async <T>(
   label: string,
   fallback: T,
   action: () => Promise<T>
-): Promise<T> => {
+) => {
   try {
     return await action();
   } catch (error) {

@@ -58,12 +58,6 @@ export const COMMAND_USAGE = {
   },
 } as const satisfies Readonly<Record<string, CommandUsage>>;
 
-/**
- * Tells if `name` is a command with help.
- *
- * @param name - The name to look up in `COMMAND_USAGE`.
- * @returns True when `name` is a key of `COMMAND_USAGE`.
- */
 const isCommand = (name: string): name is keyof typeof COMMAND_USAGE =>
   Object.hasOwn(COMMAND_USAGE, name);
 
@@ -72,7 +66,7 @@ const isCommand = (name: string): name is keyof typeof COMMAND_USAGE =>
  *
  * @returns The help text that lists each command with its summary.
  */
-export const overview = (): string => {
+export const overview = () => {
   const width = Math.max(
     ...Object.keys(COMMAND_USAGE).map((name) => name.length)
   );
@@ -90,7 +84,7 @@ export const overview = (): string => {
  * @param name - The name of the command that the help is for.
  * @returns The summary and usage lines of the command, or `null` when `name` is not a command.
  */
-export const commandHelp = (name: string): string | null => {
+export const commandHelp = (name: string) => {
   if (!isCommand(name)) {
     return null;
   }

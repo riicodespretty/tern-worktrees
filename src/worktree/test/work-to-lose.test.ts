@@ -17,14 +17,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { rejection } from "@/core/test/proc.test-utils.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
-/**
- * A worktree and a main checkout with ignored files: a copy with the same bytes (`key.pem`, and `full.bin` of two full chunks), a changed `.env`,
- * a file that only the worktree holds, a symbolic link to the file at the same path in the main checkout, a file that is a directory in the main
- * checkout, and a file with a different last chunk.
- *
- * @returns The folder of the worktree as `dir` and the folder of the main checkout as `main`.
- */
-const copiesOfMain = async (): Promise<{ dir: string; main: string }> => {
+const copiesOfMain = async () => {
   await ignoreGlobally(".env", "*.pem", "*.bin", "secrets");
   const chunk = 64 * 1024;
   const full = Buffer.alloc(chunk * 2, 7);

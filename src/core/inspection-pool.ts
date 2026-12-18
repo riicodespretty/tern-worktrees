@@ -1,4 +1,3 @@
-/** The most items that {@link inspectItems} examines at the same time. */
 const INSPECTIONS = 8;
 
 /**
@@ -12,11 +11,11 @@ const INSPECTIONS = 8;
 export const inspectItems = async <Item, Result>(
   items: readonly Item[],
   inspect: (item: Item) => Promise<Result>
-): Promise<Result[]> => {
+) => {
   const results: Result[] = [];
   let next = 0;
 
-  const worker = async (): Promise<void> => {
+  const worker = async () => {
     if (next >= items.length) {
       return;
     }

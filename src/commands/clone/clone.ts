@@ -12,7 +12,7 @@ export type CloneResult = GithubClone;
  * @param args - The arguments of the command, with the `owner/name` of the repository.
  * @returns The path of the clone and if this command cloned it.
  */
-export const run = async (args: string[]): Promise<CloneResult> => {
+export const run = async (args: string[]) => {
   const { positionals } = parseArgs({
     args,
     allowPositionals: true,

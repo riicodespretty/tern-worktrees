@@ -26,7 +26,7 @@ import {
 let repo: RepoFixture;
 let sandbox: Sandbox;
 
-const writeProcessRaw = (block: number, body: string): void => {
+const writeProcessRaw = (block: number, body: string) => {
   writeFileSync(path.join(sandbox.ternDir, `process-${block}.json`), body);
 };
 

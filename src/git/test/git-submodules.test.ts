@@ -12,26 +12,14 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { updateSubmodules } from "@/git/submodules.ts";
 
-/**
- * Makes the folder `dir` with a `.git` file that points to no git directory, and gives the path of that file.
- *
- * @param dir - The folder that gets the broken `.git` file.
- * @returns The path of the broken `.git` file.
- */
-const brokenGitfile = (dir: string): string => {
+const brokenGitfile = (dir: string) => {
   mkdirSync(dir, { recursive: true });
   writeFileSync(path.join(dir, ".git"), "gitdir: ../nowhere\n");
 
   return path.join(dir, ".git");
 };
 
-/**
- * Writes into the repository `dir` broken submodule `.git` files at `lib/a` and `lib/a/n`, a `.git` file at `not-a-path` that no `.gitmodules` names, a `valid` checkout, and a `.gitmodules` entry `missing` with no directory. Gives the paths of the two broken files.
- *
- * @param dir - The directory of the repository that gets the broken submodules.
- * @returns The paths of the broken `.git` files at `lib/a` and `lib/a/n`.
- */
-const brokenSubmodules = async (dir: string): Promise<string[]> => {
+const brokenSubmodules = async (dir: string) => {
   const outer = brokenGitfile(path.join(dir, "lib", "a"));
   const inner = brokenGitfile(path.join(dir, "lib", "a", "n"));
   brokenGitfile(path.join(dir, "not-a-path"));

@@ -4,10 +4,6 @@ import path from "node:path";
 import { CliError } from "@/core/proc.ts";
 import { gitRun, lines } from "@/git/git.ts";
 
-/**
- * What `git rev-parse` tells of a directory. A field is undefined where git prints no line for it: each field for a folder in no repository, and
- * `topLevel` where git has no work tree, in a git folder or a bare repository. `bare` is false for a folder in no repository.
- */
 interface Layout {
   bare: boolean;
   commonDir: string | undefined;
@@ -15,13 +11,7 @@ interface Layout {
   topLevel: string | undefined;
 }
 
-/**
- * The {@link Layout} of `dir`. git prints the lines that it can and then stops, so it fails with partial output in a git folder: the exit status tells nothing more.
- *
- * @param dir - The directory that git examines.
- * @returns The layout that `git rev-parse` tells for `dir`.
- */
-const layoutAt = async (dir: string): Promise<Layout> => {
+const layoutAt = async (dir: string) => {
   const result = await gitRun(
     dir,
     "rev-parse",
@@ -37,21 +27,12 @@ const layoutAt = async (dir: string): Promise<Layout> => {
   return { bare: bare === "true", commonDir, gitDir, topLevel };
 };
 
-/**
- * The main checkout of a {@link Layout}, or null. The rules apply in this order:
- * 1. A folder in no repository, and a bare repository, have none.
- * 2. When the common git folder is `<top>/.git`, the main checkout is `<top>`.
- * 3. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that folder has the name `.git`, else none.
- * 4. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
- *
- * @returns The path of the main checkout, or null.
- */
 const mainCheckoutOf = async ({
   bare,
   commonDir,
   gitDir,
   topLevel,
-}: Layout): Promise<string | null> => {
+}: Layout) => {
   if (bare || commonDir === undefined) {
     return null;
   }
@@ -77,10 +58,18 @@ const mainCheckoutOf = async ({
  * The main checkout of the repository that holds `dir`. Null in three cases: `dir` is not in a repository with a checkout, `dir` is in a bare
  * repository, or `dir` is in a submodule folder.
  *
+ * It reads `git rev-parse`. git prints the lines that it can and then stops, so it fails with partial output in a git folder: the exit status
+ * tells nothing more. A missing line is a missing field: each field for a folder in no repository, and the top level where git has no work
+ * tree, in a git folder or a bare repository. The rules apply in this order:
+ * 1. A folder in no repository, and a bare repository, have no main checkout.
+ * 2. When the common git folder is `<top>/.git`, the main checkout is `<top>`.
+ * 3. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that folder has the name `.git`, else none.
+ * 4. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
+ *
  * @param dir - A directory in the repository.
  * @returns The path of the main checkout, or null.
  */
-export const repoRoot = async (dir: string): Promise<string | null> =>
+export const repoRoot = async (dir: string) =>
   await mainCheckoutOf(await layoutAt(dir));
 
 /**
@@ -89,7 +78,7 @@ export const repoRoot = async (dir: string): Promise<string | null> =>
  * @param dir - A directory in the repository.
  * @returns The path of the main checkout.
  */
-export const requireRepoRoot = async (dir: string): Promise<string> => {
+export const requireRepoRoot = async (dir: string) => {
   const root = await repoRoot(dir);
 
   if (root === null) {
@@ -115,7 +104,7 @@ export interface Checkout {
  * @param dir - The directory to examine.
  * @returns The main checkout and the role of `dir`, or null.
  */
-export const checkoutAt = async (dir: string): Promise<Checkout | null> => {
+export const checkoutAt = async (dir: string) => {
   const layout = await layoutAt(dir);
   const main = await mainCheckoutOf(layout);
 
@@ -126,10 +115,17 @@ export const checkoutAt = async (dir: string): Promise<Checkout | null> => {
   const realDir = realpathSync(dir);
 
   if (layout.topLevel !== realDir) {
-    return { main, role: "inside" };
+    const inside: Checkout = { main, role: "inside" };
+
+    return inside;
   }
 
-  return { main, role: main === realDir ? "main" : "linked" };
+  const checkout: Checkout = {
+    main,
+    role: main === realDir ? "main" : "linked",
+  };
+
+  return checkout;
 };
 
 /**
@@ -138,7 +134,7 @@ export const checkoutAt = async (dir: string): Promise<Checkout | null> => {
  * @param dir - The directory to examine.
  * @returns The main checkout and the role of `dir`.
  */
-export const requireCheckoutAt = async (dir: string): Promise<Checkout> => {
+export const requireCheckoutAt = async (dir: string) => {
   const checkout = await checkoutAt(dir);
 
   if (checkout === null) {
@@ -154,7 +150,7 @@ export const requireCheckoutAt = async (dir: string): Promise<Checkout> => {
  *
  * @param root - The path of the main checkout.
  */
-export const requireLinkable = async (root: string): Promise<void> => {
+export const requireLinkable = async (root: string) => {
   const { commonDir } = await layoutAt(root);
 
   if (commonDir !== path.join(root, ".git")) {

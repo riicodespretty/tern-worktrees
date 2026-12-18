@@ -26,17 +26,7 @@ import { rejection } from "@/core/test/proc.test-utils.ts";
 
 let repo: RepoFixture;
 
-/**
- * Makes a new commit on `base` for the branch `branch` in a second clone of `origin`, as a teammate does, and gives the path of that clone.
- *
- * @param branch - The branch that gets the new commit.
- * @param base - The origin branch that the new commit starts on.
- * @returns The path of the second clone.
- */
-const commitElsewhere = async (
-  branch: string,
-  base: string
-): Promise<string> => {
+const commitElsewhere = async (branch: string, base: string) => {
   const other = path.join(tempDir("teammate"), "clone");
   await git(path.dirname(other), "clone", "--quiet", repo.origin, other);
   await git(other, "switch", "--quiet", "-C", branch, `origin/${base}`);
@@ -45,16 +35,7 @@ const commitElsewhere = async (
   return other;
 };
 
-/**
- * Pushes a new commit on `base` to the branch `branch` of `origin` from a second clone, as a teammate does.
- *
- * @param branch - The branch of `origin` that gets the new commit.
- * @param base - The origin branch that the new commit starts on, `main` by default.
- */
-const pushFromElsewhere = async (
-  branch: string,
-  base = "main"
-): Promise<void> => {
+const pushFromElsewhere = async (branch: string, base = "main") => {
   const other = await commitElsewhere(branch, base);
   await git(
     other,
@@ -65,13 +46,7 @@ const pushFromElsewhere = async (
   );
 };
 
-/**
- * Runs `create` for `branch` with no tab, then detaches the checkout it gave, as a user can do. Gives the path of the checkout.
- *
- * @param branch - The branch that `create` makes the checkout for.
- * @returns The path of the detached checkout.
- */
-const createThenDetach = async (branch: string): Promise<string> => {
+const createThenDetach = async (branch: string) => {
   // SAFETY: without --suggest, run gives a CreateResult.
   const made = (await run([
     "--repo",

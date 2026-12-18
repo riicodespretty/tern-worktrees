@@ -11,7 +11,7 @@ const REAL_WAIT = "Await the real operation or a signal of a real process.";
 
 export default defineConfig({
   categories: { correctness: "warn", suspicious: "warn" },
-  extends: [core, vitest, jsPlugins, antiSlop],
+  extends: [core, vitest, jsPlugins, landmines, antiSlop],
   ignorePatterns: [
     ...(core.ignorePatterns ?? []),
     "styles/**",
@@ -74,14 +74,6 @@ export default defineConfig({
   plugins: [...(core.plugins ?? []), "vitest"],
   rules: {
     complexity: ["error", 15],
-    "landmines-structure/colocated-tests": "error",
-    "landmines-structure/package-exports": "error",
-    "landmines-structure/test-file-names": "error",
-    "landmines-testing/no-fixed-sleep": "error",
-    "landmines-testing/no-flake-masking": "error",
-    "landmines-testing/no-test-doubles": "error",
-    "landmines-testing/no-unsignaled-poll": "error",
-    "landmines-testing/strict-msw": "error",
     "max-lines": [
       "error",
       { max: 500, skipBlankLines: true, skipComments: true },

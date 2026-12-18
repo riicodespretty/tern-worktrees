@@ -18,18 +18,18 @@ const FIX_LABELS = ["bug", "fix", "regression", "hotfix"];
 
 let file = "";
 
-const write = (text: string): void => {
+const write = (text: string) => {
   writeFileSync(file, text);
 };
 
-const thrown = (): CliError | undefined => {
+const thrown = () => {
   try {
     loadConfig();
   } catch (error) {
-    return error instanceof CliError ? error : undefined;
+    return error instanceof CliError ? error : null;
   }
 
-  return undefined;
+  return null;
 };
 
 describe("config", () => {

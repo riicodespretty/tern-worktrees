@@ -20,22 +20,9 @@ let sandbox: Sandbox;
 let repo: RepoFixture;
 let home: string;
 
-/**
- * The permission bits of `dir` in octal, as `ls -l` counts them.
- *
- * @param dir - The path of the folder to check.
- * @returns The last three octal digits of the mode of `dir`, for example `700`.
- */
-const modeOf = (dir: string): string =>
-  statSync(dir).mode.toString(8).slice(-3);
+const modeOf = (dir: string) => statSync(dir).mode.toString(8).slice(-3);
 
-/**
- * The managed worktree path of `feature/x` in the tern-wt folder of the test.
- *
- * @returns The path `worktrees/aoyama/feature-x` in the tern-wt folder of the test.
- */
-const target = (): string =>
-  path.join(home, "worktrees", "aoyama", "feature-x");
+const target = () => path.join(home, "worktrees", "aoyama", "feature-x");
 
 describe("a missing tern-wt folder", () => {
   beforeEach(async () => {

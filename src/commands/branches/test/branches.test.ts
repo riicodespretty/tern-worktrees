@@ -59,7 +59,7 @@ const pushDatedBranch = async (
   repo: RepoFixture,
   branch: string,
   date: string
-): Promise<void> => {
+) => {
   vi.stubEnv("GIT_COMMITTER_DATE", date);
   await git(repo.dir, "commit", "--quiet", "--allow-empty", "-m", branch);
   await git(repo.dir, "push", "--quiet", "origin", `HEAD:refs/heads/${branch}`);

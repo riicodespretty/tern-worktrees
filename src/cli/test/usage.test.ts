@@ -10,7 +10,7 @@ const SYNOPSIS = /^`(?<usage>tern-wt (?<name>[a-z][a-z-]*)(?: [^`]*)?)`/u;
 
 const OVERVIEW_ROW = /^ {2}(?<name>[a-z-]+) {2,}\S/gmu;
 
-const skillSynopses = (): Map<string, string[]> => {
+const skillSynopses = () => {
   const synopses = new Map<string, string[]>();
 
   for (const line of readFileSync(

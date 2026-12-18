@@ -27,45 +27,28 @@ export interface Relocated {
   warnings: string[];
 }
 
-/** The hard-to-rebuild files of the first worktree, and the temporary folder that keeps their copies. */
 interface Carry {
   files: string[];
   staging: string;
 }
 
-/** What `moveOrClear` gives when git refused the move and the first worktree is gone: the carried files and the first line of the refusal. */
 interface Cleared {
   carry: Carry;
   refusal: string;
 }
 
-/**
- * Copies the file, symbolic link or folder `from` to `to`. A symbolic link stays a link with the same target text. A folder is a folder entry of
- * the work to lose, which ends with `/`, and the copy holds all of it, with its symbolic links kept the same way.
- *
- * @param from - The path of the file, symbolic link or folder to copy.
- * @param to - The path that gets the copy.
- */
-const copyEntry = (from: string, to: string): void => {
+const copyEntry = (from: string, to: string) => {
   mkdirSync(path.dirname(to), { recursive: true });
   cpSync(from, to, { recursive: true, verbatimSymlinks: true });
 };
 
-const copyAll = (from: string, to: string, files: string[]): void => {
+const copyAll = (from: string, to: string, files: string[]) => {
   for (const file of files) {
     copyEntry(path.join(from, file), path.join(to, file));
   }
 };
 
-/**
- * Copies each staged file of `carry` into the worktree at `dir`, and adds a warning to `warnings` for each file that the worktree has. Gives the copied files.
- *
- * @param carry - The carried files and the staging folder that holds their copies.
- * @param dir - The folder of the new worktree.
- * @param warnings - The list of warnings that gets a warning for each file that the worktree has.
- * @returns The files that the function copied into the worktree.
- */
-const unstage = (carry: Carry, dir: string, warnings: string[]): string[] => {
+const unstage = (carry: Carry, dir: string, warnings: string[]) => {
   const carried: string[] = [];
 
   for (const file of carry.files) {
@@ -89,7 +72,7 @@ const unstage = (carry: Carry, dir: string, warnings: string[]): string[] => {
   return carried;
 };
 
-const withStaging = (error: Error, staging: string): CliError => {
+const withStaging = (error: Error, staging: string) => {
   const [code, extra] =
     error instanceof CliError
       ? [error.code, error.extra]
@@ -102,17 +85,7 @@ const withStaging = (error: Error, staging: string): CliError => {
   );
 };
 
-/**
- * Runs `step`, and adds the staging folder of `carry` to each error that it throws.
- *
- * @param carry - The carried files and the staging folder that holds their copies.
- * @param step - The step to run after the files are staged.
- * @returns The value that `step` gives.
- */
-const afterStaging = async <T>(
-  carry: Carry,
-  step: () => Promise<T>
-): Promise<T> => {
+const afterStaging = async <T>(carry: Carry, step: () => Promise<T>) => {
   try {
     return await step();
   } catch (error) {
@@ -125,7 +98,7 @@ const moveOrClear = async (
   site: RelocateSite,
   target: RelocateTarget,
   existing: Worktree
-): Promise<Cleared | null> => {
+) => {
   const moved = await gitRun(
     site.root,
     "worktree",
@@ -166,21 +139,12 @@ const moveOrClear = async (
   return { carry, refusal };
 };
 
-/**
- * Adds the worktree of `target` again with `addAgain` after `moveOrClear` removed it, updates its submodules, then copies the carried files into it.
- *
- * @param site - The main checkout of the repository and its `rebuildable` path segments.
- * @param target - The branch of the worktree and the path that it moves to.
- * @param cleared - The carried files and the first line of the refusal of git.
- * @param addAgain - The step that adds the worktree of `target` again with plain git.
- * @returns The carried files and the warnings of the relocation.
- */
 const rebuild = async (
   site: RelocateSite,
   target: RelocateTarget,
   cleared: Cleared,
   addAgain: () => Promise<void>
-): Promise<Relocated> =>
+) =>
   await afterStaging(cleared.carry, async () => {
     await addAgain();
 
@@ -199,6 +163,10 @@ const rebuild = async (
  * removes the first worktree, runs `addAgain` to add the worktree of `target` with plain git, and copies the staged files into it. It unlocks a
  * locked worktree first, and locks it again when it stops before the move. The caller checks that the path of `target` is free.
  *
+ * The copy of a symbolic link stays a link with the same target text. A folder entry of the work to lose ends with `/`, and its copy holds all
+ * of it, with its symbolic links kept the same way. A staged file that is in the new worktree before the copy stays as the worktree has it, with a
+ * warning. Each error after the files are staged gets the path of the staging folder, so the user can get the files back.
+ *
  * @param site - The main checkout of the repository and its `rebuildable` path segments.
  * @param target - The branch of the worktree and the path that it moves to.
  * @param existing - The worktree to move.
@@ -210,7 +178,7 @@ export const relocate = async (
   target: RelocateTarget,
   existing: Worktree,
   addAgain: () => Promise<void>
-): Promise<Relocated> => {
+) => {
   makeTernWtHome(target.path);
   mkdirSync(path.dirname(target.path), { recursive: true });
   const lockReason = existing.locked;

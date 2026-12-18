@@ -43,7 +43,7 @@ let sandbox: Sandbox;
 let repo: RepoFixture;
 let mount: string;
 
-const hasBranch = async (branch: string): Promise<boolean> =>
+const hasBranch = async (branch: string) =>
   await gitSucceeds(
     repo.dir,
     "rev-parse",
@@ -52,8 +52,7 @@ const hasBranch = async (branch: string): Promise<boolean> =>
     `refs/heads/${branch}`
   );
 
-/** Gives the main checkout a local `feature/x` at `origin/feature/x`. */
-const mainBranch = async (): Promise<void> => {
+const mainBranch = async () => {
   await git(
     repo.dir,
     "branch",

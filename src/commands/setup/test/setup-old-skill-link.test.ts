@@ -25,14 +25,7 @@ let home: string;
 let binLink: string;
 let skillLink: string;
 
-/**
- * A folder named `tern-worktrees` in a new temporary folder, with a `SKILL.md` when `skill` is true.
- *
- * @param name - The name for the new temporary folder.
- * @param skill - True when the folder must get a `SKILL.md` file.
- * @returns The path of the new `tern-worktrees` folder.
- */
-const skillFolder = (name: string, skill: boolean): string => {
+const skillFolder = (name: string, skill: boolean) => {
   const folder = path.join(tempDir(name), "tern-worktrees");
   mkdirSync(folder);
 
@@ -81,27 +74,27 @@ describe(setup, () => {
       });
     });
 
-    const readOldLink = (): string => readlinkSync(oldLink);
+    const readOldLink = () => readlinkSync(oldLink);
 
     const NOT_OLD_LINKS: [string, () => void, () => string][] = [
       [
         "a real folder",
-        (): void => {
+        () => {
           mkdirSync(oldLink);
           writeFileSync(path.join(oldLink, "SKILL.md"), "# mine\n");
         },
-        (): string => readFileSync(path.join(oldLink, "SKILL.md"), "utf-8"),
+        () => readFileSync(path.join(oldLink, "SKILL.md"), "utf-8"),
       ],
       [
         "a link to a folder named tern-worktrees without SKILL.md",
-        (): void => {
+        () => {
           symlinkSync(skillFolder("empty", false), oldLink);
         },
         readOldLink,
       ],
       [
         "a link to a skill folder with another name",
-        (): void => {
+        () => {
           const other = tempDir("other-skill");
           writeFileSync(path.join(other, "SKILL.md"), "# other\n");
           symlinkSync(other, oldLink);
@@ -110,7 +103,7 @@ describe(setup, () => {
       ],
       [
         "a dangling link to a folder with another name",
-        (): void => {
+        () => {
           symlinkSync(path.join(home, "gone", "mine"), oldLink);
         },
         readOldLink,
@@ -156,7 +149,7 @@ describe(setup, () => {
     const SHARED_FOLDERS: [string, () => void][] = [
       [
         "~/.omp/agent/skills links to ~/.agents/skills",
-        (): void => {
+        () => {
           rmSync(path.dirname(oldLink), { recursive: true });
           mkdirSync(path.dirname(skillLink), { recursive: true });
           symlinkSync(path.dirname(skillLink), path.dirname(oldLink));
@@ -164,7 +157,7 @@ describe(setup, () => {
       ],
       [
         "~/.agents/skills links to ~/.omp/agent/skills",
-        (): void => {
+        () => {
           mkdirSync(path.dirname(path.dirname(skillLink)));
           symlinkSync(path.dirname(oldLink), path.dirname(skillLink));
         },

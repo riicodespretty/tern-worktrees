@@ -16,7 +16,7 @@ import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { linkHost, run } from "@/commands/setup/setup.ts";
-import type { LinkHost, SetupResult } from "@/commands/setup/setup.ts";
+import type { LinkHost } from "@/commands/setup/setup.ts";
 import {
   binTarget,
   expectedLinks,
@@ -28,12 +28,10 @@ import { CliError } from "@/core/proc.ts";
 
 type RaceCall = "accessSync" | "symlinkSync";
 
-/** A hook that runs in `accessSync` and `symlinkSync` before the call, where a second `setup` that runs at the same time can change a link. */
 const race = {
-  before: (_call: RaceCall): void => {},
+  before: (_call: RaceCall) => {},
 };
 
-/** The real file system calls of `setup`, each after the hook {@link race}. */
 const racingHost: LinkHost = {
   access: (target, mode) => {
     race.before("accessSync");
@@ -45,26 +43,14 @@ const racingHost: LinkHost = {
   },
 };
 
-/**
- * Runs `setup` with `args` and the real file system calls of {@link racingHost}.
- *
- * @param args - The arguments of `setup`.
- * @returns The output of `setup`.
- */
-const setup = (args: string[]): SetupResult => run(args, () => "", racingHost);
+const setup = (args: string[]) => run(args, () => "", racingHost);
 
 let sandbox: Sandbox;
 let home: string;
 let binLink: string;
 let skillLink: string;
 
-/**
- * Runs `setup`, and makes sure that it gives a `path_conflict` for `blocked` with a message that holds `message`.
- *
- * @param blocked - The path that the `path_conflict` error must name.
- * @param message - The text that the error message must hold.
- */
-const expectPathConflict = (blocked: string, message: string): void => {
+const expectPathConflict = (blocked: string, message: string) => {
   let failure: CliError | null = null;
 
   try {
@@ -87,7 +73,7 @@ const expectPathConflict = (blocked: string, message: string): void => {
 const PARENT_BLOCKERS: [string, () => string, string][] = [
   [
     "a dangling symbolic link at ~/.agents",
-    (): string => {
+    () => {
       const agents = path.join(home, ".agents");
       symlinkSync(path.join(home, "missing-agents"), agents);
 
@@ -97,7 +83,7 @@ const PARENT_BLOCKERS: [string, () => string, string][] = [
   ],
   [
     "a symbolic link loop at ~/.agents",
-    (): string => {
+    () => {
       const agents = path.join(home, ".agents");
       symlinkSync(agents, agents);
 
@@ -107,7 +93,7 @@ const PARENT_BLOCKERS: [string, () => string, string][] = [
   ],
   [
     "a regular file at ~/.agents/skills",
-    (): string => {
+    () => {
       const skills = path.dirname(skillLink);
       mkdirSync(path.dirname(skills), { recursive: true });
       writeFileSync(skills, "mine");
@@ -118,7 +104,7 @@ const PARENT_BLOCKERS: [string, () => string, string][] = [
   ],
   [
     "a read-only ~/.local/bin",
-    (): string => {
+    () => {
       const bin = path.dirname(binLink);
       mkdirSync(bin, { recursive: true });
       chmodSync(bin, 0o500);
@@ -129,21 +115,15 @@ const PARENT_BLOCKERS: [string, () => string, string][] = [
   ],
 ];
 
-const linkToOther = (link: string): void => {
+const linkToOther = (link: string) => {
   mkdirSync(path.dirname(link), { recursive: true });
   symlinkSync(tempDir("other"), link);
 };
 
-const noRace = (): void => {};
+const noRace = () => {};
 
-/**
- * Runs `act` one time, at the first `call` in `setup`: `accessSync` runs after the plan of the CLI link, and `symlinkSync` runs right before `setup` makes it.
- *
- * @param call - The `fs` call in `setup` that starts `act`.
- * @param act - The change that runs one time before that call.
- */
-const raceOnce = (call: RaceCall, act: () => void): void => {
-  race.before = (made): void => {
+const raceOnce = (call: RaceCall, act: () => void) => {
+  race.before = (made) => {
     if (made === call) {
       race.before = noRace;
       act();
@@ -151,19 +131,11 @@ const raceOnce = (call: RaceCall, act: () => void): void => {
   };
 };
 
-/**
- * Removes what is at the CLI link, then puts what `make` makes there, as a second `setup` or the user can do.
- *
- * @param make - The function that puts a new file or link at the path of the CLI link.
- * @returns A function that clears the CLI link path and then calls `make` on it.
- */
-const occupyBinLink =
-  (make: (link: string) => void): (() => void) =>
-  (): void => {
-    mkdirSync(path.dirname(binLink), { recursive: true });
-    rmSync(binLink, { force: true });
-    make(binLink);
-  };
+const occupyBinLink = (make: (link: string) => void) => () => {
+  mkdirSync(path.dirname(binLink), { recursive: true });
+  rmSync(binLink, { force: true });
+  make(binLink);
+};
 
 const OTHER_TARGET = "/elsewhere/tern-wt";
 
@@ -179,20 +151,15 @@ const writeFileAtBin = occupyBinLink((link) => {
   writeFileSync(link, "mine");
 });
 
-const lockBinDir = (): void => {
+const lockBinDir = () => {
   chmodSync(path.dirname(binLink), 0o500);
 };
 
-const failOnSymlink = (): void => {
+const failOnSymlink = () => {
   throw new Error("setup made a link that it planned to keep");
 };
 
-/**
- * The target of the CLI link, or the text of the file at its path.
- *
- * @returns The link target, or the file text when the path is not a symbolic link.
- */
-const binLinkContent = (): string =>
+const binLinkContent = () =>
   lstatSync(binLink).isSymbolicLink()
     ? readlinkSync(binLink)
     : readFileSync(binLink, "utf-8");
@@ -257,19 +224,19 @@ const LINK_BLOCKERS: [
 ][] = [
   [
     "a regular file at the CLI link",
-    (): string => binLink,
-    (link: string): void => {
+    () => binLink,
+    (link: string) => {
       writeFileSync(link, "mine");
     },
-    (link: string): boolean => readFileSync(link, "utf-8") === "mine",
+    (link: string) => readFileSync(link, "utf-8") === "mine",
   ],
   [
     "a dir at the skill link",
-    (): string => skillLink,
-    (link: string): void => {
+    () => skillLink,
+    (link: string) => {
       mkdirSync(link);
     },
-    (link: string): boolean => lstatSync(link).isDirectory(),
+    (link: string) => lstatSync(link).isDirectory(),
   ],
 ];
 

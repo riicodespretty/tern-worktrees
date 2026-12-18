@@ -36,7 +36,7 @@ import {
 
 let repo: RepoFixture;
 
-const shimForcedRemove = async (action: string): Promise<void> => {
+const shimForcedRemove = async (action: string) => {
   await gitShim(
     `if [ "$3 $4 $5 $6" = "worktree remove --force --force" ]; then ${action}; fi`
   );

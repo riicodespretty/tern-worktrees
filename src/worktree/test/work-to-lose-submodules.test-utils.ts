@@ -7,10 +7,7 @@ import { ALLOW_FILE_PROTOCOL, git, tempDir } from "@test/sandbox.test-utils.ts";
  * @param flags - The flags that `git worktree add` gets before the new folder.
  * @returns The folder of the new linked worktree.
  */
-export const linkedWorktree = async (
-  dir: string,
-  ...flags: string[]
-): Promise<string> => {
+export const linkedWorktree = async (dir: string, ...flags: string[]) => {
   const checkout = tempDir("feature");
   await git(dir, "worktree", "add", "--quiet", ...flags, checkout);
   await git(

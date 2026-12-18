@@ -18,18 +18,9 @@ import { rejection } from "@/core/test/proc.test-utils.ts";
 import { gitRun } from "@/git/git.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
-/** True when the tests run as root, who can read a folder with mode `000`. */
 const AS_ROOT = process.getuid?.() === 0;
 
-/**
- * A main checkout with the submodule at `sub`, and a linked worktree where it is not initialized.
- *
- * @param sub - The path of the submodule in the repository, `vendor` by default.
- * @returns The folder of the linked worktree as `checkout` and the folder of the main checkout as `main`.
- */
-const uninitializedSubmodule = async (
-  sub = "vendor"
-): Promise<{ checkout: string; main: string }> => {
+const uninitializedSubmodule = async (sub = "vendor") => {
   const vendor = await tmpRepo("vendor");
   const repo = await tmpRepo();
   await git(
@@ -49,15 +40,7 @@ const uninitializedSubmodule = async (
   return { checkout, main: repo.dir };
 };
 
-/**
- * A main checkout with the submodule `outer`, which holds the submodule `inner`, and a linked worktree where only `outer` is initialized.
- *
- * @returns The folder of the linked worktree as `checkout` and the folder of the main checkout as `main`.
- */
-const uninitializedNestedSubmodule = async (): Promise<{
-  checkout: string;
-  main: string;
-}> => {
+const uninitializedNestedSubmodule = async () => {
   const inner = await tmpRepo("inner");
   const outer = await tmpRepo("outer");
   await git(

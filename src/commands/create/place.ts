@@ -39,7 +39,7 @@ import {
 import { checkoutName, reusableCheckout } from "@/ovnfs/ovnfs.ts";
 import { relocate } from "@/worktree/relocate.ts";
 
-const pullRequestTarget = async (ctx: Context, pr: string): Promise<Target> => {
+const pullRequestTarget = async (ctx: Context, pr: string) => {
   const repoRef = ctx.origin.github;
 
   if (repoRef === null) {
@@ -92,15 +92,14 @@ const pullRequestTarget = async (ctx: Context, pr: string): Promise<Target> => {
  * @param source - The branch, the pull request or the issue that `create` starts from.
  * @returns The target of the worktree.
  */
-export const sourceTarget = async (
-  ctx: Context,
-  source: Source
-): Promise<Target> => {
+export const sourceTarget = async (ctx: Context, source: Source) => {
   if ("issue" in source) {
-    return await sourceTarget(
+    const target: Target = await sourceTarget(
       ctx,
       await chooseIssueBranch(source, ctx.checkouts, ctx.config)
     );
+
+    return target;
   }
 
   if ("branch" in source) {
@@ -117,13 +116,13 @@ export const sourceTarget = async (
   return await pullRequestTarget(ctx, source.pr);
 };
 
-const startPoint = async (ctx: Context): Promise<string> => {
+const startPoint = async (ctx: Context) => {
   const name = await defaultBranch(ctx.root, ctx.origin.github);
 
   return ctx.origin.present ? `origin/${name}` : name;
 };
 
-const checkBranch = async (ctx: Context, target: Target): Promise<void> => {
+const checkBranch = async (ctx: Context, target: Target) => {
   await requireBranchName(ctx.root, target.branch);
 
   if (
@@ -135,7 +134,7 @@ const checkBranch = async (ctx: Context, target: Target): Promise<void> => {
   }
 };
 
-const addSpec = async (ctx: Context, target: Target): Promise<AddSpec> => {
+const addSpec = async (ctx: Context, target: Target) => {
   if (target.forkPr !== null) {
     return {
       detach: true,
@@ -188,24 +187,12 @@ const addSpec = async (ctx: Context, target: Target): Promise<AddSpec> => {
   );
 };
 
-const addArgs = (spec: AddSpec): string[] => [
+const addArgs = (spec: AddSpec) => [
   ...(spec.detach ? ["--detach"] : []),
   ...(spec.newBranch === null ? [] : ["-b", spec.newBranch]),
 ];
 
-/**
- * Adds the worktree with `omp worktree add` when `ctx.clone` is the omp binary, else with `git worktree add`. In clone mode,
- * `git branch` makes a new branch first: it sets the same upstream as `git worktree add -b`, and omp then checks out that branch.
- *
- * @param ctx - The context of the `create` run.
- * @param target - The worktree to add, with its branch and path.
- * @param spec - The start point, branch and upstream of the new worktree.
- */
-const addWith = async (
-  ctx: Context,
-  target: Target,
-  spec: AddSpec
-): Promise<void> => {
+const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
   if (ctx.clone === null) {
     await gitMust(
       ctx.root,
@@ -254,13 +241,7 @@ const addWith = async (
   }
 };
 
-/**
- * Throws `not_managed` when the main checkout keeps its git folder elsewhere, and `path_conflict` when a file or folder is at the path of `target`.
- *
- * @param ctx - The context of the `create` run.
- * @param target - The worktree that `create` makes.
- */
-const assertPlaceable = async (ctx: Context, target: Target): Promise<void> => {
+const assertPlaceable = async (ctx: Context, target: Target) => {
   await requireLinkable(ctx.root);
 
   if (lstatSync(target.path, { throwIfNoEntry: false })) {
@@ -268,13 +249,7 @@ const assertPlaceable = async (ctx: Context, target: Target): Promise<void> => {
   }
 };
 
-/**
- * Adds the worktree of `target`, through omp when `ctx.clone` is the omp binary. A fork pull request gets a detached worktree, then `gh pr checkout`.
- *
- * @param ctx - The context of the `create` run.
- * @param target - The worktree to add, with its branch and path.
- */
-const addWorktree = async (ctx: Context, target: Target): Promise<void> => {
+const addWorktree = async (ctx: Context, target: Target) => {
   await assertPlaceable(ctx, target);
   makeTernWtHome(target.path);
   await addWith(ctx, target, await addSpec(ctx, target));
@@ -298,45 +273,20 @@ const addWorktree = async (ctx: Context, target: Target): Promise<void> => {
   }
 };
 
-/**
- * Updates the submodules of the worktree at `dir`, and adds their warnings to `ctx.warnings`.
- *
- * @param ctx - The context of the `create` run that collects the warnings.
- * @param dir - The folder of the worktree.
- */
-const updateWorktreeSubmodules = async (
-  ctx: Context,
-  dir: string
-): Promise<void> => {
+const updateWorktreeSubmodules = async (ctx: Context, dir: string) => {
   ctx.warnings.push(...(await updateSubmodules(ctx.root, dir)));
 };
 
-/**
- * A {@link Placed} on `branch` that carried no files.
- *
- * @param branch - The branch of the worktree.
- * @param place - The other fields of the worktree, without `branch` and `carried`.
- * @returns The worktree with its path and branch, and an empty `carried` list.
- */
 const placedOn = (
   branch: string,
   place: Omit<Placed, "branch" | "carried">
-): Placed => ({ branch, carried: [], ...place });
+) => ({ branch, carried: [], ...place });
 
-/**
- * Reuses the omp checkout of the same-repository pull request of `target`: an omp-owned worktree on branch `pr-<n>`, when the `ompPrHeadRef`
- * that omp records in the git config of that branch is the head branch of the pull request, or when that key is not set. Null when there is none.
- *
- * @param ctx - The context of the `create` run.
- * @param target - The worktree of the pull request.
- * @param listed - The worktrees that git lists for the repository.
- * @returns The reused omp checkout, or null when there is none.
- */
 const reuseOmpPrCheckout = async (
   ctx: Context,
   target: Target,
   listed: Worktree[]
-): Promise<Placed | null> => {
+) => {
   const branch = target.ompPrBranch;
 
   const found = listed.find(
@@ -367,32 +317,12 @@ const reuseOmpPrCheckout = async (
     : null;
 };
 
-/**
- * The `git switch` arguments that put a checkout opened at the commit of `spec.start` on its branch. They pass `<start>`, so `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives.
- *
- * @param spec - The start point, branch and upstream of the new worktree.
- * @returns The arguments that `git switch` gets.
- */
-const switchArgs = (spec: AddSpec): string[] =>
+const switchArgs = (spec: AddSpec) =>
   spec.newBranch === null
     ? [spec.start]
     : [...(spec.track ? ["--track"] : []), "-c", spec.newBranch, spec.start];
 
-/**
- * Gives the checkout for `target`, and writes nothing to the main checkout. It reuses the checkout that is on the branch. Else it finishes the
- * detached checkout with the name of `target` that an earlier `create` left. Else it opens a checkout of the main checkout at the start commit
- * and puts it on the branch. It holds the lock of the checkout name from the lookup to the end of the branch step.
- *
- * @param ctx - The context of the `create` run.
- * @param bin - The path of the ovnfs binary.
- * @param target - The worktree to make, with its branch and path.
- * @returns The reused or new checkout of the branch.
- */
-const placeCheckout = async (
-  ctx: Context,
-  bin: string,
-  target: Target
-): Promise<Placed> =>
+const placeCheckout = async (ctx: Context, bin: string, target: Target) =>
   await holdCheckout<Placed>(
     checkoutName(ctx.root, target.branch),
     async (name) => {
@@ -418,7 +348,7 @@ const placeCheckout = async (
 
       const spec = await addSpec(ctx, target);
 
-      const step = async (at: string): Promise<void> => {
+      const step = async (at: string) => {
         await (target.forkPr === null
           ? gitMust(at, "switch", ...switchArgs(spec))
           : ghMustWith(
@@ -458,14 +388,7 @@ const placeCheckout = async (
     }
   );
 
-/**
- * Makes the new worktree of `target`: a checkout when ovnfs makes the worktrees, else a linked worktree, through omp in clone mode.
- *
- * @param ctx - The context of the `create` run.
- * @param target - The worktree to make, with its branch and path.
- * @returns The new worktree.
- */
-const placeNew = async (ctx: Context, target: Target): Promise<Placed> => {
+const placeNew = async (ctx: Context, target: Target) => {
   if (ctx.ovnfs !== null) {
     return await placeCheckout(ctx, ctx.ovnfs, target);
   }
@@ -485,6 +408,16 @@ const placeNew = async (ctx: Context, target: Target): Promise<Placed> => {
  * Gives `target` a linked worktree. It reuses a worktree of the branch at the target path, of omp or of the main checkout, adds a new one, or
  * relocates a worktree from elsewhere when `mayRelocate` is true. Throws `worktree_exists_elsewhere` when `mayRelocate` is false.
  *
+ * A same-repository pull request reuses the omp checkout on branch `pr-<n>` when the `ompPrHeadRef` that omp records in the git config of that
+ * branch is the head branch of the pull request, or when that key is not set. A new worktree is a checkout when ovnfs makes the worktrees, else
+ * a linked worktree. In omp clone mode, `omp worktree add` adds it, and `git branch` makes a new branch first: it sets the same upstream as
+ * `git worktree add -b`, and omp then checks out that branch. A fork pull request gets a detached worktree, then `gh pr checkout`.
+ *
+ * A checkout writes nothing to the main checkout. It reuses the checkout on the branch, else it finishes the detached checkout with the name of
+ * `target` that an earlier `create` left, else it opens a checkout at the start commit and puts it on the branch with `git switch`. The switch
+ * passes the start point, so `branch.autoSetupMerge` gives `--new` the upstream that `git worktree add -b` gives. It holds the lock of the
+ * checkout name ({@link holdCheckout}) from the lookup to the end of the branch step.
+ *
  * @param ctx - The context of the `create` run.
  * @param target - The branch and the path of the worktree.
  * @param mayRelocate - True for `--relocate`.
@@ -494,7 +427,7 @@ export const placeWorktree = async (
   ctx: Context,
   target: Target,
   mayRelocate: boolean
-): Promise<Placed> => {
+) => {
   await checkBranch(ctx, target);
   const listed = await worktrees(ctx.root);
   const existing = listed.find((worktree) => worktree.branch === target.branch);

@@ -13,7 +13,7 @@ export interface RelocationSetup {
 
 let current: RelocationSetup | null = null;
 
-const active = (): RelocationSetup => {
+const active = () => {
   if (!current) {
     throw new Error("call setUpRelocation before the relocation helpers");
   }
@@ -26,7 +26,7 @@ const active = (): RelocationSetup => {
  *
  * @returns The sandbox and the repository that the helpers of this file use.
  */
-export const setUpRelocation = async (): Promise<RelocationSetup> => {
+export const setUpRelocation = async () => {
   const sandbox = useSandbox();
   const repo = await tmpRepo("aoyama");
   await repo.pushBranch("feature/x");
@@ -40,13 +40,13 @@ export const setUpRelocation = async (): Promise<RelocationSetup> => {
  *
  * @returns The names of the staging folders.
  */
-export const stagingDirs = (): string[] =>
+export const stagingDirs = () =>
   readdirSync(active().sandbox.tmp).filter((name) =>
     name.startsWith("tern-wt-carry-")
   );
 
 /** Lets git add a submodule from a local folder, in each git process. */
-export const allowFileProtocol = (): void => {
+export const allowFileProtocol = () => {
   vi.stubEnv("GIT_CONFIG_COUNT", "1");
   vi.stubEnv("GIT_CONFIG_KEY_0", "protocol.file.allow");
   vi.stubEnv("GIT_CONFIG_VALUE_0", "always");
@@ -59,10 +59,7 @@ export const allowFileProtocol = (): void => {
  * @param flags - The flags that `git worktree add` gets.
  * @returns The folder of the worktree.
  */
-export const outsideWorktree = async (
-  branch: string,
-  ...flags: string[]
-): Promise<string> => {
+export const outsideWorktree = async (branch: string, ...flags: string[]) => {
   const dir = path.join(tempDir("orca"), "wt");
   await git(
     active().repo.dir,
@@ -82,7 +79,7 @@ export const outsideWorktree = async (
  *
  * @param branch - The name of the branch.
  */
-export const pushSubmoduleBranch = async (branch: string): Promise<void> => {
+export const pushSubmoduleBranch = async (branch: string) => {
   const { repo } = active();
   const sub = await tmpRepo("sub");
   await git(repo.dir, "switch", "--quiet", "-c", branch);
@@ -107,7 +104,7 @@ export const pushSubmoduleBranch = async (branch: string): Promise<void> => {
  *
  * @returns The folder of the worktree.
  */
-export const submoduleWorktree = async (): Promise<string> => {
+export const submoduleWorktree = async () => {
   const old = await outsideWorktree(
     "origin/feature/s",
     "--track",

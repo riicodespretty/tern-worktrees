@@ -17,7 +17,7 @@ let current: CloneRootSetup | null = null;
  *
  * @returns The sandbox and the clone root.
  */
-export const setUpCloneRoot = (): CloneRootSetup => {
+export const setUpCloneRoot = () => {
   const sandbox = useSandbox();
   const cloneRoot = tempDir("clones");
   writeFileSync(
@@ -35,7 +35,7 @@ export const setUpCloneRoot = (): CloneRootSetup => {
  * @param dir - The folder of the new repository.
  * @param origin - The URL of `origin`.
  */
-export const initRepo = async (dir: string, origin?: string): Promise<void> => {
+export const initRepo = async (dir: string, origin?: string) => {
   mkdirSync(dir, { recursive: true });
   await git(dir, "init", "--quiet");
 
@@ -49,7 +49,7 @@ export const initRepo = async (dir: string, origin?: string): Promise<void> => {
  *
  * @returns The path of the link.
  */
-export const useLinkedCloneRoot = (): string => {
+export const useLinkedCloneRoot = () => {
   if (!current) {
     throw new Error("call setUpCloneRoot before useLinkedCloneRoot");
   }

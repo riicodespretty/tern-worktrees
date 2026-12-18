@@ -1,13 +1,6 @@
 import { gitMustWith, gitMust, gitSucceeds, lines } from "@/git/git.ts";
 
-/**
- * Tells if the object store of the repository at `dir` holds `commit`.
- *
- * @param dir - The directory of the repository.
- * @param commit - The commit to look for.
- * @returns True when the object store holds `commit`.
- */
-const hasCommit = async (dir: string, commit: string): Promise<boolean> =>
+const hasCommit = async (dir: string, commit: string) =>
   await gitSucceeds(dir, "cat-file", "-e", `${commit}^{commit}`);
 
 /**
@@ -21,7 +14,7 @@ const hasCommit = async (dir: string, commit: string): Promise<boolean> =>
 export const unpushedCommits = async (
   dir: string,
   retained: readonly string[]
-): Promise<string[]> => {
+) => {
   const held = await Promise.all(
     retained.map(async (commit) =>
       (await hasCommit(dir, commit)) ? [commit] : []
@@ -48,13 +41,7 @@ export interface CommitId {
   short: string;
 }
 
-/**
- * The commits of `output`, one `<hash> <short hash>` line each.
- *
- * @param output - The git output with one `<hash> <short hash>` line for each commit.
- * @returns The full hash and short hash of each commit.
- */
-const commitIds = (output: string): CommitId[] =>
+const commitIds = (output: string) =>
   lines(output).map((line) => {
     const [hash, short] = line.split(" ");
 
@@ -67,7 +54,7 @@ const commitIds = (output: string): CommitId[] =>
  * @param dir - The directory of the repository.
  * @returns The commit hashes of the remote-tracking refs.
  */
-export const remoteTips = async (dir: string): Promise<string[]> =>
+export const remoteTips = async (dir: string) =>
   lines(
     await gitMust(
       dir,
@@ -85,10 +72,7 @@ export const remoteTips = async (dir: string): Promise<string[]> =>
  * @param tips - The commits that git reads on its standard input.
  * @returns The commits that no remote branch holds.
  */
-export const commitsOffRemotes = async (
-  dir: string,
-  tips: readonly string[]
-): Promise<CommitId[]> =>
+export const commitsOffRemotes = async (dir: string, tips: readonly string[]) =>
   commitIds(
     await gitMustWith(
       { input: tips.map((tip) => `${tip}\n`).join("") },
@@ -111,7 +95,7 @@ export const commitsOffRemotes = async (
  * @param dir - The directory of the repository.
  * @returns The commits of the stash entries, newest first.
  */
-export const stashCommits = async (dir: string): Promise<CommitId[]> =>
+export const stashCommits = async (dir: string) =>
   commitIds(await gitMust(dir, "stash", "list", "--format=%H %h"));
 
 /**
@@ -123,12 +107,9 @@ export const stashCommits = async (dir: string): Promise<CommitId[]> =>
  * @param commits - The commit hashes to check.
  * @returns The full hashes of the commits that the repository holds.
  */
-export const heldCommits = async (
-  dir: string,
-  commits: readonly string[]
-): Promise<Set<string>> => {
+export const heldCommits = async (dir: string, commits: readonly string[]) => {
   if (commits.length === 0) {
-    return new Set();
+    return new Set<string>();
   }
 
   const [present, onlyOvnfs] = await Promise.all([

@@ -24,7 +24,7 @@ export interface CheckoutSetup {
 
 let current: CheckoutSetup | null = null;
 
-const active = (): CheckoutSetup => {
+const active = () => {
   if (!current) {
     throw new Error("call setUpCheckout before the checkout helpers");
   }
@@ -37,7 +37,7 @@ const active = (): CheckoutSetup => {
  *
  * @returns The sandbox, the repository and the folder that holds the checkouts.
  */
-export const setUpCheckout = async (): Promise<CheckoutSetup> => {
+export const setUpCheckout = async () => {
   const sandbox = useSandbox();
   const repo = await tmpRepo("aoyama");
   await repo.pushBranch("feature/x");
@@ -52,7 +52,7 @@ export const setUpCheckout = async (): Promise<CheckoutSetup> => {
  * @param slug - The part of the checkout name after `aoyama-`.
  * @returns The path of the checkout.
  */
-export const checkoutPath = (slug: string): string =>
+export const checkoutPath = (slug: string) =>
   path.join(active().mount, `aoyama-${slug}`);
 
 /**
@@ -60,7 +60,7 @@ export const checkoutPath = (slug: string): string =>
  *
  * @returns The logged lines of the `new` calls.
  */
-export const ovnfsNews = (): string[] =>
+export const ovnfsNews = () =>
   ovnfsLog().filter((line) => line.startsWith("new "));
 
 /**
@@ -70,7 +70,7 @@ export const ovnfsNews = (): string[] =>
  * @param rev - The revision to read.
  * @returns The full commit ID.
  */
-export const commit = async (dir: string, rev: string): Promise<string> => {
+export const commit = async (dir: string, rev: string) => {
   const out = await git(dir, "rev-parse", rev);
 
   return out.trim();
@@ -81,7 +81,7 @@ export const commit = async (dir: string, rev: string): Promise<string> => {
  *
  * @returns One line for each branch: its ref and its commit.
  */
-export const localBranches = async (): Promise<string> =>
+export const localBranches = async () =>
   await git(
     active().repo.dir,
     "for-each-ref",
@@ -96,10 +96,7 @@ export const localBranches = async (): Promise<string> =>
  * @param branch - The local branch.
  * @returns The upstream with a line break, or null when the branch has none.
  */
-export const upstream = async (
-  dir: string,
-  branch: string
-): Promise<string | null> => {
+export const upstream = async (dir: string, branch: string) => {
   const result = await gitRun(
     dir,
     "rev-parse",
@@ -121,7 +118,7 @@ export interface TestOptions {
  *
  * @param options - The keys of the options file.
  */
-export const writeOptions = (options: TestOptions): void => {
+export const writeOptions = (options: TestOptions) => {
   writeFileSync(
     path.join(active().sandbox.pluginData, "config.json"),
     JSON.stringify(options)
@@ -135,11 +132,7 @@ export const writeOptions = (options: TestOptions): void => {
  * @param name - The name of the new checkout.
  * @param rev - The revision that the checkout starts at.
  */
-export const openWithOvnfs = async (
-  dir: string,
-  name: string,
-  rev: string
-): Promise<void> => {
+export const openWithOvnfs = async (dir: string, name: string, rev: string) => {
   await must(
     [path.join(FIXTURE_BIN, "ovnfs"), "new", dir, "--name", name, "--rev", rev],
     "ovnfs_failed"
@@ -152,7 +145,7 @@ export const openWithOvnfs = async (
  * @param slug - The part of the checkout name after `aoyama-`.
  * @returns The path of the detached checkout.
  */
-export const leaveCheckout = async (slug: string): Promise<string> => {
+export const leaveCheckout = async (slug: string) => {
   const { repo } = active();
   await git(repo.dir, "fetch", "--quiet", "origin");
   const dir = await addFakeCheckout(repo.dir, `aoyama-${slug}`);

@@ -19,12 +19,7 @@ import { must } from "@/core/proc.ts";
 let sandbox: Sandbox;
 let repo: RepoFixture;
 
-/**
- * Gives the main checkout a local `feature/x` at `origin/feature/x`, sets the teardown policy `worktree+branch`, and opens a checkout on `feature/x`.
- *
- * @returns The folder of the new checkout on `feature/x`.
- */
-const checkoutOnBranch = async (): Promise<string> => {
+const checkoutOnBranch = async () => {
   await git(
     repo.dir,
     "branch",

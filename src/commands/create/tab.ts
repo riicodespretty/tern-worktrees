@@ -18,10 +18,9 @@ import {
   waitForPrompt,
 } from "@/tern/tern.ts";
 
-/** How long `create` waits for the shell prompt of the tab it opened before it types the setup commands. */
 const SETUP_PROMPT_SECONDS = 30;
 
-const openTab = async (ctx: Context, placed: Placed): Promise<CreatedTab> => {
+const openTab = async (ctx: Context, placed: Placed) => {
   const listing = await ls();
   const existingBlock = blocksUnder(listing, placed.path).at(0);
 
@@ -54,10 +53,7 @@ const openTab = async (ctx: Context, placed: Placed): Promise<CreatedTab> => {
  * @param placed - The worktree of the branch.
  * @returns The tab of the worktree, or null when Tern failed.
  */
-export const tryOpenTab = async (
-  ctx: Context,
-  placed: Placed
-): Promise<CreatedTab | null> => {
+export const tryOpenTab = async (ctx: Context, placed: Placed) => {
   try {
     return await openTab(ctx, placed);
   } catch (error) {
@@ -78,10 +74,7 @@ export const tryOpenTab = async (
  * @param status - How `create` got the worktree.
  * @returns The setup line, or null when there are no setup commands to run.
  */
-export const setupLine = (
-  ctx: Context,
-  status: CreateStatus
-): string | null => {
+export const setupLine = (ctx: Context, status: CreateStatus) => {
   const repoRef = status === "created" ? ctx.origin.github : null;
   const commands = repoRef === null ? [] : setupCommands(ctx.config, repoRef);
 
@@ -101,7 +94,7 @@ export const typeSetup = async (
   ctx: Context,
   line: string,
   tab: CreatedTab | null
-): Promise<boolean> => {
+) => {
   if (tab === null) {
     return false;
   }

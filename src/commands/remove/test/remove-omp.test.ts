@@ -17,7 +17,7 @@ import { run } from "@/commands/remove/remove.ts";
 
 let repo: RepoFixture;
 
-const addFeature = async (dir: string): Promise<string> => {
+const addFeature = async (dir: string) => {
   mkdirSync(path.dirname(dir), { recursive: true });
   await git(
     repo.dir,

@@ -26,7 +26,7 @@ import { gitRun } from "@/git/git.ts";
 
 let repo: RepoFixture;
 
-const ompAdds = (): string[] =>
+const ompAdds = () =>
   ompLog().filter((line) => line.startsWith("worktree add"));
 
 describe("create command", () => {
@@ -39,7 +39,7 @@ describe("create command", () => {
   describe("with omp", () => {
     let base: string;
 
-    const ompCheckout = (): string => path.join(base, "7-abc1234");
+    const ompCheckout = () => path.join(base, "7-abc1234");
 
     beforeEach(async () => {
       base = tempDir("omp-wt");
@@ -106,7 +106,7 @@ describe("create command", () => {
       ]);
       await run(["--repo", repo.dir, "--branch", "feature/local", "--no-tab"]);
       await run(["--repo", repo.dir, "--pr", "7", "--no-tab"]);
-      const at = (slug: string): string => path.join(base, "aoyama", slug);
+      const at = (slug: string) => path.join(base, "aoyama", slug);
       expect(ompAdds()).toStrictEqual([
         `worktree add -q -C ${repo.dir} ${at("feature-y")} feature/y`,
         `worktree add -q -C ${repo.dir} ${at("feature-local")} feature/local`,
@@ -127,7 +127,7 @@ describe("create command", () => {
       async (setting, upstream) => {
         await git(repo.dir, "config", "branch.autoSetupMerge", setting);
 
-        const upstreamOf = async (branch: string): Promise<string | null> => {
+        const upstreamOf = async (branch: string) => {
           const result = await gitRun(
             repo.dir,
             "rev-parse",

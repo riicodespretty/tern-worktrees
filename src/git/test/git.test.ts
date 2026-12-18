@@ -31,10 +31,9 @@ import {
   worktrees,
 } from "@/git/git.ts";
 
-/** True when the tests run as root, who can read a folder with mode `000`. */
 const AS_ROOT = process.getuid?.() === 0;
 
-const trackingRefs = async (dir: string): Promise<string> =>
+const trackingRefs = async (dir: string) =>
   await git(
     dir,
     "for-each-ref",
@@ -42,14 +41,7 @@ const trackingRefs = async (dir: string): Promise<string> =>
     "refs/remotes/origin/gone"
   );
 
-/**
- * A repository with ignored files: an ignored folder `a` with a nested repository, a symbolic link and a FIFO in it, ignored folders that hold
- * only `node_modules` files, a folder that is not ignored with one ignored file (`notes`) or only ignored files (`only`), an ignored nested
- * repository, a nested repository that is not ignored, an empty ignored folder, and an ignored folder with a tracked file (`kept`).
- *
- * @returns The directory of the repository with the ignored files.
- */
-const ignoredFixture = async (): Promise<string> => {
+const ignoredFixture = async () => {
   await ignoreGlobally(
     ".env",
     "a/",
@@ -97,7 +89,6 @@ const ignoredFixture = async (): Promise<string> => {
   return dir;
 };
 
-/** The ignored files of {@link ignoredFixture} that are not in `node_modules`, with a nested repository as one entry. */
 const PRUNED = [
   ".env",
   "a/.env",
