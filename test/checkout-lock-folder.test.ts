@@ -17,7 +17,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { holdCheckout } from "@/checkout-place.ts";
+import { holdCheckout } from "@/ovnfs/checkout-place.ts";
 
 import { rejection, tempDir, useSandbox } from "./helpers.ts";
 

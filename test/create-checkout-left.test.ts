@@ -3,10 +3,10 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { run } from "@/commands/create.ts";
-import type { CreateResult } from "@/commands/create.ts";
-import { gitRun } from "@/git.ts";
-import { must } from "@/proc.ts";
+import { run } from "@/commands/create/create.ts";
+import type { CreateResult } from "@/commands/create/types.ts";
+import { must } from "@/core/proc.ts";
+import { gitRun } from "@/git/git.ts";
 
 import {
   addFakeCheckout,

@@ -9,10 +9,10 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "@/commands/remove.ts";
-import { gitSucceeds } from "@/git.ts";
-import { run as runProcess } from "@/proc.ts";
-import type { TernProcess } from "@/tern.ts";
+import { run } from "@/commands/remove/remove.ts";
+import { run as runProcess } from "@/core/proc.ts";
+import { gitSucceeds } from "@/git/git.ts";
+import type { TernProcess } from "@/tern/tern.ts";
 
 import {
   addFakeCheckout,

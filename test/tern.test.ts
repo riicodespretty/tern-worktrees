@@ -3,8 +3,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { repoRoot } from "@/git.ts";
-import type { TernBlock } from "@/tern.ts";
+import { repoRoot } from "@/git/layout.ts";
+import type { TernBlock } from "@/tern/tern.ts";
 import {
   blocksUnder,
   close,
@@ -18,7 +18,7 @@ import {
   ternBin,
   typeInto,
   waitForPrompt,
-} from "@/tern.ts";
+} from "@/tern/tern.ts";
 
 import {
   addFakeCheckout,

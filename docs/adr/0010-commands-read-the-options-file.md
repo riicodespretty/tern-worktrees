@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Decision
 
-`main` in `src/cli.ts` reads the options file to check it, and each command that needs the options file reads it again. A deepening pass does not read it one time in `main` and give it to each command.
+`main` in `src/cli/cli.ts` reads the options file to check it, and each command that needs the options file reads it again. A deepening pass does not read it one time in `main` and give it to each command.
 
 ## Why
 

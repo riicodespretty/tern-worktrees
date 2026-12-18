@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Decision
 
-`RunOptions` in `src/proc.ts` keeps its `env` field, and `src/omp.ts` keeps `isExecutableFile` as an export.
+`RunOptions` in `src/core/proc.ts` keeps its `env` field, and `src/omp/omp.ts` keeps `isExecutableFile` as an export.
 
 ## Why
 

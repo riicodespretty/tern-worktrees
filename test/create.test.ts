@@ -3,8 +3,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "@/commands/create.ts";
-import { gitRun } from "@/git.ts";
+import { run } from "@/commands/create/create.ts";
+import { gitRun } from "@/git/git.ts";
 
 import {
   cliJson,

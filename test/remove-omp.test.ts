@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { run } from "@/commands/remove.ts";
+import { run } from "@/commands/remove/remove.ts";
 
 import {
   git,

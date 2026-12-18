@@ -3,8 +3,8 @@ import path from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { run } from "@/commands/branches.ts";
-import { worktreePath, worktreeRoot } from "@/paths.ts";
+import { run } from "@/commands/branches/branches.ts";
+import { worktreePath, worktreeRoot } from "@/config/paths.ts";
 
 import type { RepoFixture, Sandbox } from "./helpers.ts";
 import {
