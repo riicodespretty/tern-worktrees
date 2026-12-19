@@ -15,7 +15,7 @@ import {
   repoRoot,
   requireCheckoutAt,
   requireRepoRoot,
-} from "@/git/layout.ts";
+} from "@/git/layout/layout.ts";
 
 describe("git helpers", () => {
   beforeAll(prepareRepos);

@@ -10,9 +10,10 @@ import type {
 } from "@/config/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { fetchOrigin, gitMust, worktrees } from "@/git/git.ts";
-import type { Worktree } from "@/git/git.ts";
-import { requireRepoRoot } from "@/git/layout.ts";
+import { fetchOrigin, gitMust } from "@/git/git.ts";
+import { requireRepoRoot } from "@/git/layout/layout.ts";
+import { worktrees } from "@/git/worktrees/worktrees.ts";
+import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import {
   defaultBranch,
   listPullRequests,
