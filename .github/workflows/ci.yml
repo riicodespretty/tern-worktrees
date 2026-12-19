@@ -62,38 +62,36 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
         include:
           - shard: 1
             mutate: "src/core/proc/**/*.ts"
           - shard: 2
-            mutate: "src/config/*.ts"
+            mutate: "src/config/*.ts,src/core/repo-ref/name-with-owner/**/*.ts,src/commands/list/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/resolve/**/*.ts,src/commands/repos/**/*.ts"
           - shard: 3
-            mutate: "src/git/layout/**/*.ts,src/cli/**/*.ts"
+            mutate: "src/git/layout/**/*.ts"
           - shard: 4
             mutate: "src/commands/remove/**/*.ts"
           - shard: 5
             mutate: "src/ovnfs/**/*.ts"
           - shard: 6
-            mutate: "src/commands/create/place/add/**/*.ts,src/commands/setup/**/*.ts"
+            mutate: "src/commands/create/place/add/**/*.ts,src/commands/setup/**/*.ts,src/git/commits/**/*.ts"
           - shard: 7
             mutate: "src/commands/create/place/*.ts,src/tern/**/*.ts"
           - shard: 8
             mutate: "src/commands/create/*.ts,src/worktree/own-commits/**/*.ts"
           - shard: 9
-            mutate: "src/core/repo-ref/name-with-owner/**/*.ts,src/commands/list/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/resolve/**/*.ts,src/commands/repos/**/*.ts"
+            mutate: "src/config/paths/**/*.ts"
           - shard: 10
             mutate: "src/core/repo-ref/*.ts,src/omp/**/*.ts"
           - shard: 11
             mutate: "src/git/submodules/gitlinks/**/*.ts,src/git/*.ts"
           - shard: 12
-            mutate: "src/git/worktrees/**/*.ts,src/git/commits/**/*.ts,src/commands/branches/**/*.ts"
+            mutate: "src/git/worktrees/**/*.ts,src/cli/**/*.ts"
           - shard: 13
-            mutate: "src/worktree/*.ts"
+            mutate: "src/worktree/*.ts,src/git/submodules/*.ts,src/core/*.ts"
           - shard: 14
-            mutate: "src/github/**/*.ts,src/config/paths/**/*.ts"
-          - shard: 15
-            mutate: "src/git/submodules/*.ts,src/core/*.ts"
+            mutate: "src/github/**/*.ts,src/commands/branches/**/*.ts"
     steps:
       - uses: actions/checkout@v7
 
