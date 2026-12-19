@@ -6,7 +6,7 @@ Status: Accepted
 
 A deepening pass does not merge, move or delete these test cases:
 
-- The two teardown tests in `window.test.luau`, for the Carly `remove` export and for the close-tab picker.
+- The two teardown tests in `window-index.test.luau`, for the Carly `remove` export and for the close-tab picker.
 - The submodule copy case in `src/commands/remove/test/remove-failures.test.ts`.
 - The symbolic-link case in `src/commands/remove/test/remove-omp.test.ts`.
 

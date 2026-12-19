@@ -623,6 +623,34 @@ exit=0
 
 Outcome: the plugin opened the worktree tab, typed the setup line into it, and the line ran. The toasts were `Created worktree` and a warning from the failed fetch of the scratch `origin` URL, which names no real repository.
 
+## Tern facts for the modules of a plugin
+
+### `require` of a module in `lib/` (`R1`)
+
+This fact comes from 2026-12-19, with `tern 0.9.60 (ce4a63c)`. A scratch plugin `t14-require-probe` had a window entry and 20 modules `lib/m01.luau` to `lib/m20.luau`, of 177 lines each, 3540 lines in all. Each module from `m02` on loaded `./m01` and the module before it with `require`. The window entry loaded the 20 modules with `require("./lib/mNN")`, measured that time with `os.clock`, compared a second `require("./lib/m01")` with the first, and wrote the result with `tern.log.warn`. Each module measured the time of its own body. The window log of Tern is `~/Library/Logs/Tern/tern.log`.
+
+```text
+$ tern plugin link $S/probe-plugin
+linked t14-require-probe 0.0.1 → $S/probe-plugin
+$ grep -o 't14probe .*' ~/Library/Logs/Tern/tern.log   (first load)
+t14probe load_ms=28.285 same_table=true nested_same=true tern_visible=true suffix_ok=false suffix_same=false suffix_err=runtime error: error requiring module "./lib/m02.luau": could not resolve child component "m02.luau"
+ outside_ok=false outside_err=runtime error: error requiring module "../outside": could not get parent of requiring context
+$ tern plugin reload t14-require-probe   (5 times)
+$ grep -o 't14probe body_ms=[0-9.]* load_ms=[0-9.]*' ~/Library/Logs/Tern/tern.log
+t14probe body_ms=0.017 load_ms=12.310
+t14probe body_ms=0.035 load_ms=21.034
+t14probe body_ms=0.032 load_ms=20.794
+t14probe body_ms=0.034 load_ms=20.125
+t14probe body_ms=0.032 load_ms=20.834
+t14probe body_ms=0.030 load_ms=20.257
+$ grep -c 'exceeded' ~/Library/Logs/Tern/tern.log   (lines after the link)
+0
+$ tern plugin unlink t14-require-probe
+unlinked t14-require-probe ($TERN_PLUGINS/t14-require-probe.path)
+```
+
+Outcome: `require("./lib/a")` loads `lib/a.luau`. The form with the `.luau` suffix fails. A path resolves relative to the file that calls `require`, so `./m01` in `lib/m02.luau` loads `lib/m01.luau`, and a path to a file that is not in the plugin folder fails. Each `require` of one module in a VM gives the same table, also through a different module. A module can use the `tern` global. The load of the 20 modules was 12 ms to 28 ms of wall time, compiling included, and the module bodies ran for less than 0.04 ms of it. Compiling a module is native time, which the 50 ms budget of the window load does not count, and no load wrote an `exceeded` line.
+
 ## Clean up
 
-Each checkout that these facts opened was removed: `app-feature-x` with `ovnfs rm`, `app-now` and `hello-pr-11827` with `ovnfs rm --force`. After the removals, `git remote` in each source printed only `origin`, so no `ovnfs/<name>` remote stayed to delete. The scratch `ovnfs` daemons and the isolated Tern window and daemon were stopped.
+Each checkout that these facts opened was removed: `app-feature-x` with `ovnfs rm`, `app-now` and `hello-pr-11827` with `ovnfs rm --force`. After the removals, `git remote` in each source printed only `origin`, so no `ovnfs/<name>` remote stayed to delete. The scratch `ovnfs` daemons and the isolated Tern window and daemon were stopped. The scratch plugin `t14-require-probe` of `R1` was unlinked and its folder deleted.

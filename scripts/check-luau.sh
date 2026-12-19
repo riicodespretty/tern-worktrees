@@ -5,7 +5,7 @@ ls *.luau >/dev/null 2>&1 || exit 0
 
 fail=
 
-luau-lsp analyze --platform=standard --definitions=@tern=types/tern.d.luau *.luau || fail=1
+luau-lsp analyze --platform=standard --definitions=@tern=types/tern.d.luau *.luau lib/*.luau || fail=1
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -13,6 +13,10 @@ trap 'rm -rf "$tmp"' EXIT
 sed "s#~/#$tmp/#" "$tmp/.luaurc" > "$tmp/lune.luaurc"
 luau-lsp analyze --platform=standard --base-luaurc="$tmp/lune.luaurc" test/luau/*.luau || fail=1
 
-selene window.luau host.luau test/luau || fail=1
+selene window.luau host.luau lib test/luau || fail=1
+
+for f in *.luau lib/*.luau test/luau/*.luau; do
+	awk -v f="$f" '!/^[[:space:]]*$/ && !/^[[:space:]]*--/ { n++ } END { if (n > 500) { print f ": " n " code lines (max 500)"; exit 1 } }' "$f" || fail=1
+done
 
 [ -z "$fail" ]

@@ -11,8 +11,11 @@ import { loadConfig, TEARDOWNS } from "@/config/config.ts";
 
 let file = "";
 
-const windowDefaultKeys = () => {
-  const source = readFileSync(path.join(REPO_DIR, "window.luau"), "utf-8");
+const hotkeysDefaultKeys = () => {
+  const source = readFileSync(
+    path.join(REPO_DIR, "lib", "hotkeys.luau"),
+    "utf-8"
+  );
 
   const literal =
     /^local DEFAULT_KEYS = \{(?<keys>[^}]*)\}$/mu.exec(source)?.groups?.keys ??
@@ -23,8 +26,11 @@ const windowDefaultKeys = () => {
   );
 };
 
-const windowPolicyKeys = (name: "CHECKOUT_POLICY" | "POLICY") => {
-  const source = readFileSync(path.join(REPO_DIR, "window.luau"), "utf-8");
+const teardownPolicyKeys = (name: "CHECKOUT_POLICY" | "POLICY") => {
+  const source = readFileSync(
+    path.join(REPO_DIR, "lib", "teardown.luau"),
+    "utf-8"
+  );
 
   const literal =
     new RegExp(`^local ${name} = \\{(?<entries>[^}]*)\\}$`, "mu").exec(source)
@@ -98,14 +104,16 @@ describe("config command", () => {
     });
   });
 
-  it("keeps the hotkeys default of window.luau equal to the default of the options file", () => {
-    expect(windowDefaultKeys()).toStrictEqual(loadConfig().hotkeys.new);
+  it("keeps the hotkeys default of lib/hotkeys.luau equal to the default of the options file", () => {
+    expect(hotkeysDefaultKeys()).toStrictEqual(loadConfig().hotkeys.new);
   });
 
   it.each(["POLICY", "CHECKOUT_POLICY"] as const)(
-    "keeps the keys of %s in window.luau equal to the teardown values of the options file",
+    "keeps the keys of %s in lib/teardown.luau equal to the teardown values of the options file",
     (name) => {
-      expect(new Set(windowPolicyKeys(name))).toStrictEqual(new Set(TEARDOWNS));
+      expect(new Set(teardownPolicyKeys(name))).toStrictEqual(
+        new Set(TEARDOWNS)
+      );
     }
   );
 });
