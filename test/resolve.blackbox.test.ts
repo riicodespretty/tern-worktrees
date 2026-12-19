@@ -6,7 +6,7 @@ import {
   runCli,
   succeeded,
   useCliSandbox,
-} from "@test/cli-small.test-utils.ts";
+} from "@test/blackbox.test-utils.ts";
 import {
   addFakeCheckout,
   contract,

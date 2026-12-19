@@ -133,19 +133,7 @@ const rule = {
       }
     };
 
-    const onExportAllDeclaration = (node: AstNode) => {
-      check(node.source);
-    };
-
-    const onExportNamedDeclaration = (node: AstNode) => {
-      check(node.source);
-    };
-
-    const onImportDeclaration = (node: AstNode) => {
-      check(node.source);
-    };
-
-    const onImportExpression = (node: AstNode) => {
+    const onSource = (node: AstNode) => {
       check(node.source);
     };
 
@@ -159,10 +147,10 @@ const rule = {
 
     return {
       CallExpression: onCallExpression,
-      ExportAllDeclaration: onExportAllDeclaration,
-      ExportNamedDeclaration: onExportNamedDeclaration,
-      ImportDeclaration: onImportDeclaration,
-      ImportExpression: onImportExpression,
+      ExportAllDeclaration: onSource,
+      ExportNamedDeclaration: onSource,
+      ImportDeclaration: onSource,
+      ImportExpression: onSource,
       TSExternalModuleReference: onTsExternalModuleReference,
       TSImportType: onTsImportType,
     };

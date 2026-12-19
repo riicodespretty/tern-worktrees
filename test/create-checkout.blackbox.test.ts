@@ -10,14 +10,12 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { failed, succeeded, writeOptions } from "@test/blackbox.test-utils.ts";
 import {
   commitOf,
-  failed,
   runCreate,
   setUpCreate,
-  succeeded,
   worktreePaths,
-  writeOptions,
 } from "@test/create.test-utils.ts";
 import type { CreateSetup } from "@test/create.test-utils.ts";
 import {
@@ -156,7 +154,7 @@ describe("tern-wt create with ovnfs checkouts", () => {
   });
 
   it('makes a linked worktree and starts no ovnfs process with "checkout": "linked"', () => {
-    writeOptions(setup.sandbox, { checkout: "linked" });
+    writeOptions(setup.sandbox, JSON.stringify({ checkout: "linked" }));
     expect(createFeature()).toMatchObject(
       succeeded({
         kind: "linked",

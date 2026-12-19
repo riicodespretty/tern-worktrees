@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { succeeded } from "@test/blackbox.test-utils.ts";
 import {
   addFeature,
   addUnmerged,
   hasBranch,
   runRemove,
   setUpRemoval,
-  success,
   writeOptions,
 } from "@test/remove.test-utils.ts";
 import {
@@ -33,7 +33,9 @@ describe("tern-wt remove: teardown policy", () => {
     writeOptions({ teardown: "worktree" });
     const dir = await addFeature();
     expect(runRemove(dir)).toStrictEqual(
-      success(contract("remove-kept-policy", { repo: repo.dir, worktree: dir }))
+      succeeded(
+        contract("remove-kept-policy", { repo: repo.dir, worktree: dir })
+      )
     );
     expect(existsSync(dir)).toBeFalsy();
     await expect(hasBranch("feature/x")).resolves.toBeTruthy();
@@ -42,7 +44,7 @@ describe("tern-wt remove: teardown policy", () => {
   it("deletes a merged branch under the default policy", async () => {
     const dir = await addFeature();
     expect(runRemove(dir)).toStrictEqual(
-      success({
+      succeeded({
         branch: "feature/x",
         branchDeleted: true,
         branchKept: null,
@@ -58,7 +60,7 @@ describe("tern-wt remove: teardown policy", () => {
   it("keeps a branch that is not merged with branchKept not_merged and the warning first", async () => {
     const dir = await addUnmerged();
     expect(runRemove(dir)).toMatchObject(
-      success({
+      succeeded({
         branchDeleted: false,
         branchKept: "not_merged",
         removed: dir,
@@ -73,7 +75,7 @@ describe("tern-wt remove: teardown policy", () => {
     writeOptions({ teardown: "worktree+branch" });
     const dir = await addUnmerged();
     expect(runRemove(dir)).toMatchObject(
-      success({ branchDeleted: true, branchKept: null, warnings: [] })
+      succeeded({ branchDeleted: true, branchKept: null, warnings: [] })
     );
     await expect(hasBranch("feature/x")).resolves.toBeFalsy();
   });
@@ -91,8 +93,7 @@ describe("tern-wt remove: teardown policy", () => {
       "feature/x"
     );
     expect(runRemove(dir)).toMatchObject({
-      oneLine: true,
-      output: {
+      json: {
         branchDeleted: false,
         branchKept: "not_deleted",
         removed: dir,
@@ -100,6 +101,7 @@ describe("tern-wt remove: teardown policy", () => {
           expect.stringMatching(/^branch feature\/x not deleted: error: /u),
         ],
       },
+      rest: [""],
       status: 0,
       stderr: "",
     });
@@ -110,7 +112,7 @@ describe("tern-wt remove: teardown policy", () => {
     await useGithubOrigin();
     const dir = await addUnmerged();
     expect(runRemove(dir)).toMatchObject(
-      success({
+      succeeded({
         branchDeleted: false,
         branchKept: "not_merged",
         warnings: [NOT_MERGED, "merged PR check failed: fake gh: no fixture"],

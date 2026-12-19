@@ -1,11 +1,10 @@
 import { existsSync } from "node:fs";
 
+import { failed, succeeded } from "@test/blackbox.test-utils.ts";
 import {
   commitOf,
-  failed,
   runCreate,
   setUpCreate,
-  succeeded,
   worktreePaths,
 } from "@test/create.test-utils.ts";
 import type { CreateSetup } from "@test/create.test-utils.ts";

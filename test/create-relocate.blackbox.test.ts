@@ -1,10 +1,10 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { succeeded } from "@test/blackbox.test-utils.ts";
 import {
   runCreate,
   setUpCreate,
-  succeeded,
   worktreePaths,
 } from "@test/create.test-utils.ts";
 import type { CreateSetup } from "@test/create.test-utils.ts";
@@ -104,7 +104,7 @@ describe("tern-wt create --relocate", () => {
         existing: old,
         target: managedPath("feature-x"),
       }),
-      lines: 1,
+      rest: [""],
       status: 1,
     });
     await expect(headName(old)).resolves.toBe("feature/x");
@@ -179,7 +179,7 @@ describe("tern-wt create --relocate of a worktree that git refuses to move", () 
 
     expect(relocateSubmoduleBranch()).toMatchObject({
       json: contract("relocate-dirty", { worktree: old }),
-      lines: 1,
+      rest: [""],
       status: 1,
     });
     expect(readFileSync(path.join(old, "junk.txt"), "utf-8")).toBe("x\n");
@@ -236,7 +236,7 @@ describe("tern-wt create --relocate of a worktree that git refuses to move", () 
     const [staging = ""] = stagingDirs();
     expect(result).toMatchObject({
       json: contract("relocate-staging", { staging }),
-      lines: 1,
+      rest: [""],
       status: 1,
     });
     expect(readFileSync(path.join(staging, ".env"), "utf-8")).toBe(
