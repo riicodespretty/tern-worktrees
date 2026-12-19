@@ -34,7 +34,7 @@ Run `vp toolchain` to show versions and relationships in the active Vite+ releas
 
 ## Gates
 
-Run `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage` before each commit. Run `vp run test.mutation -- --mutate <files>` for mutation tests on the files that you changed.
+The pre-commit hook runs only `stylua`, `vale` and `vp check --fix`. Run `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage` before a pull request. Run `vp run test.mutation -- --mutate 'src/<dir>/**/*.ts,!src/**/test/**'` for mutation tests on the folders that you changed. See `CONTRIBUTING.md` for the setup, the layout, the test layers and the rules.
 
 ## Agent skills
 
