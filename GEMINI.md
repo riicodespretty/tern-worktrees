@@ -1,5 +1,5 @@
 <!-- vale off -->
-
+<!-- prettier-ignore-start -->
 <!--VITE PLUS START-->
 
 # Using Vite+, the Unified Toolchain for the Web
@@ -22,7 +22,10 @@ Run TypeScript and JavaScript files with `vpx <file>`, for example `vpx ./script
 
 ## Tool Versions
 
-Run `vp toolchain` to show versions and relationships in the active Vite+ release. Add a tool name to select part of the graph. For example, run `vp toolchain vite`. Use `--global` to ignore the local `vite-plus` package. Use `vp why <package>` to show the package-manager dependency graph.
+Run `vp toolchain` to show versions and relationships in the active Vite+
+release. Add a tool name to select part of the graph. For example, run
+`vp toolchain vite`. Use `--global` to ignore the local `vite-plus` package. Use
+`vp why <package>` to show the package-manager dependency graph.
 
 ## Review Checklist
 
@@ -32,6 +35,8 @@ Run `vp toolchain` to show versions and relationships in the active Vite+ releas
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 
 <!--VITE PLUS END-->
+<!-- prettier-ignore-end -->
+<!-- vale on -->
 
 ## Gates
 
@@ -50,6 +55,8 @@ The five default triage labels. See `docs/agents/triage-labels.md`.
 ### Domain docs
 
 One context. See `docs/agents/domain.md`.
+
+<!-- vale off -->
 
 # Ultracite Code Standards
 

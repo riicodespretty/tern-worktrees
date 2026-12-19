@@ -24,7 +24,7 @@ vp install
 vp config
 ```
 
-`vp install` installs the packages, and its `prepare` script runs `vp config`. `vp config` installs the pre-commit hook of `.vite-hooks/`. It also writes the Vite+ block of `AGENTS.md` and `GEMINI.md` with a different line wrap: run `vp check --fix` to restore the format of the two files.
+`vp install` installs the packages, and its `prepare` script runs `vp config`. `vp config` installs the pre-commit hook of `.vite-hooks/`. It also writes the Vite+ block of `AGENTS.md` and `GEMINI.md`. The formatter skips that block (`prettier-ignore-start` and `prettier-ignore-end`), so the repository keeps the block as `vp config` writes it, and a setup changes no file.
 
 ## Workflow
 
