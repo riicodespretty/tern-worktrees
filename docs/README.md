@@ -317,7 +317,7 @@ GitHub counts a skipped job as green, also for a check that a ruleset needs. Thu
 - Each other branch, for a push or a manual run: the gate passes only when the `Mutation testing` job of the same run is green. Thus a pull request from `develop` into `main` needs a green mutation run of its head, and a manual run does not turn a red gate into a green one.
 - Each other branch, for a pull request into `develop`: the gate passes only when the `ci` job of the same run is green.
 
-A pull request into `develop` runs the gate too. Its check run lands on the head commit, and a skipped check run there can replace the result of the push run of a `release/**` or `hotfix/**` head. The limit: a feature branch runs `ci.yml` only for its pull request, so its gate only follows `ci`. A pull request from a feature branch into `main` then passes the gate with no mutation run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
+A pull request into `develop` runs the gate too. Its check run lands on the head commit, which also has the check run of the push run when the head is a `release/**` or `hotfix/**` branch. Thus the gate uses the rule of the head branch there, and the two check runs agree. The limit: a feature branch runs `ci.yml` only for its pull request, so its gate only follows `ci`. A pull request from a feature branch into `main` then passes the gate with no mutation run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
 
 A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
 
