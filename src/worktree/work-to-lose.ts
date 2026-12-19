@@ -2,7 +2,7 @@ import { closeSync, lstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 
 import type { WorktreeKind } from "@/config/paths.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import {
   commitsOffRemotes,
   heldCommits,

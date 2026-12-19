@@ -2,7 +2,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 
 import { isJsonObject, isString } from "@/core/json.ts";
-import { CliError, run } from "@/core/proc.ts";
+import { CliError, run } from "@/core/proc/proc.ts";
 
 /** The omp settings that `tern-wt` reads: `base`, the setting `worktree.base` when it is a string, and `clone`, true when `worktree.clone` is true. */
 export interface OmpSettings {

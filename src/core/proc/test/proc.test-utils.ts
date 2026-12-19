@@ -1,4 +1,4 @@
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 
 /**
  * The {@link CliError} that `promise` rejects with. Throws when it resolves, or when it rejects with a different error.

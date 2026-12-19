@@ -11,7 +11,7 @@ import path from "node:path";
 import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { rejection } from "@/core/test/proc.test-utils.ts";
+import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
 
 const OWN_UID = process.getuid?.() ?? 0;

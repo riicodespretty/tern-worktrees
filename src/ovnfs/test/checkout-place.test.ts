@@ -12,8 +12,8 @@ import {
 } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CliError } from "@/core/proc.ts";
-import { rejection } from "@/core/test/proc.test-utils.ts";
+import { CliError } from "@/core/proc/proc.ts";
+import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import { finishLeft, openCheckoutThen } from "@/ovnfs/checkout-place.ts";
 import { listCheckouts, openCheckout } from "@/ovnfs/ovnfs.ts";
 

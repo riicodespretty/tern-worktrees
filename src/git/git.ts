@@ -1,5 +1,5 @@
-import { CliError, must, run } from "@/core/proc.ts";
-import type { RunOptions } from "@/core/proc.ts";
+import { CliError, must, run } from "@/core/proc/proc.ts";
+import type { RunOptions } from "@/core/proc/proc.ts";
 import { filesIn, hasSegmentIn } from "@/git/folder-files.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */

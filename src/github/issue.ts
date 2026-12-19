@@ -1,7 +1,11 @@
 import type { Config } from "@/config/config.ts";
-import { badArgs, CliError } from "@/core/proc.ts";
-import { nameWithOwner, parseIssueRef, repoKey } from "@/core/repo-ref.ts";
-import type { GithubRepoRef } from "@/core/repo-ref.ts";
+import { badArgs, CliError } from "@/core/proc/proc.ts";
+import {
+  nameWithOwner,
+  parseIssueRef,
+  repoKey,
+} from "@/core/repo-ref/repo-ref.ts";
+import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { gitMust, gitRun, requireBranchName } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout.ts";
 import { clonePath, ghMust, readOrigin } from "@/github/github.ts";

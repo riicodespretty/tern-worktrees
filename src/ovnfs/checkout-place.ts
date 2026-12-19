@@ -13,7 +13,7 @@ import type { Stats } from "node:fs";
 import path from "node:path";
 
 import { ternWtHome } from "@/config/paths.ts";
-import { CliError, run } from "@/core/proc.ts";
+import { CliError, run } from "@/core/proc/proc.ts";
 import { heldCommits } from "@/git/commits/history.ts";
 import {
   commitOf,

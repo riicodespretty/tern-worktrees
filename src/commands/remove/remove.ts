@@ -23,7 +23,7 @@ import {
   worktreeRoot,
 } from "@/config/paths.ts";
 import type { WorktreeRoot } from "@/config/paths.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import { currentBranch, gitMust, gitRun } from "@/git/git.ts";
 import { checkoutAt, requireCheckoutAt } from "@/git/layout.ts";
 import { readOrigin } from "@/github/github.ts";

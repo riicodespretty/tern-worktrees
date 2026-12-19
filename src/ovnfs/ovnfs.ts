@@ -8,7 +8,7 @@ import {
 } from "@/config/paths.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
 import { isJsonObject, isString } from "@/core/json.ts";
-import { CliError, must } from "@/core/proc.ts";
+import { CliError, must } from "@/core/proc/proc.ts";
 import { currentBranch, gitMust } from "@/git/git.ts";
 import { findExecutable } from "@/omp/omp.ts";
 

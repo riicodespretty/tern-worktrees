@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import { ompSettings } from "@/omp/omp.ts";
 
 /** The id of the plugin in Tern. */

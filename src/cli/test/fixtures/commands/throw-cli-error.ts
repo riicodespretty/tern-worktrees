@@ -1,4 +1,4 @@
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 
 /** Fails with a `CliError` that carries an added field. */
 export const run = (): never => {

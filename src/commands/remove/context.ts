@@ -1,4 +1,4 @@
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import type { Origin } from "@/github/github.ts";
 
 /**

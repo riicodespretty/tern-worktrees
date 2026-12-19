@@ -9,7 +9,7 @@ import {
   rebuildableSegments,
   setupCommands,
 } from "@/config/config.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 
 const SEGMENTS =
   'expected an array of path segments, each not empty, without "/", and not "." or ".."';

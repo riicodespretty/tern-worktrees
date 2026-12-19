@@ -4,7 +4,7 @@ import { setImmediate } from "node:timers/promises";
 import { fifos, tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { CliError, must, run } from "@/core/proc.ts";
+import { CliError, must, run } from "@/core/proc/proc.ts";
 
 describe("proc", () => {
   beforeEach(() => {

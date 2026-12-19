@@ -16,8 +16,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { CreateResult } from "@/commands/create/types.ts";
 import type { ListResult } from "@/commands/list/list.ts";
 import { userHome } from "@/config/paths.ts";
-import { run } from "@/core/proc.ts";
-import type { RunOptions } from "@/core/proc.ts";
+import { run } from "@/core/proc/proc.ts";
+import type { RunOptions } from "@/core/proc/proc.ts";
 import { gitMust } from "@/git/git.ts";
 import { blocksUnder, ls, ternBin } from "@/tern/tern.ts";
 

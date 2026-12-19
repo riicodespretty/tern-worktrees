@@ -62,24 +62,28 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
         include:
           - shard: 1
-            mutate: "src/git/*.ts"
-          - shard: 2
-            mutate: "src/core/**/*.ts"
-          - shard: 3
             mutate: "src/commands/create/**/*.ts"
+          - shard: 2
+            mutate: "src/git/*.ts"
+          - shard: 3
+            mutate: "src/worktree/**/*.ts"
           - shard: 4
-            mutate: "src/worktree/**/*.ts,src/cli/**/*.ts"
+            mutate: "src/core/repo-ref/**/*.ts"
           - shard: 5
-            mutate: "src/config/**/*.ts,src/tern/**/*.ts"
+            mutate: "src/ovnfs/**/*.ts"
           - shard: 6
-            mutate: "src/ovnfs/**/*.ts,src/github/**/*.ts"
+            mutate: "src/git/commits/**/*.ts,src/cli/**/*.ts"
           - shard: 7
-            mutate: "src/commands/remove/**/*.ts,src/omp/**/*.ts"
+            mutate: "src/commands/remove/**/*.ts,src/tern/**/*.ts"
           - shard: 8
-            mutate: "src/commands/branches/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/list/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/repos/**/*.ts,src/commands/resolve/**/*.ts,src/commands/setup/**/*.ts,src/git/commits/**/*.ts"
+            mutate: "src/config/**/*.ts,src/core/*.ts"
+          - shard: 9
+            mutate: "src/core/proc/**/*.ts,src/omp/**/*.ts"
+          - shard: 10
+            mutate: "src/commands/branches/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/list/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/repos/**/*.ts,src/commands/resolve/**/*.ts,src/commands/setup/**/*.ts,src/github/**/*.ts"
     steps:
       - uses: actions/checkout@v7
 

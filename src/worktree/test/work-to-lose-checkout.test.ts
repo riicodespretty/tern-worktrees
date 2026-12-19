@@ -11,7 +11,7 @@ import {
 } from "@test/sandbox.test-utils.ts";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { rejection } from "@/core/test/proc.test-utils.ts";
+import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import { gitSucceeds } from "@/git/git.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 

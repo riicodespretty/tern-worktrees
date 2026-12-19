@@ -5,7 +5,7 @@ import type {
   Placed,
 } from "@/commands/create/types.ts";
 import { setupCommands } from "@/config/config.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import {
   blocksUnder,
   focus,
