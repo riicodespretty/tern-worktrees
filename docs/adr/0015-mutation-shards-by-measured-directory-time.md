@@ -81,21 +81,22 @@ The workflow uses 10 shards with the two moves. From 10 shards on, the model giv
 
 GitHub Actions runs at most 20 jobs at the same time for a free user account, and a matrix has at most 256 jobs. The 10 shard jobs run at the same time. `Mutation testing` starts after them, and `Release gate` after that. No other job of the workflow runs for a push to `develop`.
 
-| Shard | Directories | Mutants | Modeled local seconds |
-| --- | --- | --- | --- |
-| 1 | `src/commands/create/` | 453 | 772 |
-| 2 | `src/git/*.ts` | 341 | 642 |
-| 3 | `src/worktree/` | 282 | 626 |
-| 4 | `src/core/repo-ref/` | 67 | 646 |
-| 5 | `src/ovnfs/` | 363 | 592 |
-| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 |
-| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 |
-| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 |
-| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 |
-| 10 | the 9 small commands, `src/github/` | 915 | 738 |
-| CI | the 10 shard jobs | 3872 | measured after the first run on `develop` |
+| Shard | Directories | Mutants | Modeled local seconds | CI job seconds |
+| --- | --- | --- | --- | --- |
+| 1 | `src/commands/create/` | 453 | 772 | 379 |
+| 2 | `src/git/*.ts` | 341 | 642 | 366 |
+| 3 | `src/worktree/` | 282 | 626 | 179 |
+| 4 | `src/core/repo-ref/` | 67 | 646 | 176 |
+| 5 | `src/ovnfs/` | 363 | 592 | 200 |
+| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 | 344 |
+| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 | 194 |
+| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 | 392 |
+| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 | 195 |
+| 10 | the 9 small commands, `src/github/` | 915 | 738 | 354 |
 
-A CI runner of a public repository has 4 processors, and Stryker starts 4 workers there, where the local runs used 3. A CI runner is also slower than this machine. Thus the model picks the count from the ratio of the times, and the first CI run after the merge into `develop` gives the real seconds of each shard.
+A CI runner of a public repository has 4 processors, and Stryker starts 4 workers there, where the local runs used 3. Thus the model picks the count from the ratio of the times, and not from the seconds.
+
+The CI job seconds are from the first run on `develop`, for commit `d098fe8` on 2026-12-19. The 10 shard jobs held 3872 mutants and each was green. The last shard job completed 399 s after the start of the run, and the run with `Mutation testing` and `Release gate` ran for 441 s. The single job before ran for 66 min. In that run the largest shard job (392 s) ran for 2.2 times the time of the smallest (176 s), which is 1 of the 3 runs of the condition below.
 
 In a run of `src/core/proc/` alone, the `StringLiteral` mutant on line 92 of `proc.ts` crashes the test runner, and Stryker reports it as a runtime error. A runtime error does not count in the score, so the score stays 100, and the mutant stays in the total.
 
