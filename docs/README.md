@@ -30,9 +30,9 @@ Each command prints one JSON object, and each failure has an error code. Help is
 
 `list` gives `checkoutRoot` from `ovnfs status --json`, which prints the mount folder also before the first checkout. When only `ovnfs status` fails, `list` still gives the checkouts, because a failed `list` stops the refresh of the index. Then `checkoutRoot` is the folder of the first checkout, or null with no checkout, and `warnings` gets `ovnfs status failed: <message>`.
 
-To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git/layout.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
+To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git/layout/layout.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
 
-`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git/layout.ts`, in their order. The cause of each rule:
+`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git/layout/layout.ts`, in their order. The cause of each rule:
 
 1. A bare repository has no work tree, so it has no main checkout. This also holds for a bare repository named `.git` and the folder that holds it, which `create --repo` accepted before.
 2. A `.git` folder in the top folder is the common layout, and it costs one git call.
@@ -325,34 +325,35 @@ A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit
 
 ### Mutation shards
 
-CI splits the mutation run into 10 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the measured local Stryker time of each directory:
+CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the Stryker time of each file, measured on CI:
 
-| Shard | Directories | Mutants | Local seconds |
+| Shard | Directories | Mutants | Modeled seconds |
 | --- | --- | --- | --- |
-| 1 | `src/commands/create/` | 453 | 772 |
-| 2 | `src/git/*.ts` | 341 | 642 |
-| 3 | `src/worktree/` | 282 | 626 |
-| 4 | `src/core/repo-ref/` | 67 | 646 |
-| 5 | `src/ovnfs/` | 363 | 592 |
-| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 |
-| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 |
-| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 |
-| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 |
-| 10 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/github/` | 915 | 738 |
+| 1 | `src/core/repo-ref/`, `src/commands/list/` | 194 | 195 |
+| 2 | `src/github/`, `src/commands/branches/` | 512 | 195 |
+| 3 | `src/core/proc/` | 36 | 192 |
+| 4 | `src/worktree/own-commits/`, `src/tern/` | 242 | 190 |
+| 5 | `src/git/layout/` | 84 | 189 |
+| 6 | `src/commands/create/*.ts`, `src/omp/` | 250 | 188 |
+| 7 | `src/git/submodules/` | 117 | 186 |
+| 8 | `src/worktree/*.ts` | 175 | 186 |
+| 9 | `src/git/*.ts` | 151 | 186 |
+| 10 | `src/ovnfs/`, `src/commands/repos/` | 421 | 186 |
+| 11 | `src/config/`, `src/commands/setup/` | 609 | 181 |
+| 12 | `src/commands/create/place/`, `clone`, `config`, `issue-ref`, `new-repo` and `resolve` of `src/commands/` | 373 | 181 |
+| 13 | `src/commands/remove/` | 389 | 179 |
+| 14 | `src/git/worktrees/`, `src/cli/` | 217 | 174 |
+| 15 | `src/core/*.ts`, `src/git/commits/` | 102 | 171 |
 
-The local seconds of a shard are the largest dry run of its directories plus the mutant time of each directory, each measured alone. The shards hold 3872 mutants together, the total of a full run. Ten shards give the lowest modeled wall clock: from 10 shards on, `src/commands/create/` alone sets it. ADR-0015 holds the measured table, the model for 8 to 20 shards, and why `proc.ts` and `repo-ref.ts` moved. In the first CI run on `develop`, a shard job ran for 176 to 392 s, and the whole run for 441 s.
+The modeled seconds of a shard are the largest dry run of its files plus the mutant time of each file. The shards hold 3872 mutants together, the total of a full run. More shards cannot go below about 190 s, because 3 files fill a shard alone. ADR-0015 holds the measured table of each file, the shard count rule, and the moved and split files. The 10 shards before ran for 154 to 404 s on `develop`, and the whole run for 441 s.
 
-To measure a directory, run the mutation tests on it alone and note the wall time:
-
-```sh
-vp run test.mutation -- --force --concurrency 3 --dryRunTimeoutMinutes 60 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
-```
+To measure the files, a probe branch gives the `mutation` job one matrix entry for each source file, and CI runs it 2 times. The Stryker log of each job gives the dry run (`Initial test run succeeded`) and the full time (`Done in`), and the mutant time is the full time less the dry run.
 
 To change the shard list in `.github/workflows/ci.yml`:
 
 1. Put each source file in exactly one shard. A glob has the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`, with no single file, no line range and no negation.
 2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to a shard.
-3. Balance the shards with measured times, not with counts of mutants. When one directory alone is too large for a shard, move some of its files into a new subdirectory. Then put the 2 directories into different shards.
+3. Balance the shards with measured times, not with counts of mutants. When the files of one directory must go into different shards, move some of them into a new subdirectory. Split a file only when it alone is over the cap of a shard.
 
 ### Media
 
