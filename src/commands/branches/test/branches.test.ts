@@ -302,8 +302,7 @@ describe("branches command", () => {
     });
 
     it("warns and lists the known branches when the fetch fails", async () => {
-      const repo = await tmpRepo("aoyama");
-      await repo.pushBranch("feature/x");
+      const repo = await tmpRepo("aoyama", "feature/x");
       await git(repo.dir, "fetch", "--quiet", "origin");
       await git(
         repo.dir,

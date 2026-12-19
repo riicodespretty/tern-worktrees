@@ -42,8 +42,7 @@ const setupCalls = () =>
 describe("create command", () => {
   beforeEach(async () => {
     sandbox = useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
     originShimDir = await useGithubOrigin();
     writeSetup({ "virtusize/aoyama": ["npm ci", "npm test"] });
     writeTernLs({ work: [repo.dir] });

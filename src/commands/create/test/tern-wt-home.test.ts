@@ -29,8 +29,7 @@ describe("a missing tern-wt folder", () => {
     sandbox = useSandbox();
     home = path.join(tempDir("home"), "missing", "tern-wt");
     vi.stubEnv("TERN_WT_HOME", home);
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
   });
 
   it("gets mode 700 from create of a linked worktree", async () => {

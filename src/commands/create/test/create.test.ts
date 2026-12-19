@@ -33,8 +33,7 @@ let originShimDir: string;
 describe("create command", () => {
   beforeEach(async () => {
     sandbox = useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
   });
 
   describe("arguments", () => {

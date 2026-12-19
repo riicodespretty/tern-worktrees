@@ -38,8 +38,7 @@ const active = () => {
  */
 export const setUpCheckoutRemoval = async () => {
   const sandbox = useSandbox();
-  const repo = await tmpRepo("aoyama");
-  await repo.pushBranch("feature/x");
+  const repo = await tmpRepo("aoyama", "feature/x");
   await git(repo.dir, "fetch", "--quiet", "origin");
   const mount = useOvnfs();
   writeTernLs({ work: [] });

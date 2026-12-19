@@ -36,14 +36,17 @@ const commitElsewhere = async (branch: string, base: string) => {
 };
 
 const pushFromElsewhere = async (branch: string, base = "main") => {
-  const other = await commitElsewhere(branch, base);
-  await git(
-    other,
-    "push",
-    "--quiet",
-    "origin",
-    `${branch}:refs/heads/${branch}`
+  const pushed = await git(
+    repo.origin,
+    "commit-tree",
+    `refs/heads/${base}^{tree}`,
+    "-p",
+    `refs/heads/${base}`,
+    "-m",
+    "teammate"
   );
+
+  await git(repo.origin, "update-ref", `refs/heads/${branch}`, pushed.trim());
 };
 
 const createThenDetach = async (branch: string) => {

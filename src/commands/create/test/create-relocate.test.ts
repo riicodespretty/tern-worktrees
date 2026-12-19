@@ -14,21 +14,22 @@ import {
   git,
   ignoreGlobally,
   managedPath,
+  prepareSubmoduleRepo,
   tempDir,
   useOmp,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
 import {
   allowFileProtocol,
   outsideWorktree,
-  pushSubmoduleBranch,
   setUpRelocation,
   stagingDirs,
   submoduleWorktree,
+  useSubmoduleBranch,
 } from "@/commands/create/test/create-relocate.test-utils.ts";
 
 let repo: RepoFixture;
@@ -265,8 +266,10 @@ describe("create command", () => {
   });
 
   describe("relocation of a worktree with an ignored nested repository", () => {
+    beforeAll(prepareSubmoduleRepo);
+
     it("carries an ignored folder that holds a repository of its own as one folder", async () => {
-      await pushSubmoduleBranch("feature/s");
+      repo = await useSubmoduleBranch();
       allowFileProtocol();
       await ignoreGlobally("vendor-repo");
       const old = await submoduleWorktree();

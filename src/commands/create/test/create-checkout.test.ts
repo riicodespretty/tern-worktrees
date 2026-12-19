@@ -252,8 +252,7 @@ describe("create command with ovnfs", () => {
     });
 
     it("reuses the checkout of a repository whose folder name has uppercase letters", async () => {
-      const upper = await tmpRepo("MyApp");
-      await upper.pushBranch("feature/x");
+      const upper = await tmpRepo("MyApp", "feature/x");
       await run(["--repo", upper.dir, "--branch", "feature/x", "--no-tab"]);
       await expect(
         run(["--repo", upper.dir, "--branch", "feature/x", "--no-tab"])

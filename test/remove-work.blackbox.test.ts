@@ -16,6 +16,7 @@ import {
   contract,
   git,
   ignoreGlobally,
+  submoduleRepo,
   subWorktree,
   useGithubOrigin,
 } from "@test/sandbox.test-utils.ts";
@@ -67,7 +68,7 @@ describe("tern-wt remove: work to lose", () => {
 
   it("fails with dirty_worktree for a submodule commit that no remote holds", async () => {
     writeOptions({ teardown: "worktree" });
-    const dir = await subWorktree(repo);
+    const dir = await subWorktree(await submoduleRepo());
     const sub = path.join(dir, "sub");
     await git(sub, "switch", "--quiet", "-c", "local-work");
     await git(sub, "commit", "--quiet", "--allow-empty", "-m", "local only");

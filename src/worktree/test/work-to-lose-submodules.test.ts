@@ -1,22 +1,92 @@
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
+import { prepareTemplate, repoIn } from "@test/git-template.test-utils.ts";
+import type { Template } from "@test/git-template.test-utils.ts";
 import {
   ALLOW_FILE_PROTOCOL,
   git,
   logGitCalls,
   nestedSubmodules,
+  restoredTemplate,
+  prepareNestedSubmodules,
   readLog,
-  tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { rejection } from "@/core/test/proc.test-utils.ts";
 import { linkedWorktree } from "@/worktree/test/work-to-lose-submodules.test-utils.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
+const SUBMODULE_IN_FOLDER: Template = {
+  build: async (tree, fixtureGit) => {
+    const inner = await repoIn(tree, "inner");
+    const outer = await repoIn(tree, "outer");
+    await fixtureGit(
+      outer.dir,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "add",
+      inner.origin,
+      "libs/inner"
+    );
+    await fixtureGit(outer.dir, "commit", "--quiet", "-m", "add inner");
+    await fixtureGit(outer.dir, "push", "--quiet", "origin", "main");
+    const repo = await repoIn(tree, "repo");
+    await fixtureGit(
+      repo.dir,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "add",
+      outer.origin,
+      "outer"
+    );
+    await fixtureGit(
+      repo.dir,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "update",
+      "--init",
+      "--recursive"
+    );
+    await fixtureGit(repo.dir, "commit", "--quiet", "-m", "add outer");
+    const checkout = path.join(tree, "feature");
+    await fixtureGit(
+      repo.dir,
+      "worktree",
+      "add",
+      "--quiet",
+      "--detach",
+      checkout
+    );
+    await fixtureGit(
+      checkout,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "update",
+      "--init",
+      "--recursive"
+    );
+  },
+  name: "submodule-in-folder",
+};
+
 describe("work to lose with submodules", () => {
+  beforeAll(async () => {
+    await Promise.all([
+      prepareNestedSubmodules(),
+      prepareTemplate(SUBMODULE_IN_FOLDER),
+    ]);
+  });
+
   beforeEach(() => {
     useSandbox();
   });
@@ -189,44 +259,10 @@ describe("work to lose with submodules", () => {
     });
 
     it("reads the commit of a submodule in an ordinary folder of its parent submodule from the commit that the main checkout records for that parent", async () => {
-      const inner = await tmpRepo("inner");
-      const outer = await tmpRepo("outer");
-      await git(
-        outer.dir,
-        "-c",
-        ALLOW_FILE_PROTOCOL,
-        "submodule",
-        "--quiet",
-        "add",
-        inner.origin,
-        "libs/inner"
-      );
-      await git(outer.dir, "commit", "--quiet", "-m", "add inner");
-      await git(outer.dir, "push", "--quiet", "origin", "main");
-      const repo = await tmpRepo();
-      await git(
-        repo.dir,
-        "-c",
-        ALLOW_FILE_PROTOCOL,
-        "submodule",
-        "--quiet",
-        "add",
-        outer.origin,
-        "outer"
-      );
-      await git(
-        repo.dir,
-        "-c",
-        ALLOW_FILE_PROTOCOL,
-        "submodule",
-        "--quiet",
-        "update",
-        "--init",
-        "--recursive"
-      );
-      await git(repo.dir, "commit", "--quiet", "-m", "add outer");
-      const checkout = await linkedWorktree(repo.dir, "--detach");
-      const mainOuter = path.join(repo.dir, "outer");
+      const tree = await restoredTemplate(SUBMODULE_IN_FOLDER);
+      const main = path.join(tree, "repo", "repo");
+      const checkout = path.join(tree, "feature");
+      const mainOuter = path.join(main, "outer");
       const mainInner = path.join(mainOuter, "libs", "inner");
       const pushed = await git(mainInner, "rev-parse", "HEAD");
       await git(
@@ -238,7 +274,7 @@ describe("work to lose with submodules", () => {
         "private release"
       );
       await git(mainOuter, "commit", "--quiet", "-am", "pin private release");
-      await git(repo.dir, "commit", "--quiet", "-am", "pin outer");
+      await git(main, "commit", "--quiet", "-am", "pin outer");
       const recordedOuter = await git(mainOuter, "rev-parse", "HEAD");
       await git(
         path.join(checkout, "outer"),
@@ -282,7 +318,7 @@ describe("work to lose with submodules", () => {
       );
       await git(mainOuter, "commit", "--quiet", "-am", "pin other release");
       await expect(
-        guardWorkToLose(checkout, { removing: "linked" }, repo.dir, [])
+        guardWorkToLose(checkout, { removing: "linked" }, main, [])
       ).resolves.toStrictEqual([]);
     });
   });

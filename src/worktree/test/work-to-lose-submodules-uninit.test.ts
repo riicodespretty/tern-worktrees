@@ -1,17 +1,18 @@
 import { chmodSync, rmSync } from "node:fs";
 import path from "node:path";
 
+import { prepareTemplate, repoIn } from "@test/git-template.test-utils.ts";
+import type { Template } from "@test/git-template.test-utils.ts";
 import {
   ALLOW_FILE_PROTOCOL,
   git,
   gitShim,
   ignoreGlobally,
-  tempDir,
-  tmpRepo,
+  restoredTemplate,
   useSandbox,
   writeFiles,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { must } from "@/core/proc.ts";
 import { rejection } from "@/core/test/proc.test-utils.ts";
@@ -20,80 +21,118 @@ import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
 const AS_ROOT = process.getuid?.() === 0;
 
-const uninitializedSubmodule = async (sub = "vendor") => {
-  const vendor = await tmpRepo("vendor");
-  const repo = await tmpRepo();
-  await git(
-    repo.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "add",
-    vendor.origin,
-    sub
-  );
-  await git(repo.dir, "commit", "--quiet", "-m", "add vendor");
-  const checkout = tempDir("feature");
-  await git(repo.dir, "worktree", "add", "--quiet", "--detach", checkout);
+const uninitializedTemplate = (sub: string) =>
+  ({
+    build: async (tree, fixtureGit) => {
+      const vendor = await repoIn(tree, "vendor");
+      const repo = await repoIn(tree, "repo");
+      await fixtureGit(
+        repo.dir,
+        "-c",
+        ALLOW_FILE_PROTOCOL,
+        "submodule",
+        "--quiet",
+        "add",
+        vendor.origin,
+        sub
+      );
+      await fixtureGit(repo.dir, "commit", "--quiet", "-m", "add vendor");
+      await fixtureGit(
+        repo.dir,
+        "worktree",
+        "add",
+        "--quiet",
+        "--detach",
+        path.join(tree, "feature")
+      );
+    },
+    name: `uninitialized ${sub}`,
+  }) satisfies Template;
 
-  return { checkout, main: repo.dir };
+const UNINITIALIZED_NESTED: Template = {
+  build: async (tree, fixtureGit) => {
+    const inner = await repoIn(tree, "inner");
+    const outer = await repoIn(tree, "outer");
+    await fixtureGit(
+      outer.dir,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "add",
+      inner.dir,
+      "inner"
+    );
+    await fixtureGit(outer.dir, "commit", "--quiet", "-m", "add inner");
+    await fixtureGit(outer.dir, "push", "--quiet", "origin", "main");
+    const repo = await repoIn(tree, "repo");
+    await fixtureGit(
+      repo.dir,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "add",
+      outer.origin,
+      "outer"
+    );
+    await fixtureGit(
+      repo.dir,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "update",
+      "--init",
+      "--recursive"
+    );
+    await fixtureGit(repo.dir, "commit", "--quiet", "-m", "add outer");
+    const checkout = path.join(tree, "feature");
+    await fixtureGit(
+      repo.dir,
+      "worktree",
+      "add",
+      "--quiet",
+      "--detach",
+      checkout
+    );
+    await fixtureGit(
+      checkout,
+      "-c",
+      ALLOW_FILE_PROTOCOL,
+      "submodule",
+      "--quiet",
+      "update",
+      "--init",
+      "outer"
+    );
+  },
+  name: "uninitialized nested",
 };
 
-const uninitializedNestedSubmodule = async () => {
-  const inner = await tmpRepo("inner");
-  const outer = await tmpRepo("outer");
-  await git(
-    outer.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "add",
-    inner.dir,
-    "inner"
-  );
-  await git(outer.dir, "commit", "--quiet", "-m", "add inner");
-  await git(outer.dir, "push", "--quiet", "origin", "main");
-  const repo = await tmpRepo();
-  await git(
-    repo.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "add",
-    outer.origin,
-    "outer"
-  );
-  await git(
-    repo.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "update",
-    "--init",
-    "--recursive"
-  );
-  await git(repo.dir, "commit", "--quiet", "-m", "add outer");
-  const checkout = tempDir("feature");
-  await git(repo.dir, "worktree", "add", "--quiet", "--detach", checkout);
-  await git(
-    checkout,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "update",
-    "--init",
-    "outer"
-  );
+const restoredCheckout = async (template: Template) => {
+  const tree = await restoredTemplate(template);
 
-  return { checkout, main: repo.dir };
+  return {
+    checkout: path.join(tree, "feature"),
+    main: path.join(tree, "repo", "repo"),
+  };
 };
+
+const uninitializedSubmodule = async (sub = "vendor") =>
+  await restoredCheckout(uninitializedTemplate(sub));
 
 describe("work to lose with submodules", () => {
+  beforeAll(async () => {
+    await Promise.all(
+      [
+        uninitializedTemplate("vendor"),
+        uninitializedTemplate("lib/vendor"),
+        UNINITIALIZED_NESTED,
+      ].map(prepareTemplate)
+    );
+  });
+
   beforeEach(() => {
     useSandbox();
   });
@@ -213,7 +252,7 @@ describe("work to lose with submodules", () => {
     });
 
     it("stops teardown on a file in a folder that is not initialized inside an initialized submodule", async () => {
-      const { checkout, main } = await uninitializedNestedSubmodule();
+      const { checkout, main } = await restoredCheckout(UNINITIALIZED_NESTED);
       writeFiles(checkout, { "outer/inner/notes.md": "notes\n" });
 
       const error = await rejection(

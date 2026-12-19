@@ -12,8 +12,7 @@ import { run } from "@/commands/remove/remove.ts";
 describe("remove command", () => {
   beforeEach(async () => {
     useSandbox();
-    const repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    await tmpRepo("aoyama", "feature/x");
     writeTernLs({ work: [] });
   });
 

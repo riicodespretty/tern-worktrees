@@ -61,8 +61,7 @@ const addTestResults = async () => {
 describe("remove command with rebuildable output", () => {
   beforeEach(async () => {
     sandbox = useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
     writeTernLs({ work: [] });
   });
 

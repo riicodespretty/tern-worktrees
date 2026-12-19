@@ -48,8 +48,7 @@ describe("checkout place", () => {
   describe(finishLeft, () => {
     it("refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds while origin cannot be read, and tells the user to push that commit", async () => {
       useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await repo.pushBranch("feature/x");
+      const repo = await tmpRepo("aoyama", "feature/x");
 
       const dir = await openCheckout(
         FAKE_OVNFS,
@@ -97,8 +96,7 @@ describe("checkout place", () => {
 
     it("refuses to move a remote-tracking ref of a remote other than origin off a commit that only that ref holds, also when origin can be read", async () => {
       useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await repo.pushBranch("feature/x");
+      const repo = await tmpRepo("aoyama", "feature/x");
       await git(repo.dir, "remote", "add", "upstream", repo.origin);
       await git(repo.dir, "fetch", "--quiet", "upstream");
 
@@ -136,8 +134,7 @@ describe("checkout place", () => {
 
     it("moves the remote-tracking ref of origin in the checkout back to the commit of the main checkout when the fetch of the checkout got a newer commit", async () => {
       useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await repo.pushBranch("feature/x");
+      const repo = await tmpRepo("aoyama", "feature/x");
 
       const dir = await openCheckout(
         FAKE_OVNFS,
@@ -190,8 +187,7 @@ describe("checkout place", () => {
       "keeps the git error of a failed copy of the start ref as it is when the checkout %s",
       async (_name, branch) => {
         useOvnfs();
-        const repo = await tmpRepo("aoyama");
-        await repo.pushBranch("feature/x");
+        const repo = await tmpRepo("aoyama", "feature/x");
 
         const dir = await openCheckout(
           FAKE_OVNFS,
@@ -257,8 +253,7 @@ describe("checkout place", () => {
 
     it("finishes a left checkout while the main checkout has a stash entry", async () => {
       useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await repo.pushBranch("feature/x");
+      const repo = await tmpRepo("aoyama", "feature/x");
       writeFileSync(
         path.join(repo.dir, "README.md"),
         "stashed in the main checkout\n"
@@ -283,8 +278,7 @@ describe("checkout place", () => {
 
     it("moves the remote-tracking ref of the checkout off a commit that the main checkout holds, after a force push of the branch", async () => {
       useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await repo.pushBranch("feature/x");
+      const repo = await tmpRepo("aoyama", "feature/x");
 
       const dir = await openCheckout(
         FAKE_OVNFS,

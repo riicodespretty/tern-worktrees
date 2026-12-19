@@ -41,8 +41,7 @@ const checkoutOnBranch = async () => {
 describe("remove a checkout: the delete of the branch of the main checkout", () => {
   beforeEach(async () => {
     sandbox = useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
     await git(repo.dir, "fetch", "--quiet", "origin");
     useOvnfs();
     writeTernLs({ work: [] });

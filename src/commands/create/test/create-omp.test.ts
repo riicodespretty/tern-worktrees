@@ -32,8 +32,7 @@ const ompAdds = () =>
 describe("create command", () => {
   beforeEach(async () => {
     useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
   });
 
   describe("with omp", () => {
