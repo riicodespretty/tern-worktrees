@@ -305,11 +305,21 @@ The pre-commit hook runs the fast check, and no test: `vp staged` runs `stylua` 
 
 | Job | Runs for |
 | --- | --- |
-| `ci` | A pull request into `develop`. It runs the gates. |
-| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run (`workflow_dispatch`) of a branch other than `wiki-sync`. |
-| `Release gate` | A push to `release/**` and `hotfix/**`. |
+| `ci` | A pull request into `develop`, a push to `hotfix/**`, and a manual run (`workflow_dispatch`) of a `hotfix/**` branch. It runs the gates. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. |
+| `Release gate` | Each run. It waits for `ci` and `Mutation testing`, and then gives the result for the branch. |
 
-The `Release gate` job runs no test and no mutation run. `scripts/release-gate.sh` reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). It passes only when the newest `Mutation testing` check run of that commit is green. When that run is still in progress, the script waits for it. A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
+GitHub counts a skipped job as green, also for a check that a ruleset needs. Thus `Release gate` has no condition that skips it: it runs on each run of `ci.yml`, also when a job that it waits for failed, and one step gives the result. For a pull request the step reads the head branch of the pull request:
+
+- `release/**`: no test runs. `scripts/release-gate.sh` reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). It first waits for each run of `ci.yml` on `develop` for that commit that did not finish. It then passes only when the newest `Mutation testing` check run of that commit that did not skip is green.
+- `hotfix/**`: the gate passes only when the `ci` job of the same run is green. A hotfix starts from `main`, so no mutation run of `develop` holds its commits.
+- `wiki-sync`: the gate passes. A wiki edit changes only `docs/`.
+- Each other branch, for a push or a manual run: the gate passes only when the `Mutation testing` job of the same run is green. Thus a pull request from `develop` into `main` needs a green mutation run of its head, and a manual run does not turn a red gate into a green one.
+- Each other branch, for a pull request into `develop`: the gate passes only when the `ci` job of the same run is green.
+
+A pull request into `develop` runs the gate too. Its check run lands on the head commit, and a skipped check run there can replace the result of the push run of a `release/**` or `hotfix/**` head. The limit: a feature branch runs `ci.yml` only for its pull request, so its gate only follows `ci`. A pull request from a feature branch into `main` then passes the gate with no mutation run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
+
+A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
 
 ### Mutation shards
 
@@ -433,7 +443,7 @@ The repository uses git flow, with [git-flow-next](https://git-flow.sh/) (`brew 
 
 A release or a hotfix goes into `main` with a merge commit, and `main` then merges back into `develop`. The tag is the bare version, for example `0.1.0`, with no `v` prefix. The committed `.gitflow` file holds the settings: the branch names, the prefixes, merge commits on finish, and a push after finish. The first `git flow` command in a clone asks to copy `.gitflow` into the local configuration, and `git flow config sync` copies it again.
 
-`main` and `develop` accept a change only through a pull request. A pull request into `develop` merges with the `squash` or `rebase` method and needs a green `ci` check. A pull request into `main` merges with a merge commit, and needs a green `Release gate` check on a head that contains the head of `main`. A check counts for the commit it ran on, so the push of the release branch gives the check of its pull request. Thus a release starts only from a `develop` commit with a green mutation run. The ruleset `develop` lets the `admin` and `maintain` roles bypass its rules, so that `git flow release finish` can push the merge of `main` into `develop`. The ruleset `main` has no bypass.
+`main` and `develop` accept a change only through a pull request. A pull request into `develop` merges with the `squash` or `rebase` method and needs a green `ci` check. A pull request into `main` merges with a merge commit, and needs a green `Release gate` check on a head that contains the head of `main`. A check counts for the commit it ran on, so the push of the release or hotfix branch gives the check of its pull request. Thus a release starts only from a `develop` commit with a green mutation run, and a hotfix goes into `main` only with a green `ci` run of its head. The ruleset `develop` lets the `admin` and `maintain` roles bypass its rules, so that `git flow release finish` can push the merge of `main` into `develop`. The ruleset `main` has no bypass.
 
 To make a release:
 
@@ -445,6 +455,6 @@ To make a release:
 6. Finish: `git checkout main && git pull`, then `git flow release finish 0.2.0 -m 0.2.0`. The merge of the pull request put the release in `main`, so the finish adds no commit to `main`. It tags the merge commit of the pull request `0.2.0`, merges `main` back into `develop`, deletes the release branch, and pushes `develop` and the tag.
 7. Publish the GitHub release with the notes of the changelog entry: `gh release create 0.2.0 --verify-tag --title 0.2.0 --notes-file <notes>`.
 
-A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`.
+A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`. Each push of a hotfix branch runs `ci`, and `Release gate` passes only when that `ci` job is green.
 
-The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, also `Release gate`, and GitHub counts a skipped job as green, so the pull request can merge without a test run. The next finish merges it into `develop`.
+The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, but `Release gate` runs and passes, so the pull request can merge without a test run. The next finish merges it into `develop`.

@@ -38,9 +38,9 @@ CI runs the tests, each job for one event:
 
 | Job | Runs for | Runs |
 | --- | --- | --- |
-| `ci` | A pull request into `develop`. | The gates of the next section, except the mutation tests. |
-| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run (`workflow_dispatch`) of a branch other than `wiki-sync`. | The mutation tests, in 10 shards. |
-| `Release gate` | A push to `release/**` and `hotfix/**`. | No test. `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. |
+| `ci` | A pull request into `develop`, and a push or a manual run (`workflow_dispatch`) of a `hotfix/**` branch. | The gates of the next section, except the mutation tests. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 10 shards. |
+| `Release gate` | Each run. | No test. It gives the result for the branch: on `release/**`, `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. On `hotfix/**` and for a pull request it follows `ci`, on `wiki-sync` it passes, and on each other branch it follows `Mutation testing` of the same run. |
 
 A push to `main` runs no job. Thus run the gates on your machine before you open a pull request. A mutant that survives in `develop` stops the next release, so also run the mutation tests on the files that you changed.
 
