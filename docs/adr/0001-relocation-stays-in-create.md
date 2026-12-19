@@ -4,7 +4,7 @@ Status: Accepted. Reopened on map #107, which moved the relocation steps.
 
 ## Decision
 
-`src/worktree/relocate.ts` holds the relocation steps behind one function, `relocate(site, target, existing, addAgain)`. `src/commands/create/place.ts` checks that the target path is free, calls `relocate`, and passes `addAgain`, which adds the worktree again with plain git. `src/commands/create/tab.ts` keeps the tab opening (`openTab`, `tryOpenTab`) and the setup typing.
+`src/worktree/relocate.ts` holds the relocation steps behind one function, `relocate(site, target, existing, addAgain)`. `src/commands/create/place/place.ts` checks that the target path is free, calls `relocate`, and passes `addAgain`, which adds the worktree again with plain git. `src/commands/create/tab.ts` keeps the tab opening (`openTab`, `tryOpenTab`) and the setup typing.
 
 ## Why
 

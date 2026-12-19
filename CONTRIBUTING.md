@@ -39,7 +39,7 @@ CI runs the tests, each job for one event:
 | Job | Runs for | Runs |
 | --- | --- | --- |
 | `ci` | A pull request into `develop`, and a push or a manual run (`workflow_dispatch`) of a `hotfix/**` branch. | The gates of the next section, except the mutation tests. |
-| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 10 shards. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 15 shards. |
 | `Release gate` | Each run. | No test. It gives the result for the branch: on `release/**`, `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. On `hotfix/**` and for a pull request it follows `ci`, on `wiki-sync` it passes, and on each other branch it follows `Mutation testing` of the same run. |
 
 A push to `main` runs no job. Thus run the gates on your machine before you open a pull request. A mutant that survives in `develop` stops the next release, so also run the mutation tests on the files that you changed.
@@ -140,11 +140,15 @@ A test gets a git repository fast from a template, which `test/git-template.test
 
 ### Mutation shards
 
-CI splits the mutation run into shard jobs, and the job `Mutation testing` is green only when each shard is green. [ADR-0015](docs/adr/0015-mutation-shards-by-measured-directory-time.md) records the decision, and [the mutation shards section](docs/README.md#mutation-shards) holds the shard list, the measure command and the steps to balance the shards again. The rules:
+CI splits the mutation run into shard jobs, and the job `Mutation testing` is green only when each shard is green. [ADR-0015](docs/adr/0015-mutation-shards-by-measured-directory-time.md) records the decision, and [the mutation shards section](docs/README.md#mutation-shards) holds the shard list, the measure method and the steps to balance the shards again. The rules:
 
 - A shard names folders only, with a glob of the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`. It names no single file, no line range and no negation.
 - Each source file of `src/` is in exactly one shard.
-- A new folder of `src/` is in no shard until the `mutation` job of `.github/workflows/ci.yml` names it, and `test/ci/mutation-shards.test.ts` fails until then. Add the folder to a shard, and balance the shards with measured times, not with counts of mutants.
+- CI has 15 shards. Each `include` entry of the `mutation` job of `.github/workflows/ci.yml` has a `mutate` value: a comma list of globs.
+- A new folder of `src/` is in no shard until a `mutate` value names it, and `test/ci/mutation-shards.test.ts` fails until then.
+- To add a folder, append its glob to the `mutate` value of the shard with the smallest modeled seconds.
+- When the parent folder of the new folder uses `src/<dir>/**/*.ts`, the new folder is in that shard with no change.
+- Balance the shards with measured times, not with counts of mutants.
 
 ## Luau
 

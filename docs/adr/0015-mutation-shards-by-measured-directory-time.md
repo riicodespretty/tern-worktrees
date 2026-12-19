@@ -4,13 +4,22 @@ Status: Accepted
 
 ## Decision
 
-The `mutation` job of `.github/workflows/ci.yml` runs 10 shard jobs. Each shard names directories of `src/` only, in one of 2 glob forms: `src/<dir>/*.ts` or `src/<dir>/**/*.ts`. A shard names no single file, no line range and no negation. The CI step adds `!src/**/test/**` to the globs of each shard, so no shard mutates a test.
+The `mutation` job of `.github/workflows/ci.yml` runs 15 shard jobs. Each shard names directories of `src/` only, in one of 2 glob forms: `src/<dir>/*.ts` or `src/<dir>/**/*.ts`. A shard names no single file, no line range and no negation. The CI step adds `!src/**/test/**` to the globs of each shard, so no shard mutates a test.
 
-The shards are balanced by the measured local Stryker time of each directory, not by the count of mutants. When one directory alone is too large for a shard, some of its files move into a new subdirectory, and the 2 directories go into different shards. The moved files keep their content: only their import specifiers change. Thus `src/git/commits/` holds `history.ts` and `submodules.ts` of `src/git/`, `src/core/proc/` holds `proc.ts` of `src/core/`, and `src/core/repo-ref/` holds `repo-ref.ts` of `src/core/`.
+The shards are balanced by the Stryker time of each file, measured on CI, not by the count of mutants. When the files of one directory must go into different shards, some of its files move into a new subdirectory. A file that alone is over the cap of a shard is split into 2 or 3 files. A moved or split declaration keeps its text: only its import and export lines change. These directories are there because of a shard:
+
+- `src/git/commits/` holds `history.ts` of `src/git/`.
+- `src/git/layout/` holds `layout.ts` of `src/git/`.
+- `src/git/submodules/` holds `submodules.ts` of `src/git/commits/`.
+- `src/git/worktrees/` holds the worktree reads of `src/git/git.ts`.
+- `src/core/proc/` holds `proc.ts` of `src/core/`.
+- `src/core/repo-ref/` holds `repo-ref.ts` of `src/core/`.
+- `src/commands/create/place/` holds `place.ts` of `src/commands/create/`.
+- `src/worktree/own-commits/` holds the file compare and the commit reads of `src/worktree/work-to-lose.ts`.
 
 The mutation run has only the `whitebox` Vitest project. `vitest.config.ts` drops the `blackbox` and `repo` projects when `STRYKER_MUTATOR_WORKER` is set, and the shard jobs install no Luau tool. A white-box test can use a fake timer. A black-box test uses no fake timer: it awaits the operation or a signal of a real process.
 
-The shard jobs and the job `Mutation testing` run for a push to `develop`, and for a manual run (`workflow_dispatch`) of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. They do not run for a pull request, for `release/**`, for `hotfix/**` or for a push to `main`. The job `Mutation testing` needs the 10 shard jobs, runs also when a shard fails, and is green only when each shard is green. It merges the 10 reports into one summary.
+The shard jobs and the job `Mutation testing` run for a push to `develop`, and for a manual run (`workflow_dispatch`) of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. They do not run for a pull request, for `release/**`, for `hotfix/**` or for a push to `main`. The job `Mutation testing` needs the 15 shard jobs, runs also when a shard fails, and is green only when each shard is green. It merges the 15 reports into one summary.
 
 The gate job runs on each run of `ci.yml`, because GitHub counts a skipped job as green for a check that a ruleset needs. It waits for `ci` and `Mutation testing` and gives the result for the branch. A push run and a manual run give it the name `Release gate`, and a pull request run gives it the name `Pull request gate`. Thus a commit that only a pull request into `develop` tested has no `Release gate` check.
 
@@ -22,42 +31,63 @@ On `release/**` the gate runs no test. `scripts/release-paths.sh` fails when the
 
 The single job ran for 66 min, and it was the critical path of a release: a pull request into `main` waited for a green `Mutation testing` check.
 
-A count of mutants does not predict the time of a shard. The time of a mutant depends on the tests that cover it, and these tests are different in each directory. For example, `src/core/proc/` has 36 mutants and needs 581 s, and the 9 small commands of `src/commands/` have 521 mutants and need 410 s. Thus the shards use measured times.
+A count of mutants does not predict the time of a shard. The time of a mutant depends on the tests that cover it, and these tests are different in each directory. For example, `src/core/proc/proc.ts` has 36 mutants and needs 130 s of mutant time, and `src/config/config.ts` has 233 mutants and needs 24 s. Thus the shards use measured times.
 
 ### The measured times
 
-Each row below comes from one local run on a directory alone, after the white-box suite got shared git fixtures. Each run held a lock, so no other Stryker run or test run of this machine ran at the same time:
+A probe branch `ci-probe/shard-times` replaced the matrix of the `mutation` job with one job for each source file. Each job mutated only its file. The probe ran 2 times on CI, in the runs `50496238720` and `50496930873`. The Stryker log of each job has 2 lines with a time:
 
-```sh
-vp run test.mutation -- --force --concurrency 3 --dryRunTimeoutMinutes 60 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
-```
+- `Initial test run succeeded. Ran <t> tests in <duration>` gives the dry run.
+- `Done in <duration>` gives the full time. The mutant time is the full time less the dry run.
 
-The dry run column is the time from the start until the end of the dry run. The mutant column is the remaining wall time. The load is the 1-minute load average of the machine at the start. Where a directory has 2 runs, the row shows the two times, and the model uses their mean. Two runs of one directory can be different by as much as 25%, so the model compares directories and not seconds.
+Each value below is the mean of the runs with a result for the file. The Runs column gives the count of these runs. The table names a file that moved after the probe by its new path. `src/git/git.ts` and `src/worktree/work-to-lose.ts` are the files before the split.
 
-| Directory | Mutants | Dry run (s) | Mutants (s) | Wall time (s) | Load |
-| --- | --- | --- | --- | --- | --- |
-| `src/core/` before the split | 136 | 123 and 193 | 755 and 890 | 878 and 1083 | 4.7 and 8.8 |
-| `src/commands/create/` | 453 | 92 and 119 | 592 and 740 | 684 and 859 | 4.8 and 4.1 |
-| `src/core/repo-ref/` | 67 | 156 | 490 | 646 | 5.6 |
-| `src/git/*.ts` | 341 | 134 | 508 | 642 | 9.4 |
-| `src/worktree/` | 282 | 122 | 504 | 626 | 9.7 |
-| `src/ovnfs/` | 363 | 144 | 448 | 592 | 9.7 |
-| `src/core/proc/` | 36 | 176 and 183 | 394 and 409 | 570 and 592 | 4.5 and 5.5 |
-| `src/git/commits/` | 186 | 119 | 437 | 556 | 7.0 |
-| `src/config/` | 465 | 145 | 408 | 553 | 17.1 |
-| `src/commands/remove/` | 389 | 101 | 421 | 522 | 9.2 |
-| `src/github/` | 394 | 152 | 269 | 421 | 10.1 |
-| the 9 small commands of `src/commands/` | 521 | 93 | 317 | 410 | 17.2 |
-| `src/omp/` | 96 | 167 | 159 | 326 | 18.0 |
-| `src/core/*.ts` | 33 | 141 | 152 | 293 | 8.5 |
-| `src/tern/` | 135 | 162 | 128 | 290 | 8.0 |
-| `src/cli/` | 111 | 100 | 70 | 170 | 9.0 |
+| File | Mutants | Dry run (s) | Mutant time (s) | Runs |
+| --- | --- | --- | --- | --- |
+| `src/worktree/work-to-lose.ts` | 201 | 76 | 158 | 1 |
+| `src/git/git.ts` | 219 | 82 | 145 | 1 |
+| `src/git/layout/layout.ts` | 84 | 58 | 130 | 2 |
+| `src/core/proc/proc.ts` | 36 | 62 | 130 | 2 |
+| `src/commands/create/place/place.ts` | 299 | 43 | 120 | 2 |
+| `src/git/submodules/submodules.ts` | 117 | 74 | 112 | 2 |
+| `src/core/repo-ref/repo-ref.ts` | 67 | 71 | 91 | 2 |
+| `src/ovnfs/checkout-place.ts` | 211 | 52 | 76 | 2 |
+| `src/github/issue.ts` | 278 | 46 | 72 | 2 |
+| `src/commands/remove/remove.ts` | 158 | 40 | 70 | 2 |
+| `src/commands/create/create.ts` | 97 | 48 | 69 | 2 |
+| `src/config/paths.ts` | 232 | 53 | 69 | 2 |
+| `src/tern/tern.ts` | 135 | 60 | 53 | 2 |
+| `src/omp/omp.ts` | 96 | 42 | 46 | 2 |
+| `src/git/commits/history.ts` | 69 | 71 | 43 | 2 |
+| `src/commands/remove/tabs.ts` | 126 | 30 | 41 | 2 |
+| `src/ovnfs/ovnfs.ts` | 152 | 62 | 39 | 2 |
+| `src/commands/setup/setup.ts` | 144 | 26 | 36 | 2 |
+| `src/github/github.ts` | 116 | 57 | 34 | 2 |
+| `src/commands/list/list.ts` | 127 | 39 | 33 | 1 |
+| `src/core/json.ts` | 22 | 72 | 33 | 2 |
+| `src/commands/branches/branches.ts` | 118 | 43 | 32 | 2 |
+| `src/cli/cli.ts` | 94 | 40 | 26 | 2 |
+| `src/commands/remove/branch.ts` | 97 | 34 | 26 | 2 |
+| `src/config/config.ts` | 233 | 50 | 24 | 2 |
+| `src/core/inspection-pool.ts` | 11 | 58 | 24 | 2 |
+| `src/worktree/relocate.ts` | 81 | 48 | 24 | 2 |
+| `src/commands/create/tab.ts` | 57 | 33 | 23 | 1 |
+| `src/git/folder-files.ts` | 38 | 69 | 20 | 2 |
+| `src/commands/repos/repos.ts` | 58 | 42 | 9 | 2 |
+| `src/commands/issue-ref/issue-ref.ts` | 25 | 44 | 5 | 2 |
+| `src/cli/usage.ts` | 17 | 38 | 4 | 2 |
+| `src/commands/new-repo/new-repo.ts` | 24 | 27 | 4 | 2 |
+| `src/commands/resolve/resolve.ts` | 19 | 40 | 4 | 2 |
+| `src/commands/remove/context.ts` | 8 | 44 | 2 | 2 |
+| `src/commands/clone/clone.ts` | 4 | 35 | 2 | 1 |
+| `src/commands/config/config.ts` | 2 | 39 | 2 | 2 |
+| `src/commands/create/types.ts` | 0 | 34 | 2 | 2 |
 
-The 9 small commands are `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve` and `setup`. Each run has a score of 100. The directories after the split hold 3872 mutants together, the same total as a full run before the split.
+The files hold 3872 mutants together, the total of a full run. The sum of the mutant times is `M` = 1832 s. The largest dry run is `D` = 82 s, of `src/git/git.ts`.
 
 ### The fixed cost of a shard
 
-Each shard job pays a fixed cost before its first mutant. The setup step of the job needs about 10 s on CI. Stryker then does a dry run of the white-box tests that are related to the mutated files, which ran for 92 s to 183 s locally. The dry run of the last single CI job ran for 113 s with 1098 tests. More shards cut the mutant time of each shard, but each shard pays the fixed cost again. The gate job `Mutation testing` adds the same time to each shard count, so the model does not include it.
+Each shard job pays a fixed cost before its first mutant. The setup steps of the job need about 15 s on CI. Stryker then does a dry run of the white-box tests that are related to the mutated files, which ran for 26 s to 82 s on CI. More shards cut the mutant time of each shard, but each shard pays the fixed cost again. The gate job `Mutation testing` adds the same time to each shard count, so the model does not include it.
 
 ### Why `src/core/` has 3 directories
 
@@ -70,38 +100,68 @@ A move of `proc.ts` alone kept 911 s in `src/core/`, 7% less, which is below the
 
 ### The shard count
 
-For each shard count from 8 to 20, the model finds the packing of whole directories with the smallest largest shard. The time of a shard is the largest dry run of its directories plus the sum of their mutant times.
+The time of a shard is the largest dry run of its files plus the sum of their mutant times. With `n` shards, the ideal wall clock is `ideal(n) = D + M / n`. The first rule gave the smallest `n` from 10 to 20 with `ideal(n)` at most 1.10 times `ideal(20)`. That gives 17 shards, with `ideal(17)` = 190 s and a cap of `D + 1.15 × M / 17` = 206 s for a shard.
 
-| Shards | Without the split of `src/core/` (s) | With `proc.ts` moved (s) | With `proc.ts` and `repo-ref.ts` moved (s) |
+The workflow uses 15 shards and not 17. With 15 shards and 2 split files, the largest modeled shard is 195 s. More shards cannot go below about 190 s, because 3 files fill a shard alone:
+
+- `src/core/proc/proc.ts` needs 192 s.
+- `src/git/layout/layout.ts` needs 189 s.
+- `src/git/submodules/submodules.ts` needs 186 s.
+
+Thus 17 shards cost 2 more jobs for no shorter wall clock. A file is split only when it alone is over the cap. Two files were over it: `src/git/git.ts` alone ran for 227 s, and `src/worktree/work-to-lose.ts` alone ran for 234 s.
+
+### The split files
+
+Each part keeps the declarations of the file before the split. Stryker counted the mutants of each part with no test run. The mutant time of each part is not measured: the model splits the time of the file between its parts.
+
+| File before the split | Part | Mutants |
+| --- | --- | --- |
+| `src/git/git.ts` | `src/git/git.ts` | 113 |
+| `src/git/git.ts` | `src/git/worktrees/worktrees.ts` | 106 |
+| `src/worktree/work-to-lose.ts` | `src/worktree/work-to-lose.ts` | 94 |
+| `src/worktree/work-to-lose.ts` | `src/worktree/own-commits/same-file.ts` | 63 |
+| `src/worktree/work-to-lose.ts` | `src/worktree/own-commits/own-commits.ts` | 44 |
+
+`src/git/worktrees/worktrees.ts` holds `Worktree`, `worktrees`, `dirtyFiles`, `ChangedCount`, `changedFileCount` and `ignoredEntries`. `src/worktree/own-commits/same-file.ts` holds `sameFile` and `filesAt`. `src/worktree/own-commits/own-commits.ts` holds `uninitializedFiles`, `retainedCommits`, `OwnCommits` and `ownCommitsIn`. Their white-box tests moved with them when a test calls a moved function.
+
+These files moved whole:
+
+- `layout.ts` went from `src/git/` to `src/git/layout/`.
+- `submodules.ts` went from `src/git/commits/` to `src/git/submodules/`.
+- `place.ts` went from `src/commands/create/` to `src/commands/create/place/`.
+
+### The shards
+
+The packing puts the largest unit first, into the shard with the most time of its directory when it fits, else into the shard with the smallest sum. Shard 1 is the largest by modeled time.
+
+| Shard | Directories | Mutants | Modeled seconds |
 | --- | --- | --- | --- |
-| 8 | 980 | 989 | 989 |
-| 9 | 980 | 911 | 898 |
-| 10 | 980 | 911 | 772 |
-| 11 to 20 | 980 | 911 | 772 |
+| 1 | `src/core/repo-ref/`, `src/commands/list/` | 194 | 195 |
+| 2 | `src/github/`, `src/commands/branches/` | 512 | 195 |
+| 3 | `src/core/proc/` | 36 | 192 |
+| 4 | `src/worktree/own-commits/`, `src/tern/` | 242 | 190 |
+| 5 | `src/git/layout/` | 84 | 189 |
+| 6 | `src/commands/create/*.ts`, `src/omp/` | 250 | 188 |
+| 7 | `src/git/submodules/` | 117 | 186 |
+| 8 | `src/worktree/*.ts` | 175 | 186 |
+| 9 | `src/git/*.ts` | 151 | 186 |
+| 10 | `src/ovnfs/`, `src/commands/repos/` | 421 | 186 |
+| 11 | `src/config/`, `src/commands/setup/` | 609 | 181 |
+| 12 | `src/commands/create/place/`, `clone`, `config`, `issue-ref`, `new-repo` and `resolve` of `src/commands/` | 373 | 181 |
+| 13 | `src/commands/remove/` | 389 | 179 |
+| 14 | `src/git/worktrees/`, `src/cli/` | 217 | 174 |
+| 15 | `src/core/*.ts`, `src/git/commits/` | 102 | 171 |
 
-The workflow uses 10 shards with the two moves. From 10 shards on, the model gives 772 s: the time of `src/commands/create/` alone, the largest directory. More shards cannot go below it, so 10 is the smallest count with the lowest wall clock. The 2 moves cut the modeled wall clock by 21%.
+The shards hold 3872 mutants together. The CI job seconds of the first run of this layout go into this table after that run.
 
-GitHub Actions runs at most 20 jobs at the same time for a free user account, and a matrix has at most 256 jobs. The 10 shard jobs run at the same time. `Mutation testing` starts after them, and `Release gate` after that. No other job of the workflow runs for a push to `develop`.
+GitHub Actions runs at most 20 jobs at the same time for a free user account, and a matrix has at most 256 jobs. The 15 shard jobs run at the same time. `Mutation testing` starts after them, and `Release gate` after that. No other job of the workflow runs for a push to `develop`.
 
-| Shard | Directories | Mutants | Modeled local seconds | CI job seconds |
-| --- | --- | --- | --- | --- |
-| 1 | `src/commands/create/` | 453 | 772 | 379 |
-| 2 | `src/git/*.ts` | 341 | 642 | 366 |
-| 3 | `src/worktree/` | 282 | 626 | 179 |
-| 4 | `src/core/repo-ref/` | 67 | 646 | 176 |
-| 5 | `src/ovnfs/` | 363 | 592 | 200 |
-| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 | 344 |
-| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 | 194 |
-| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 | 392 |
-| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 | 195 |
-| 10 | the 9 small commands, `src/github/` | 915 | 738 | 354 |
+### History
 
-A CI runner of a public repository has 4 processors, and Stryker starts 4 workers there, where the local runs used 3. Thus the model picks the count from the ratio of the times, and not from the seconds.
-
-The CI job seconds are from the first run on `develop`, for commit `d098fe8` on 2026-12-19. The 10 shard jobs held 3872 mutants and each was green. The last shard job completed 399 s after the start of the run, and the run with `Mutation testing` and `Release gate` ran for 441 s. The single job before ran for 66 min. In that run the largest shard job (392 s) ran for 2.2 times the time of the smallest (176 s), which is 1 of the 3 runs of the condition below.
+The layout before had 10 shards, balanced by local measured times of each directory. In its 2 runs on `develop`, a shard job ran for 176 to 392 s and for 154 to 404 s. The first of these runs ran for 441 s with `Mutation testing` and `Release gate`.
 
 In a run of `src/core/proc/` alone, the `StringLiteral` mutant on line 92 of `proc.ts` crashes the test runner, and Stryker reports it as a runtime error. A runtime error does not count in the score, so the score stays 100, and the mutant stays in the total.
 
 ## Reopen when
 
-The largest shard job runs for 2 times the time of the smallest in 3 CI runs in sequence, or a measured directory alone needs more time than `src/commands/create/`.
+The largest shard job runs for 2 times the time of the smallest in 3 CI runs in sequence, or one file alone needs more time than the cap of a shard.
