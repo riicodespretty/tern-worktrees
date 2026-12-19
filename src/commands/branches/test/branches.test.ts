@@ -10,6 +10,7 @@ import {
   git,
   gitShim,
   logGitCalls,
+  prepareRepos,
   readLog,
   tempDir,
   tmpRepo,
@@ -17,7 +18,14 @@ import {
   useOmp,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/branches/branches.ts";
@@ -68,6 +76,8 @@ const pushDatedBranch = async (
 };
 
 describe("branches command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     sandbox = useSandbox();
   });

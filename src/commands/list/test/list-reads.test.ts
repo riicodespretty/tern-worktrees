@@ -8,12 +8,13 @@ import {
   git,
   gitShim,
   logGitCalls,
+  prepareRepos,
   readLog,
   tempDir,
   tmpRepo,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/list/list.ts";
 import {
@@ -25,6 +26,8 @@ import {
 let repo: RepoFixture;
 
 describe("list command with a worktree that git cannot read", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpList());
   });
@@ -177,6 +180,8 @@ const readBytes = async (fifo: FileHandle, count: number) => {
 };
 
 describe("list command with many worktrees", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpList());
   });

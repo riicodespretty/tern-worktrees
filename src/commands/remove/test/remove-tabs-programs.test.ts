@@ -8,6 +8,7 @@ import path from "node:path";
 import {
   fifos,
   logGitCalls,
+  prepareRepos,
   tempDir,
   ternLog,
   writeTernListing,
@@ -16,6 +17,7 @@ import {
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -72,6 +74,8 @@ const startBackgroundJob = async () => {
 };
 
 describe("remove command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpRemoval());
   });

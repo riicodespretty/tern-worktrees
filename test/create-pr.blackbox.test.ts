@@ -15,11 +15,12 @@ import {
   git,
   headName,
   managedPath,
+  prepareRepos,
   tempDir,
   useGithubOrigin,
   useOmp,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 const VIEW =
   "pr view 7 --repo virtusize/aoyama --json number,headRefName,isCrossRepository";
@@ -27,6 +28,8 @@ const VIEW =
 let setup: CreateSetup;
 
 describe("tern-wt create --pr", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
     await useGithubOrigin();

@@ -13,12 +13,15 @@ import {
   git,
   headName,
   managedPath,
+  prepareRepos,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 let setup: CreateSetup;
 
 describe("tern-wt create --branch", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
   });

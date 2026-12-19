@@ -14,17 +14,20 @@ import {
   contract,
   ghLog,
   git,
+  prepareRepos,
   tempDir,
   useGithubOrigin,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 let repo: RepoFixture;
 
 const NOT_MERGED = "kept local branch feature/x: not merged";
 
 describe("tern-wt remove: teardown policy", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpRemoval());
   });

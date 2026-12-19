@@ -7,11 +7,12 @@ import {
   gitShim,
   ignoreGlobally,
   logGitCalls,
+  prepareRepos,
   ternLog,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/remove/remove.ts";
@@ -33,6 +34,8 @@ let sandbox: Sandbox;
 let repo: RepoFixture;
 
 describe("remove a checkout", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo, sandbox } = await setUpCheckoutRemoval());
   });

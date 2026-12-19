@@ -9,6 +9,7 @@ import {
   git,
   logGitCalls,
   managedPath,
+  prepareRepos,
   readLog,
   spawnCli,
   tempDir,
@@ -19,7 +20,14 @@ import {
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
 import type { Json, RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const ONE_LINE = /^[^\n]+\n$/u;
 
@@ -94,6 +102,8 @@ const checkoutEntry = (dir: string, branch: string | null) => ({
 });
 
 describe("tern-wt branches", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     useSandbox();
     vi.stubEnv("HOME", tempDir("home"));

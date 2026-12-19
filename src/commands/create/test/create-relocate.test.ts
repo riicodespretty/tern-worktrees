@@ -10,10 +10,11 @@ import path from "node:path";
 
 import {
   contract,
-  headName,
   git,
+  headName,
   ignoreGlobally,
   managedPath,
+  prepareRepos,
   prepareSubmoduleRepo,
   tempDir,
   useOmp,
@@ -35,6 +36,8 @@ import {
 let repo: RepoFixture;
 
 describe("create command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpRelocation());
   });

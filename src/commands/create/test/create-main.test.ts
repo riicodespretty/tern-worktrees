@@ -3,11 +3,12 @@ import path from "node:path";
 
 import {
   contract,
-  headName,
   ghPrView,
   git,
+  headName,
   managedPath,
   ovnfsLog,
+  prepareRepos,
   tempDir,
   ternLog,
   tmpRepo,
@@ -17,7 +18,7 @@ import {
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
@@ -33,6 +34,8 @@ let sandbox: Sandbox;
 let repo: RepoFixture;
 
 describe("create command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     repo = await tmpRepo("aoyama", "feature/x");

@@ -7,6 +7,7 @@ import {
   git,
   logGitCalls,
   ovnfsLog,
+  prepareRepos,
   readLog,
   tempDir,
   tmpRepo,
@@ -15,12 +16,21 @@ import {
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
 import type { Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/resolve/resolve.ts";
 
 describe("resolve command", () => {
+  beforeAll(prepareRepos);
+
   let sandbox: Sandbox;
 
   beforeEach(() => {

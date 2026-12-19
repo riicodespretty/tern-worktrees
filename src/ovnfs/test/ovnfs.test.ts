@@ -13,12 +13,20 @@ import {
   gitShim,
   ignoreGlobally,
   ovnfsLog,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useOvnfs,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { loadConfig } from "@/config/config.ts";
 import type { CheckoutMode } from "@/config/config.ts";
@@ -58,6 +66,8 @@ const entry = (name: string, source: string, isGit = true) => ({
 });
 
 describe("ovnfs", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

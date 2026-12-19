@@ -5,12 +5,20 @@ import {
   FIXTURE_BIN,
   git,
   ompLog,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useOmp,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import {
   findOmp,
@@ -30,6 +38,8 @@ const scriptOmp = (body: string) => {
 };
 
 describe("omp", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

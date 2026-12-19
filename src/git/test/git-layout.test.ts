@@ -4,16 +4,19 @@ import path from "node:path";
 import {
   git,
   logGitCalls,
+  prepareRepos,
   readLog,
   tempDir,
   tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { checkoutAt, repoRoot } from "@/git/layout.ts";
 
 describe("the main checkout of a directory", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

@@ -125,11 +125,11 @@ Rules for each test:
 - No raised timeout. Each test has 5 s, the default of Vitest. When a test is slow, build its fixture one time in `beforeAll`.
 - No fixed sleep. Await the operation, or a signal of a real process, for example a FIFO of `fifos` in `test/sandbox.test-utils.ts`.
 - A black-box test uses no fake timer: the lint rule `vitest/no-restricted-vi-methods` rejects one in a black-box test and in a `*.test-utils.ts` file of `test/`. A white-box test can use a fake timer for a timer of the code that it tests.
-- Each machine location that the code reads (a home path, an environment variable, the Tern socket, the plugin data folder) has a test override in `useSandbox` of `test/sandbox.test-utils.ts`, and the script `test.mutation` points it at a temporary folder.
+- `useSandbox` of `test/sandbox.test-utils.ts` points each folder that the code reads from an environment variable at a temporary folder: the Tern config folder, the plugin data folder, the `tern-wt` folder and `TMPDIR`. It puts the fake `tern`, `gh`, `omp` and `ovnfs`, the real git and the real Bun binary first on `PATH`. It does not change `HOME`. A test that needs a different home sets `HOME` itself, as `useCliSandbox` of `test/blackbox.test-utils.ts` does. The script `test.mutation` points `HOME` at a temporary folder.
 
 A test gets a git repository fast from a template, which `test/git-template.test-utils.ts` builds one time for each test file and copies for each test:
 
-- Call `useSandbox()` in `beforeEach`. Then `tmpRepo(name, ...pushed)` of `test/sandbox.test-utils.ts` gives a copy of a clone and its bare `origin`, with `main` pushed to each branch of `pushed`.
+- Call `prepareRepos` in `beforeAll` and `useSandbox()` in `beforeEach`. Then `tmpRepo(name, ...pushed)` of `test/sandbox.test-utils.ts` gives a copy of a clone and its bare `origin`, with `main` pushed to each branch of `pushed`. `tmpRepo` fails when the test file did not call `prepareRepos`, so that no test pays for the build.
 - For a repository of a different shape, write a `Template` with a `name` and a `build` function. Call `prepareTemplate(template)` in `beforeAll`, so that no test pays for the build. In each test, call `copyTemplate(template, dest)` when the commits of the template hold no path of the template. Else call `restoredTemplate(template)` of `test/sandbox.test-utils.ts`, which copies the template back to the folder that it was built in.
 - `submoduleRepo` and `nestedSubmodules` of `test/sandbox.test-utils.ts` give repositories with submodules from a template. Call `prepareSubmoduleRepo` or `prepareNestedSubmodules` in `beforeAll`.
 

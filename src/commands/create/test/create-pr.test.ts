@@ -3,13 +3,14 @@ import path from "node:path";
 import {
   ghPrView,
   git,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useGithubOrigin,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 
@@ -23,6 +24,8 @@ const expectNoWorktree = async () => {
 };
 
 describe("create command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     repo = await tmpRepo("aoyama");

@@ -5,13 +5,21 @@ import {
   addFakeCheckout,
   git,
   gitShim,
+  prepareRepos,
   tmpRepo,
   useOvnfs,
   useSandbox,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run } from "@/commands/remove/remove.ts";
 import { must } from "@/core/proc/proc.ts";
@@ -39,6 +47,8 @@ const checkoutOnBranch = async () => {
 };
 
 describe("remove a checkout: the delete of the branch of the main checkout", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     repo = await tmpRepo("aoyama", "feature/x");

@@ -16,13 +16,21 @@ import {
   headName,
   ignoreGlobally,
   managedPath,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useGithubOrigin,
   writeFiles,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const SUBMODULE_REFUSED =
   "recreated: git worktree move refused (fatal: working trees containing submodules cannot be moved or removed)";
@@ -84,6 +92,8 @@ const relocateSubmoduleBranch = () =>
   );
 
 describe("tern-wt create --relocate", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
   });
@@ -157,6 +167,8 @@ describe("tern-wt create --relocate", () => {
 });
 
 describe("tern-wt create --relocate of a worktree that git refuses to move", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
     await pushSubmoduleBranch();

@@ -7,11 +7,12 @@ import {
   ghFixture,
   ghLog,
   git,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   cloneDestination,
@@ -26,6 +27,8 @@ import {
 let sandbox: Sandbox;
 
 describe("github helpers", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     sandbox = useSandbox();
   });

@@ -13,11 +13,12 @@ import {
   ghPrView,
   git,
   managedPath,
+  prepareRepos,
   tempDir,
   useGithubOrigin,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 const URL = "https://github.com/virtusize/aoyama/issues/342";
 
@@ -60,6 +61,8 @@ const suggest = () =>
   runCreate("--repo", repo.dir, "--issue", URL, "--suggest");
 
 describe("tern-wt create --issue", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     const setup = await setUpCreate();
     ({ repo } = setup);

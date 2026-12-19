@@ -10,13 +10,21 @@ import {
   gitShim,
   headName,
   ovnfsLog,
+  prepareRepos,
   readLog,
   tempDir,
   tmpRepo,
   useGithubOrigin,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
@@ -36,6 +44,8 @@ let repo: RepoFixture;
 let mount: string;
 
 describe("create command with ovnfs", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ mount, repo } = await setUpCheckout());
   });
