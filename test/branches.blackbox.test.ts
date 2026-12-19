@@ -59,8 +59,8 @@ interface BranchesOutput {
 
 let repo: RepoFixture;
 
-const branchesJson = (...args: string[]) => {
-  const { status, stderr, stdout } = spawnCli(["branches", ...args]);
+const branchesJson = async (...args: string[]) => {
+  const { status, stderr, stdout } = await spawnCli(["branches", ...args]);
   expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
   expect(stdout).toMatch(ONE_LINE);
 
@@ -110,9 +110,9 @@ describe("tern-wt branches", () => {
     repo = await tmpRepo("app");
   });
 
-  it("fails with bad_args branches needs --repo <dir> without --repo", () => {
+  it("fails with bad_args branches needs --repo <dir> without --repo", async () => {
     const message = "branches needs --repo <dir>";
-    expect(spawnCli(["branches"])).toStrictEqual({
+    await expect(spawnCli(["branches"])).resolves.toStrictEqual({
       status: 1,
       stderr: `${message}\n`,
       stdout: `${JSON.stringify({ error: { code: "bad_args", message } })}\n`,
@@ -123,21 +123,15 @@ describe("tern-wt branches", () => {
     await pushDatedBranch("aaa", "2000-01-01T00:00:00Z");
     await pushDatedBranch("zzz", "2031-01-01T00:00:00Z");
     await pushDatedBranch("feature/x", "2030-01-01T00:00:00Z");
-    expect(branchesJson("--repo", repo.dir).branches).toStrictEqual([
-      "zzz",
-      "feature/x",
-      "main",
-      "aaa",
-    ]);
+    const { branches } = await branchesJson("--repo", repo.dir);
+    expect(branches).toStrictEqual(["zzz", "feature/x", "main", "aaa"]);
   });
 
   it("lists a name on a local branch and on origin one time", async () => {
     await pushDatedBranch("feature/x", "2030-01-01T00:00:00Z");
     await git(repo.dir, "branch", "feature/x", "origin/feature/x");
-    expect(branchesJson("--repo", repo.dir).branches).toStrictEqual([
-      "feature/x",
-      "main",
-    ]);
+    const { branches } = await branchesJson("--repo", repo.dir);
+    expect(branches).toStrictEqual(["feature/x", "main"]);
   });
 
   it("runs git fetch --prune origin online, so a branch deleted on origin is gone", async () => {
@@ -145,7 +139,8 @@ describe("tern-wt branches", () => {
     await git(repo.dir, "fetch", "--quiet", "origin");
     await git(repo.origin, "branch", "-D", "gone");
     const log = await logGitCalls();
-    expect(branchesJson("--repo", repo.dir).branches).toStrictEqual(["main"]);
+    const { branches } = await branchesJson("--repo", repo.dir);
+    expect(branches).toStrictEqual(["main"]);
     expect(fetchCalls(log)).toStrictEqual([
       `-C ${repo.dir} fetch --prune origin`,
     ]);
@@ -161,7 +156,7 @@ describe("tern-wt branches", () => {
       "origin",
       path.join(tempDir("missing"), "nope.git")
     );
-    const { branches, warnings } = branchesJson("--repo", repo.dir);
+    const { branches, warnings } = await branchesJson("--repo", repo.dir);
     expect(branches.toSorted()).toStrictEqual(["feature/x", "main"]);
     expect(warnings).toStrictEqual([
       expect.stringMatching(/^fetch failed: \S/u),
@@ -187,7 +182,7 @@ describe("tern-wt branches", () => {
         },
       ])
     );
-    const { prs, prsFailed, warnings } = branchesJson("--repo", repo.dir);
+    const { prs, prsFailed, warnings } = await branchesJson("--repo", repo.dir);
     expect({ prs, prsFailed, warnings }).toStrictEqual({
       prs: [
         { branch: "feature/x", fork: false, number: 7, title: "Add x" },
@@ -204,7 +199,7 @@ describe("tern-wt branches", () => {
     await useGithubOrigin(GITHUB_ORIGIN);
     const worktree = managedPath("x", "app");
     await git(repo.dir, "worktree", "add", "--quiet", worktree, "x");
-    expect(branchesJson("--repo", repo.dir)).toStrictEqual(
+    await expect(branchesJson("--repo", repo.dir)).resolves.toStrictEqual(
       contract("branches-pr-list-failed", { repo: repo.dir, worktree })
     );
   });
@@ -214,9 +209,9 @@ describe("tern-wt branches", () => {
     await useGithubOrigin(GITHUB_ORIGIN);
     ghFixture(PR_LIST, "[]");
     const log = await logGitCalls();
-    expect(branchesJson("--repo", repo.dir, "--offline")).toStrictEqual(
-      contract("branches-offline", { repo: repo.dir })
-    );
+    await expect(
+      branchesJson("--repo", repo.dir, "--offline")
+    ).resolves.toStrictEqual(contract("branches-offline", { repo: repo.dir }));
     expect(fetchCalls(log)).toStrictEqual([]);
     expect(ghLog()).toStrictEqual([]);
   });
@@ -231,11 +226,8 @@ describe("tern-wt branches", () => {
     await git(repo.dir, "worktree", "add", "--quiet", "-b", "y", ompOwned);
     await git(repo.dir, "worktree", "add", "--quiet", "-b", "z", outside);
 
-    const [main, ...others] = branchesJson(
-      "--repo",
-      repo.dir,
-      "--offline"
-    ).worktrees;
+    const { worktrees } = await branchesJson("--repo", repo.dir, "--offline");
+    const [main, ...others] = worktrees;
 
     expect(main).toStrictEqual({
       branch: "main",
@@ -266,7 +258,7 @@ describe("tern-wt branches", () => {
     await git(onBranch, "commit", "--quiet", "--allow-empty", "-m", "here");
     vi.stubEnv("GIT_COMMITTER_DATE", undefined);
 
-    const { branches, worktrees } = branchesJson(
+    const { branches, worktrees } = await branchesJson(
       "--repo",
       repo.dir,
       "--offline"
@@ -294,7 +286,7 @@ describe("tern-wt branches", () => {
     mkdirSync(path.join(checkout, "src"));
     const log = await logGitCalls();
 
-    const { name, repo: root } = branchesJson(
+    const { name, repo: root } = await branchesJson(
       "--repo",
       path.join(checkout, "src")
     );
@@ -305,8 +297,8 @@ describe("tern-wt branches", () => {
     ]);
   });
 
-  it("gives prsFailed false and calls no gh for an origin that is not GitHub", () => {
-    const { prs, prsFailed, warnings } = branchesJson("--repo", repo.dir);
+  it("gives prsFailed false and calls no gh for an origin that is not GitHub", async () => {
+    const { prs, prsFailed, warnings } = await branchesJson("--repo", repo.dir);
     expect({ prs, prsFailed, warnings }).toStrictEqual({
       prs: [],
       prsFailed: false,

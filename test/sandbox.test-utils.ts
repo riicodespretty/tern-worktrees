@@ -1,4 +1,6 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
+import { once } from "node:events";
 import {
   existsSync,
   mkdirSync,
@@ -44,6 +46,8 @@ const created: string[] = [];
 
 let current: Sandbox | null = null;
 
+const running = new Set<ChildProcess>();
+
 const REAL_BUN = realpathSync(
   await runMust(
     "bun",
@@ -55,6 +59,12 @@ const REAL_BUN = realpathSync(
 afterEach(() => {
   vi.unstubAllEnvs();
   current = null;
+
+  for (const child of running) {
+    child.kill("SIGKILL");
+  }
+
+  running.clear();
 
   for (const dir of created.splice(0)) {
     rmSync(dir, { force: true, recursive: true });
@@ -703,29 +713,46 @@ export const fifos = (...names: string[]) => {
   const folder = tempDir("fifos");
   const paths = names.map((name) => path.join(folder, name));
 
-  spawnSync("/usr/bin/mkfifo", paths);
+  execFileSync("/usr/bin/mkfifo", paths);
 
   return paths;
 };
 
 /**
- * Runs `bin/tern-wt` with `args` and returns its exit status and output. The process reads `input` on its standard input.
+ * Runs `bin/tern-wt` with `args` and resolves to its exit status and output. The process reads `input` on its standard input. When the
+ * process did not stop before the next `afterEach`, that hook kills it, so a hung process fails its test through the time limit of Vitest.
  *
  * @param args - The arguments that `bin/tern-wt` gets.
  * @param input - The text that the process reads on its standard input.
  * @returns The exit status, standard error and standard output of the command.
  */
-export const spawnCli = (args: string[], input = "") => {
-  const result = spawnSync(path.join(REPO_DIR, "bin", "tern-wt"), args, {
-    encoding: "utf-8",
-    input,
+export const spawnCli = async (args: string[], input = "") => {
+  const child = spawn(path.join(REPO_DIR, "bin", "tern-wt"), args, {
+    stdio: "pipe",
   });
 
-  return {
-    status: result.status,
-    stderr: result.stderr,
-    stdout: result.stdout,
-  };
+  running.add(child);
+
+  let stderr = "";
+  let stdout = "";
+  child.stdout.setEncoding("utf-8");
+  child.stderr.setEncoding("utf-8");
+  child.stdout.on("data", (chunk: string) => {
+    stdout += chunk;
+  });
+  child.stderr.on("data", (chunk: string) => {
+    stderr += chunk;
+  });
+  child.stdin.end(input);
+
+  try {
+    // SAFETY: the `close` event of a child process gives the exit code first, or null when a signal stopped the process.
+    const [status] = (await once(child, "close")) as [number | null];
+
+    return { status, stderr, stdout };
+  } finally {
+    running.delete(child);
+  }
 };
 
 const CONTRACT_DIR = path.join(REPO_DIR, "test", "fixtures", "contract");

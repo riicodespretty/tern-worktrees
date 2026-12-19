@@ -26,10 +26,10 @@ const fakeBun = (home: string, folder: string, marker: string) => {
   return bun;
 };
 
-const runLauncher = (home: string, marker: string) => {
+const runLauncher = async (home: string, marker: string) => {
   vi.stubEnv("HOME", home);
   vi.stubEnv("PATH", "/usr/bin:/bin");
-  const { status } = spawnCli(["resolve", "/tmp"]);
+  const { status } = await spawnCli(["resolve", "/tmp"]);
   const [ran = "", pathLine = ""] = readFileSync(marker, "utf-8").split("\n");
 
   return { path: pathLine, ran, status };
@@ -53,8 +53,11 @@ describe("bin/tern-wt launcher", () => {
     useSandbox();
   });
 
-  it("runs the bin/tern-wt shim end to end", () => {
-    expect([spawnCli(["resolve", "/tmp"]), spawnCli(["nope"])]).toStrictEqual([
+  it("runs the bin/tern-wt shim end to end", async () => {
+    expect([
+      await spawnCli(["resolve", "/tmp"]),
+      await spawnCli(["nope"]),
+    ]).toStrictEqual([
       {
         status: 0,
         stderr: "",
@@ -85,18 +88,19 @@ describe("bin/tern-wt launcher", () => {
     const marker = path.join(tempDir("marker"), "ran");
     vi.stubEnv("HOME", home);
     await gitShim(`: > '${marker}'`);
-    expect(spawnCli(["resolve", "/tmp"]).status).toBe(0);
+    const { status } = await spawnCli(["resolve", "/tmp"]);
+    expect(status).toBe(0);
     expect(existsSync(marker)).toBeTruthy();
   });
 
   describe("without Bun on the PATH of the caller", () => {
-    it("prefers ~/.vite-plus/bin/bun to the other fallbacks, and gives Bun the fallback folders in order", () => {
+    it("prefers ~/.vite-plus/bin/bun to the other fallbacks, and gives Bun the fallback folders in order", async () => {
       const home = tempDir("home");
       const marker = path.join(tempDir("marker"), "ran");
       const bun = fakeBun(home, ".vite-plus/bin", marker);
       fakeBun(home, ".bun/bin", marker);
       fakeBun(home, ".local/share/mise/shims", marker);
-      expect(runLauncher(home, marker)).toStrictEqual({
+      await expect(runLauncher(home, marker)).resolves.toStrictEqual({
         path: launcherPath(home),
         ran: bun,
         status: 0,
@@ -105,12 +109,12 @@ describe("bin/tern-wt launcher", () => {
 
     it.skipIf(existsSync("/opt/homebrew/bin/bun"))(
       "prefers ~/.bun/bin/bun to a mise shim",
-      () => {
+      async () => {
         const home = tempDir("home");
         const marker = path.join(tempDir("marker"), "ran");
         const bun = fakeBun(home, ".bun/bin", marker);
         fakeBun(home, ".local/share/mise/shims", marker);
-        expect(runLauncher(home, marker)).toStrictEqual({
+        await expect(runLauncher(home, marker)).resolves.toStrictEqual({
           path: launcherPath(home),
           ran: bun,
           status: 0,
@@ -120,11 +124,11 @@ describe("bin/tern-wt launcher", () => {
 
     it.skipIf(existsSync("/opt/homebrew/bin/bun"))(
       "uses the mise shim when it is the only Bun, and puts the shims last on PATH",
-      () => {
+      async () => {
         const home = tempDir("home");
         const marker = path.join(tempDir("marker"), "ran");
         const shim = fakeBun(home, ".local/share/mise/shims", marker);
-        expect(runLauncher(home, marker)).toStrictEqual({
+        await expect(runLauncher(home, marker)).resolves.toStrictEqual({
           path: launcherPath(home),
           ran: shim,
           status: 0,

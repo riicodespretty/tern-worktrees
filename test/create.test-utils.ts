@@ -27,7 +27,8 @@ export const setUpCreate = async () => {
  * @param args - The arguments after `create`.
  * @returns What {@link runCli} gives.
  */
-export const runCreate = (...args: string[]) => runCli(["create", ...args]);
+export const runCreate = async (...args: string[]) =>
+  await runCli(["create", ...args]);
 
 /**
  * The commit that `rev` names in the repository at `dir`.

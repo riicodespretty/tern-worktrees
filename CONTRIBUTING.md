@@ -124,6 +124,7 @@ Rules for each test:
 - No test double. Pass each seam as a parameter with the real implementation as its default, for example the `load` parameter of `main` in `src/cli/cli.ts` or the `LinkHost` of `src/commands/setup/setup.ts`. The test passes its own function, and the real file system or process does the work.
 - No raised timeout. Each test has 5 s, the default of Vitest. When a test is slow, build its fixture one time in `beforeAll`.
 - No fixed sleep. Await the operation, or a signal of a real process, for example a FIFO of `fifos` in `test/sandbox.test-utils.ts`.
+- `spawnCli` and `runCli` return a promise. When a test fails before its `bin/tern-wt` process stops, the sandbox kills the process.
 - A black-box test uses no fake timer: the lint rule `vitest/no-restricted-vi-methods` rejects one in a black-box test and in a `*.test-utils.ts` file of `test/`. A white-box test can use a fake timer for a timer of the code that it tests.
 - `useSandbox` of `test/sandbox.test-utils.ts` points each folder that the code reads from an environment variable at a temporary folder: the Tern config folder, the plugin data folder, the `tern-wt` folder and `TMPDIR`. It puts the fake `tern`, `gh`, `omp` and `ovnfs`, the real git and the real Bun binary first on `PATH`. It does not change `HOME`. A test that needs a different home sets `HOME` itself, as `useCliSandbox` of `test/blackbox.test-utils.ts` does. The script `test.mutation` points `HOME` at a temporary folder.
 
