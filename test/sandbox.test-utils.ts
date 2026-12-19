@@ -743,6 +743,9 @@ export const spawnCli = async (args: string[], input = "") => {
   child.stderr.on("data", (chunk: string) => {
     stderr += chunk;
   });
+  child.stdin.on("error", () => {
+    child.stdin.destroy();
+  });
   child.stdin.end(input);
 
   try {
