@@ -20,32 +20,10 @@ const reporters = () => {
   return ["default"];
 };
 
-const whitebox = {
+const project = (name: string, include: string) => ({
   extends: true,
-  test: {
-    environment: "node",
-    include: ["src/**/test/**/*.test.ts"],
-    name: "whitebox",
-  },
-};
-
-const blackbox = {
-  extends: true,
-  test: {
-    environment: "node",
-    include: ["test/*.blackbox.test.ts"],
-    name: "blackbox",
-  },
-};
-
-const repo = {
-  extends: true,
-  test: {
-    environment: "node",
-    include: ["test/ci/*.test.ts"],
-    name: "repo",
-  },
-};
+  test: { environment: "node", include: [include], name },
+});
 
 export default defineConfig({
   resolve: {
@@ -70,8 +48,13 @@ export default defineConfig({
       },
     },
     projects: [
-      whitebox,
-      ...(envSet("STRYKER_MUTATOR_WORKER") ? [] : [blackbox, repo]),
+      project("whitebox", "src/**/test/**/*.test.ts"),
+      ...(envSet("STRYKER_MUTATOR_WORKER")
+        ? []
+        : [
+            project("blackbox", "test/*.blackbox.test.ts"),
+            project("repo", "test/ci/*.test.ts"),
+          ]),
     ],
     reporters: reporters(),
   },

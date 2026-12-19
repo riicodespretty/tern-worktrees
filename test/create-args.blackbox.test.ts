@@ -1,11 +1,10 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { failed, useCliSandbox } from "@test/blackbox.test-utils.ts";
 import {
-  failed,
   runCreate,
   setUpCreate,
-  useCreateSandbox,
   worktreePaths,
 } from "@test/create.test-utils.ts";
 import type { CreateSetup } from "@test/create.test-utils.ts";
@@ -26,7 +25,7 @@ let setup: CreateSetup;
 
 describe("tern-wt create flags", () => {
   beforeEach(() => {
-    useCreateSandbox();
+    useCliSandbox();
   });
 
   it.each([
@@ -96,7 +95,7 @@ describe("tern-wt create flags", () => {
 
     expect(result).toMatchObject({
       json: { error: { code: "bad_args" } },
-      lines: 1,
+      rest: [""],
       status: 1,
     });
     expect(result.stderr).toContain(quoted);

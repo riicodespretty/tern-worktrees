@@ -7,7 +7,7 @@ import {
   runCli,
   succeeded,
   useCloneRoot,
-} from "@test/cli-small.test-utils.ts";
+} from "@test/blackbox.test-utils.ts";
 import { contract, ghFixture, ghLog } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 

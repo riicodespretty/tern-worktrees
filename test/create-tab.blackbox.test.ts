@@ -1,12 +1,8 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import {
-  runCreate,
-  setUpCreate,
-  succeeded,
-  writeOptions,
-} from "@test/create.test-utils.ts";
+import { succeeded, writeOptions } from "@test/blackbox.test-utils.ts";
+import { runCreate, setUpCreate } from "@test/create.test-utils.ts";
 import type { CreateSetup } from "@test/create.test-utils.ts";
 import {
   contract,
@@ -31,9 +27,10 @@ describe("tern-wt create tabs and setup commands", () => {
   beforeEach(async () => {
     setup = await setUpCreate();
     originShim = await useGithubOrigin();
-    writeOptions(setup.sandbox, {
-      setup: { "virtusize/aoyama": ["npm ci", "npm test"] },
-    });
+    writeOptions(
+      setup.sandbox,
+      JSON.stringify({ setup: { "virtusize/aoyama": ["npm ci", "npm test"] } })
+    );
     writeTernLs({ work: [setup.repo.dir] });
   });
 
@@ -94,7 +91,10 @@ describe("tern-wt create tabs and setup commands", () => {
     [
       "a repository without setup commands",
       () => {
-        writeOptions(setup.sandbox, { setup: { "virtusize/aoyama": [] } });
+        writeOptions(
+          setup.sandbox,
+          JSON.stringify({ setup: { "virtusize/aoyama": [] } })
+        );
       },
       "created",
     ],

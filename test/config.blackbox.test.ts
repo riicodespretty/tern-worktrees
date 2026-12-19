@@ -7,7 +7,7 @@ import {
   succeeded,
   useCliSandbox,
   writeOptions,
-} from "@test/cli-small.test-utils.ts";
+} from "@test/blackbox.test-utils.ts";
 import type { Sandbox } from "@test/sandbox.test-utils.ts";
 import { contract, ghLog } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

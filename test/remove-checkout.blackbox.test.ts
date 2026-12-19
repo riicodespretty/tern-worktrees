@@ -1,12 +1,11 @@
 import { existsSync } from "node:fs";
 
+import { failed, succeeded } from "@test/blackbox.test-utils.ts";
 import {
-  failure,
   hasBranch,
   openCheckout,
   runRemove,
   setUpRemoval,
-  success,
   useCheckouts,
   writeOptions,
 } from "@test/remove.test-utils.ts";
@@ -45,7 +44,7 @@ describe("tern-wt remove: checkout teardown", () => {
     await branchInMain();
     const dir = await openCheckout(["feature/x"]);
     expect(runRemove(dir)).toMatchObject(
-      success({
+      succeeded({
         branch: "feature/x",
         branchDeleted: true,
         branchKept: null,
@@ -68,7 +67,7 @@ describe("tern-wt remove: checkout teardown", () => {
     await git(repo.dir, "switch", "--quiet", "main");
     const tip = await git(repo.dir, "rev-parse", "feature/x");
     expect(runRemove(dir)).toStrictEqual(
-      success(
+      succeeded(
         contract("remove-checkout-not-held", { repo: repo.dir, worktree: dir })
       )
     );
@@ -86,7 +85,7 @@ describe("tern-wt remove: checkout teardown", () => {
 
     writeTernLs({ work: [repo.dir, dir] });
     expect(runRemove(dir)).toStrictEqual(
-      success(
+      succeeded(
         contract("remove-checkout-gone", { repo: repo.dir, worktree: dir })
       )
     );
@@ -101,7 +100,7 @@ describe("tern-wt remove: checkout teardown", () => {
     writeTernLs({ work: [dir] });
     vi.stubEnv("FAKE_OVNFS_FAIL", "rm");
     expect(runRemove(dir)).toStrictEqual(
-      failure("ovnfs_failed", "fake ovnfs: rm failed")
+      failed("ovnfs_failed", "fake ovnfs: rm failed")
     );
     expect(ternLog()).toStrictEqual(["ls --json", "process 1 --json"]);
     expect(existsSync(dir)).toBeTruthy();

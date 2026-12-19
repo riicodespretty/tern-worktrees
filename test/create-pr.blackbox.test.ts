@@ -1,11 +1,10 @@
 import path from "node:path";
 
+import { failed, succeeded } from "@test/blackbox.test-utils.ts";
 import {
   commitOf,
-  failed,
   runCreate,
   setUpCreate,
-  succeeded,
   worktreePaths,
 } from "@test/create.test-utils.ts";
 import type { CreateSetup } from "@test/create.test-utils.ts";
@@ -102,7 +101,7 @@ describe("tern-wt create --pr", () => {
 
     expect(result).toMatchObject({
       json: { error: { code: "git_failed" } },
-      lines: 1,
+      rest: [""],
       status: 1,
     });
     expect(result.stderr).toMatch(

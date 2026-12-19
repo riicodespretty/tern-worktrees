@@ -5,12 +5,12 @@ import { open, readFile } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 
+import { runCli } from "@test/blackbox.test-utils.ts";
 import {
   addFakeCheckout,
   fifos,
   git,
   managedPath,
-  spawnCli,
   tmpRepo,
   useOvnfs,
   useSandbox,
@@ -60,8 +60,7 @@ const active = () => {
  */
 export const setUpRemoval = async () => {
   const sandbox = useSandbox();
-  const repo = await tmpRepo("aoyama");
-  await repo.pushBranch("feature/x");
+  const repo = await tmpRepo("aoyama", "feature/x");
   writeTernLs({ work: [] });
   current = { repo, sandbox };
 
@@ -159,54 +158,12 @@ export const hasBranch = async (branch: string) => {
 };
 
 /**
- * Runs `bin/tern-wt remove <args>` as a process.
+ * Runs `bin/tern-wt remove` with `args`, as {@link runCli} does.
  *
  * @param args - The arguments after `remove`.
- * @returns The exit status, standard error, the parsed standard output, and `oneLine`: true when standard output is one line.
+ * @returns What {@link runCli} gives.
  */
-export const runRemove = (...args: string[]) => {
-  const { status, stderr, stdout } = spawnCli(["remove", ...args]);
-  const output: unknown = JSON.parse(stdout);
-
-  return {
-    oneLine: stdout.indexOf("\n") === stdout.length - 1,
-    output,
-    status,
-    stderr,
-  };
-};
-
-/**
- * The result of {@link runRemove} for a success: exit 0, empty standard error and one JSON line.
- *
- * @param json - The JSON object, or a part of it for `toMatchObject`.
- * @returns The result that the test compares with {@link runRemove}.
- */
-export const success = (json: Json) => ({
-  oneLine: true,
-  output: json,
-  status: 0,
-  stderr: "",
-});
-
-/**
- * The result of {@link runRemove} for a failure: exit 1, the error envelope as one JSON line, and the message and a line break on standard error.
- *
- * @param code - The error code.
- * @param message - The message of the error.
- * @param extra - The other fields of the error.
- * @returns The result that the test compares with {@link runRemove}.
- */
-export const failure = (
-  code: string,
-  message: string,
-  extra: Record<string, Json> = {}
-) => ({
-  oneLine: true,
-  output: { error: { code, message, ...extra } },
-  status: 1,
-  stderr: `${message}\n`,
-});
+export const runRemove = (...args: string[]) => runCli(["remove", ...args]);
 
 /**
  * Starts a real shell that runs `cat` in the background. Resolves once `cat` runs and waits on its input. Stop it with {@link stopBackgroundJob}.

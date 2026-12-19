@@ -1,14 +1,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { failed, succeeded } from "@test/blackbox.test-utils.ts";
 import {
   addFeature,
-  failure,
   hasBranch,
   openCheckout,
   runRemove,
   setUpRemoval,
-  success,
   useCheckouts,
   writeOptions,
 } from "@test/remove.test-utils.ts";
@@ -54,7 +53,7 @@ describe("tern-wt remove: work to lose", () => {
       const dir = await addFeature();
       write(dir);
       expect(runRemove(dir)).toStrictEqual(
-        failure("dirty_worktree", dirtyMessage(dir), {
+        failed("dirty_worktree", dirtyMessage(dir), {
           changes: [entry],
           existing: dir,
           files: [entry],
@@ -76,7 +75,7 @@ describe("tern-wt remove: work to lose", () => {
     const commit = subHead.trim();
     await git(dir, "commit", "--quiet", "-am", "bump sub");
     expect(runRemove(dir)).toMatchObject(
-      failure("dirty_worktree", dirtyMessage(dir), {
+      failed("dirty_worktree", dirtyMessage(dir), {
         existing: dir,
         files: [`sub: unpushed ${commit}`],
       })
@@ -90,8 +89,8 @@ describe("tern-wt remove: work to lose", () => {
     writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
     writeFileSync(path.join(dir, "junk.txt"), "x\n");
     expect(runRemove(dir)).toStrictEqual({
-      oneLine: true,
-      output: contract("remove-dirty", { worktree: dir }),
+      json: contract("remove-dirty", { worktree: dir }),
+      rest: [""],
       status: 1,
       stderr: `${dirtyMessage(dir)}\n`,
     });
@@ -104,7 +103,7 @@ describe("tern-wt remove: work to lose", () => {
     writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
     writeFileSync(path.join(dir, "junk.txt"), "x\n");
     expect(runRemove(dir, "--force")).toMatchObject(
-      success({ branch: "feature/x", removed: dir })
+      succeeded({ branch: "feature/x", removed: dir })
     );
     expect(existsSync(dir)).toBeFalsy();
   });
@@ -116,7 +115,7 @@ describe("tern-wt remove: work to lose", () => {
     writeFileSync(path.join(dir, "node_modules", "x.js"), "x\n");
     writeFileSync(path.join(dir, ".DS_Store"), "x\n");
     writeFileSync(path.join(dir, "tsconfig.tsbuildinfo"), "x\n");
-    expect(runRemove(dir)).toMatchObject(success({ removed: dir }));
+    expect(runRemove(dir)).toMatchObject(succeeded({ removed: dir }));
     expect(existsSync(dir)).toBeFalsy();
   });
 
@@ -137,10 +136,10 @@ describe("tern-wt remove: work to lose", () => {
       await useGithubOrigin();
       expect(runRemove(dir)).toMatchObject(
         kept
-          ? failure("dirty_worktree", dirtyMessage(dir), {
+          ? failed("dirty_worktree", dirtyMessage(dir), {
               hardToRebuild: ["test-results/r.xml"],
             })
-          : success({ removed: dir })
+          : succeeded({ removed: dir })
       );
       expect(existsSync(dir)).toBe(kept);
     }
@@ -151,10 +150,10 @@ describe("tern-wt remove: work to lose", () => {
     await git(repo.dir, "worktree", "lock", dir);
     const result = runRemove(dir);
     expect(result).toMatchObject({
-      oneLine: true,
-      output: {
+      json: {
         error: { code: "git_failed", message: result.stderr.trimEnd() },
       },
+      rest: [""],
       status: 1,
     });
     expect(result.stderr).toMatch(/locked/u);
@@ -175,8 +174,8 @@ describe("tern-wt remove: work to lose", () => {
     const head = await git(dir, "rev-parse", "--short", "HEAD");
     const commit = head.trim();
     expect(runRemove(dir)).toStrictEqual({
-      oneLine: true,
-      output: contract("remove-checkout-dirty", { commit, worktree: dir }),
+      json: contract("remove-checkout-dirty", { commit, worktree: dir }),
+      rest: [""],
       status: 1,
       stderr: `${dirtyMessage(dir)}\n`,
     });
@@ -198,7 +197,7 @@ describe("tern-wt remove: work to lose", () => {
     const stashed = await git(dir, "rev-parse", "--short", "refs/stash");
     const stash = stashed.trim();
     expect(runRemove(dir)).toMatchObject(
-      failure("dirty_worktree", dirtyMessage(dir), {
+      failed("dirty_worktree", dirtyMessage(dir), {
         changes: [`stash ${stash}`],
       })
     );

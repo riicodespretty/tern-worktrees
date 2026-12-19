@@ -75,7 +75,7 @@ export const initRepo = async (dir: string, origin?: string) => {
  * Runs `bin/tern-wt` with `args` and gives what a caller sees: the exit status, standard error, the JSON value of the first line of standard
  * output, and the text after that line, which is `[""]` for one JSON line.
  *
- * @param args - The arguments that `bin/tern-wt` gets.
+ * @param args - The arguments of `bin/tern-wt`.
  * @returns The exit status, standard error, the parsed first line and the text after it.
  */
 export const runCli = (args: string[]) => {
@@ -89,7 +89,7 @@ export const runCli = (args: string[]) => {
 /**
  * What {@link runCli} gives for a success: exit 0, the one JSON line `result` and empty standard error.
  *
- * @param result - The JSON value that the command prints.
+ * @param result - The output of the command, or the part of it that a test matches.
  * @returns The value that {@link runCli} gives.
  */
 export const succeeded = (result: Json) => ({
@@ -104,7 +104,7 @@ export const succeeded = (result: Json) => ({
  *
  * @param code - The error code of the envelope.
  * @param message - The message of the envelope.
- * @param extra - The added fields of the envelope.
+ * @param extra - The other fields of the envelope.
  * @returns The value that {@link runCli} gives.
  */
 export const failed = (

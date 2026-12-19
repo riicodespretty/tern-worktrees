@@ -39,7 +39,7 @@ CI runs the tests, each job for one event:
 | Job | Runs for | Runs |
 | --- | --- | --- |
 | `ci` | A pull request into `develop`. | The gates of the next section, except the mutation tests. |
-| `Mutation shard (N)` and `Mutation testing` | A push to `develop`. | The mutation tests, in shards. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run (`workflow_dispatch`) of a branch other than `wiki-sync`. | The mutation tests, in 10 shards. |
 | `Release gate` | A push to `release/**` and `hotfix/**`. | No test. `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. |
 
 A push to `main` runs no job. Thus run the gates on your machine before you open a pull request. A mutant that survives in `develop` stops the next release, so also run the mutation tests on the files that you changed.
@@ -124,7 +124,7 @@ Rules for each test:
 - No test double. Pass each seam as a parameter with the real implementation as its default, for example the `load` parameter of `main` in `src/cli/cli.ts` or the `LinkHost` of `src/commands/setup/setup.ts`. The test passes its own function, and the real file system or process does the work.
 - No raised timeout. Each test has 5 s, the default of Vitest. When a test is slow, build its fixture one time in `beforeAll`.
 - No fixed sleep. Await the operation, or a signal of a real process, for example a FIFO of `fifos` in `test/sandbox.test-utils.ts`.
-- A black-box test uses no fake timer: the lint rule `vitest/no-restricted-vi-methods` rejects one in a black-box test and in a file of `test/` with helpers. A white-box test can use a fake timer for a timer of the code that it tests.
+- A black-box test uses no fake timer: the lint rule `vitest/no-restricted-vi-methods` rejects one in a black-box test and in a `*.test-utils.ts` file of `test/`. A white-box test can use a fake timer for a timer of the code that it tests.
 - Each machine location that the code reads (a home path, an environment variable, the Tern socket, the plugin data folder) has a test override in `useSandbox` of `test/sandbox.test-utils.ts`, and the script `test.mutation` points it at a temporary folder.
 
 A test gets a git repository fast from a template, which `test/git-template.test-utils.ts` builds one time for each test file and copies for each test:

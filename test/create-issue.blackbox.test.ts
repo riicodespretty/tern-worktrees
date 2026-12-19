@@ -1,13 +1,11 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import { failed, succeeded, writeOptions } from "@test/blackbox.test-utils.ts";
 import {
-  failed,
   runCreate,
   setUpCreate,
-  succeeded,
   worktreePaths,
-  writeOptions,
 } from "@test/create.test-utils.ts";
 import {
   ghFixture,
@@ -66,7 +64,7 @@ describe("tern-wt create --issue", () => {
     const setup = await setUpCreate();
     ({ repo } = setup);
     cloneRoot = tempDir("clones");
-    writeOptions(setup.sandbox, { cloneRoot });
+    writeOptions(setup.sandbox, JSON.stringify({ cloneRoot }));
     await useGithubOrigin();
     view();
   });
