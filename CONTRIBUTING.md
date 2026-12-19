@@ -10,12 +10,12 @@ Install these tools:
 | --- | --- | --- |
 | Vite+ (`vp`) | 1.11.0 | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs bun 1.4.2, the version that `devEngines` in `package.json` sets, and downloads it when it is missing. |
 | git and the GitHub CLI `gh` | A current release | Homebrew. |
-| StyLua | A current release | `brew install stylua`. |
-| luau-lsp | A current release | The releases of `JohnnyMorganz/luau-lsp`. |
+| StyLua | 2.7.0 | `brew install stylua`, or the `v2.7.0` release of `JohnnyMorganz/StyLua`. |
+| luau-lsp | 1.71.0 | The `1.71.0` release of `JohnnyMorganz/luau-lsp`. |
 | Lune | 0.11.0 | The `v0.11.0` release of `lune-org/lune`. Homebrew has only 0.10.5. |
 | `selene` | 0.33.0 | `brew install selene`. |
 
-CI installs the same Luau tools in the step `Luau tools` of `.github/workflows/ci.yml`. `vp install` also installs vale, which `vp run lint:prose` runs.
+CI installs the same Luau tools in the step `Luau tools` of `.github/workflows/ci.yml`, each by its release tag. To move to a new version of a tool, change the tag in `ci.yml` and this table in the same commit. `vp install` also installs vale, which `vp run lint:prose` runs.
 
 Then, in the checkout:
 
