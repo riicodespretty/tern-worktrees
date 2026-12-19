@@ -7,7 +7,7 @@ Status: Accepted
 - `src/github/github.ts` keeps `ghMustWith` and `ghMust`, also after `gitMustWith` went from `src/git/git.ts`.
 - `readOrigin` stays in `src/github/github.ts`, and `fetchOrigin` stays in `src/git/git.ts`.
 - `readOrigin` keeps `git remote get-url origin`. It does not change to `git config --get`.
-- `parseGithubUrl` and `parseRepoRef` in `src/core/repo-ref.ts` share no helper.
+- `parseGithubUrl` and `parseRepoRef` in `src/core/repo-ref/repo-ref.ts` share no helper.
 
 ## Why
 

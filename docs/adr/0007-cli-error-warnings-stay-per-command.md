@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Decision
 
-`remove` keeps its local `warnOnCliError` in `src/commands/remove/context.ts`, and `create` keeps `tryOpenTab` in `src/commands/create/tab.ts`. A deepening pass does not move one shared `warnOnCliError` into `src/core/proc.ts`.
+`remove` keeps its local `warnOnCliError` in `src/commands/remove/context.ts`, and `create` keeps `tryOpenTab` in `src/commands/create/tab.ts`. A deepening pass does not move one shared `warnOnCliError` into `src/core/proc/proc.ts`.
 
 ## Why
 

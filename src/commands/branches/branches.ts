@@ -8,8 +8,8 @@ import type {
   WorktreeOwner,
   WorktreeRoot,
 } from "@/config/paths.ts";
-import { CliError } from "@/core/proc.ts";
-import type { GithubRepoRef } from "@/core/repo-ref.ts";
+import { CliError } from "@/core/proc/proc.ts";
+import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { fetchOrigin, gitMust, worktrees } from "@/git/git.ts";
 import type { Worktree } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout.ts";

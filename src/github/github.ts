@@ -3,15 +3,15 @@ import path from "node:path";
 
 import { loadConfig } from "@/config/config.ts";
 import { makeTernWtHome } from "@/config/paths.ts";
-import { CliError, must, run } from "@/core/proc.ts";
-import type { RunOptions } from "@/core/proc.ts";
+import { CliError, must, run } from "@/core/proc/proc.ts";
+import type { RunOptions } from "@/core/proc/proc.ts";
 import {
   nameWithOwner,
   parseGithubUrl,
   parseRepoRef,
   repoKey,
-} from "@/core/repo-ref.ts";
-import type { GithubRepoRef } from "@/core/repo-ref.ts";
+} from "@/core/repo-ref/repo-ref.ts";
+import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { gitMust, gitRun } from "@/git/git.ts";
 import { checkoutAt } from "@/git/layout.ts";
 

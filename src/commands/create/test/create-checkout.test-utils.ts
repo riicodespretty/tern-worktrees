@@ -12,7 +12,7 @@ import {
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 
-import { must } from "@/core/proc.ts";
+import { must } from "@/core/proc/proc.ts";
 import { gitRun } from "@/git/git.ts";
 
 /** The sandbox, the repository and the ovnfs mount of a checkout test. */

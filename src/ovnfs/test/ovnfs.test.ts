@@ -22,7 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { loadConfig } from "@/config/config.ts";
 import type { CheckoutMode } from "@/config/config.ts";
-import { rejection } from "@/core/test/proc.test-utils.ts";
+import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import {
   checkoutBackend,
   checkoutHeads,

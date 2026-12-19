@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 
-import { CliError } from "@/core/proc.ts";
-import { parseIssueRef, repoKey } from "@/core/repo-ref.ts";
+import { CliError } from "@/core/proc/proc.ts";
+import { parseIssueRef, repoKey } from "@/core/repo-ref/repo-ref.ts";
 
 /**
  * `issue-ref -- <text>` or `issue-ref --stdin`: reads one issue or pull request reference, with no git and no network. With `--stdin`, the text

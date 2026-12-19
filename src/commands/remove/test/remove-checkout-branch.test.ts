@@ -14,7 +14,7 @@ import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { run } from "@/commands/remove/remove.ts";
-import { must } from "@/core/proc.ts";
+import { must } from "@/core/proc/proc.ts";
 
 let sandbox: Sandbox;
 let repo: RepoFixture;

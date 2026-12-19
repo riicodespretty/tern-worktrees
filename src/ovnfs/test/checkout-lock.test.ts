@@ -15,8 +15,8 @@ import path from "node:path";
 import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { CliError, run } from "@/core/proc.ts";
-import { rejection } from "@/core/test/proc.test-utils.ts";
+import { CliError, run } from "@/core/proc/proc.ts";
+import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
 import type { LockHost } from "@/ovnfs/checkout-place.ts";
 

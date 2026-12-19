@@ -3,9 +3,9 @@ import path from "node:path";
 
 import { expandHome, pluginData } from "@/config/paths.ts";
 import { isJsonObject, isString, isStringList } from "@/core/json.ts";
-import { CliError } from "@/core/proc.ts";
-import { parseRepoRef, repoKey } from "@/core/repo-ref.ts";
-import type { GithubRepoRef } from "@/core/repo-ref.ts";
+import { CliError } from "@/core/proc/proc.ts";
+import { parseRepoRef, repoKey } from "@/core/repo-ref/repo-ref.ts";
+import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 
 /** What closing a worktree tab removes: the worktree only, the worktree and its branch when merged, or the worktree and its branch. */
 export type Teardown =

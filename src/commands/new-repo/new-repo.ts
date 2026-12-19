@@ -1,7 +1,7 @@
 import { parseArgs } from "node:util";
 
-import { CliError } from "@/core/proc.ts";
-import { nameWithOwner } from "@/core/repo-ref.ts";
+import { CliError } from "@/core/proc/proc.ts";
+import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
 import {
   cloneDestination,
   cloneRepo,

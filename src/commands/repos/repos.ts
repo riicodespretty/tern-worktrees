@@ -2,7 +2,7 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
-import { parseRepoRef } from "@/core/repo-ref.ts";
+import { parseRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { clonePath, ghMust, ghTry } from "@/github/github.ts";
 
 /** A GitHub repository. `local` is its clone in the clone root, or null when the clone path has no clone of this repository. */

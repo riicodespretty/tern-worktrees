@@ -24,7 +24,7 @@ import {
   setUpLinks,
   skillTarget,
 } from "@/commands/setup/test/setup.test-utils.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 
 type RaceCall = "accessSync" | "symlinkSync";
 

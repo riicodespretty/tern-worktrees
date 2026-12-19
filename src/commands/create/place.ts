@@ -15,8 +15,8 @@ import {
   worktreeOwner,
   worktreePath,
 } from "@/config/paths.ts";
-import { badArgs, CliError } from "@/core/proc.ts";
-import { nameWithOwner } from "@/core/repo-ref.ts";
+import { badArgs, CliError } from "@/core/proc/proc.ts";
+import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
 import { updateSubmodules } from "@/git/commits/submodules.ts";
 import {
   gitMust,

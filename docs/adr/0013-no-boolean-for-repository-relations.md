@@ -5,7 +5,7 @@ Status: Accepted
 ## Decision
 
 - The create `Target` in `src/commands/create/types.ts` keeps the two fields `forkPr` and `ompPrBranch`. It does not get one `fork: boolean`.
-- `src/core/repo-ref.ts` keeps one exported `repoKey` for the same GitHub repository. It does not get a boolean `sameRepo(a, b)`.
+- `src/core/repo-ref/repo-ref.ts` keeps one exported `repoKey` for the same GitHub repository. It does not get a boolean `sameRepo(a, b)`.
 
 ## Why
 

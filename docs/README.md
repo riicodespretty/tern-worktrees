@@ -311,25 +311,27 @@ The `Release gate` job runs no test and no mutation run. `scripts/release-gate.s
 
 ### Mutation shards
 
-CI splits the mutation run into 8 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the measured local Stryker time of each directory:
+CI splits the mutation run into 10 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the measured local Stryker time of each directory:
 
 | Shard | Directories | Mutants | Local seconds |
 | --- | --- | --- | --- |
-| 1 | `src/git/*.ts` | 341 | 1750 |
-| 2 | `src/core/` | 136 | 1406 |
-| 3 | `src/commands/create/` | 453 | 1064 |
-| 4 | `src/worktree/`, `src/cli/` | 393 | 1219 |
-| 5 | `src/config/`, `src/tern/` | 600 | 1212 |
-| 6 | `src/ovnfs/`, `src/github/` | 757 | 1212 |
-| 7 | `src/commands/remove/`, `src/omp/` | 485 | 1113 |
-| 8 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/git/commits/` | 707 | 503, and `src/git/commits/` has no measurement at this time |
+| 1 | `src/commands/create/` | 453 | 772 |
+| 2 | `src/git/*.ts` | 341 | 642 |
+| 3 | `src/worktree/` | 282 | 626 |
+| 4 | `src/core/repo-ref/` | 67 | 646 |
+| 5 | `src/ovnfs/` | 363 | 592 |
+| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 |
+| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 |
+| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 |
+| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 |
+| 10 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/github/` | 915 | 738 |
 
-The local seconds of a shard are the sum of the wall times of its directories, each measured alone. This table is the interim layout, and T18 replaces it. After the white-box suite gets faster, T18 measures each directory again and picks the shard count with the fastest wall clock that GitHub Actions supports. T18 also checks that the mutant totals of the shards equal the total of a full run, which covers the move of `src/git/commits/`.
+The local seconds of a shard are the largest dry run of its directories plus the mutant time of each directory, each measured alone. The shards hold 3872 mutants together, the total of a full run. Ten shards give the lowest modeled wall clock: from 10 shards on, `src/commands/create/` alone sets it. ADR-0015 holds the measured table, the model for 8 to 20 shards, and why `proc.ts` and `repo-ref.ts` moved. The first CI run on `develop` gives the real seconds of each shard.
 
 To measure a directory, run the mutation tests on it alone and note the wall time:
 
 ```sh
-vp run test.mutation -- --force --concurrency 3 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
+vp run test.mutation -- --force --concurrency 3 --dryRunTimeoutMinutes 60 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
 ```
 
 To change the shard list in `.github/workflows/ci.yml`:

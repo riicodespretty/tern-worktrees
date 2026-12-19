@@ -25,8 +25,8 @@ import {
   setTeardown,
   setUpCheckoutRemoval,
 } from "@/commands/remove/test/remove-checkout.test-utils.ts";
-import { run as runProcess } from "@/core/proc.ts";
-import { rejection } from "@/core/test/proc.test-utils.ts";
+import { run as runProcess } from "@/core/proc/proc.ts";
+import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import type { TernProcess } from "@/tern/tern.ts";
 
 let sandbox: Sandbox;

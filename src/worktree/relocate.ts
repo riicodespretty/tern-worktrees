@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { makeTernWtHome } from "@/config/paths.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import { updateSubmodules } from "@/git/commits/submodules.ts";
 import { gitMust, gitRun } from "@/git/git.ts";
 import type { Worktree } from "@/git/git.ts";

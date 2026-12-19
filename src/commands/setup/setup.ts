@@ -14,7 +14,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { realpathOfExistingPart, userHome } from "@/config/paths.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 
 /** What `setup` did to a symbolic link. */
 export type LinkAction = "created" | "kept" | "replaced";

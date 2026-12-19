@@ -6,7 +6,7 @@ import { tryOpenTab, setupLine, typeSetup } from "@/commands/create/tab.ts";
 import type { CreateResult, Context, Source } from "@/commands/create/types.ts";
 import { loadConfig } from "@/config/config.ts";
 import { worktreeRoot } from "@/config/paths.ts";
-import { badArgs } from "@/core/proc.ts";
+import { badArgs } from "@/core/proc/proc.ts";
 import { fetchOrigin } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout.ts";
 import { readOrigin } from "@/github/github.ts";

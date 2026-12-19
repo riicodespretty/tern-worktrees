@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { CommandLoader, CommandModule } from "@/cli/cli.ts";
 import { commandLoader, main } from "@/cli/cli.ts";
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 
 const noInput = () => "";
 

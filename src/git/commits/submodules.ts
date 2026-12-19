@@ -1,7 +1,7 @@
 import { constants, cpSync, lstatSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { CliError } from "@/core/proc.ts";
+import { CliError } from "@/core/proc/proc.ts";
 import { gitRun, gitMust, gitSucceeds, lines } from "@/git/git.ts";
 
 const gitmodulesPaths = async (top: string, base: string) => {
