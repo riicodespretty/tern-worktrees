@@ -325,37 +325,46 @@ A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit
 
 ### Mutation shards
 
-CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the mutant time of each file in the Stryker report of a shard run on CI:
+CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced with trial runs on CI. The job seconds are from run `50503773311`:
 
-| Shard | Directories | Mutants | Estimated mutant time (s) |
+| Shard | Directories | Mutants | Job seconds |
 | --- | --- | --- | --- |
-| 1 | `src/core/proc/` | 36 | 164 |
-| 2 | `src/config/*.ts` | 233 | 157 |
-| 3 | `src/git/layout/`, `src/cli/` | 195 | 163 |
-| 4 | `src/commands/remove/` | 389 | 173 |
-| 5 | `src/ovnfs/` | 363 | 171 |
-| 6 | `src/commands/create/place/add/`, `src/commands/setup/` | 324 | 157 |
-| 7 | `src/commands/create/place/*.ts`, `src/tern/` | 254 | 156 |
-| 8 | `src/commands/create/*.ts`, `src/worktree/own-commits/` | 261 | 167 |
-| 9 | `src/core/repo-ref/name-with-owner/`, and `list`, `clone`, `config`, `issue-ref`, `new-repo`, `resolve` and `repos` of `src/commands/` | 270 | 144 |
-| 10 | `src/core/repo-ref/*.ts`, `src/omp/` | 152 | 153 |
-| 11 | `src/git/submodules/gitlinks/`, `src/git/*.ts` | 191 | 158 |
-| 12 | `src/git/worktrees/`, `src/git/commits/`, `src/commands/branches/` | 293 | 154 |
-| 13 | `src/worktree/*.ts` | 175 | 135 |
-| 14 | `src/github/`, `src/config/paths/` | 626 | 144 |
-| 15 | `src/git/submodules/*.ts`, `src/core/*.ts` | 110 | 110 |
+| 1 | `src/core/proc/` | 36 | 290 |
+| 2 | `src/config/*.ts`, `src/commands/setup/`, `src/cli/` | 488 | 238 |
+| 3 | `src/git/layout/` | 84 | 205 |
+| 4 | `src/commands/remove/` | 389 | 249 |
+| 5 | `src/ovnfs/` | 363 | 218 |
+| 6 | `src/commands/create/place/add/`, `src/git/commits/` | 249 | 198 |
+| 7 | `src/commands/create/place/*.ts`, `src/tern/` | 254 | 218 |
+| 8 | `src/commands/create/*.ts` | 154 | 182 |
+| 9 | `src/config/paths/`, `src/commands/branches/` | 350 | 224 |
+| 10 | `src/core/repo-ref/`, `src/omp/` | 163 | 210 |
+| 11 | `src/git/submodules/gitlinks/`, `src/git/*.ts` | 191 | 321 |
+| 12 | `src/git/worktrees/`, and `list`, `clone`, `config`, `issue-ref`, `new-repo`, `resolve` and `repos` of `src/commands/` | 365 | 150 |
+| 13 | `src/worktree/` | 282 | 288 |
+| 14 | `src/github/` | 394 | 214 |
+| 15 | `src/git/submodules/*.ts`, `src/core/*.ts` | 110 | 218 |
 
-The shards hold 3872 mutants together, the total of a full run. `src/core/proc/proc.ts` alone needs about 238 s, so it sets the floor of the wall clock, and more shards cannot go below it. A static mutant of a constant at the top of a module runs all related tests, so such constants cost the most. ADR-0015 holds the tables of each file, the moved and split files, and the history.
+The shards hold 3872 mutants together, the total of a full run. The shard jobs ran for 150 to 321 s. The last shard job completed 331 s after the start of the run, against 399 s for the 10 shards before. The whole run completed after 359 s, against 441 s.
 
-A first try measured each file in a CI job of its own. It gave an incorrect time for a file in a shard: `src/config/config.ts` got 24 s alone and 157 s in its shard. With that layout, run `50498993347` had shard jobs of 167 to 327 s, and a wall clock of 378 s. The 10 shards before ran for 154 to 404 s on `develop`, and the whole run for 441 s.
+`src/core/proc/proc.ts` alone needs 241 to 295 s, so it sets the floor of the wall clock, and more shards cannot go below it. ADR-0015 holds the history of the layouts and the moved and split files.
 
-To measure the files, download the `mutation-report-*` artifacts of a run on `develop`. For each file, add the `duration` of its mutants in `mutation.json`, and divide the sum by 2.6, because 4 Stryker workers run at the same time.
+An estimate of the time of a shard was incorrect 2 times, for 2 causes:
+
+- The time of a file depends on the other files of its shard. Stryker runs the tests of the whole shard for a static mutant, for example a mutant of a constant at the top of a module. Thus a probe of one file, or the `duration` values of a different layout, do not give the time of a file in a new layout.
+- The same shard has a different time in each run, and its longest job can be 2 times its shortest. Thus one run cannot rank 2 layouts that are close.
 
 To change the shard list in `.github/workflows/ci.yml`:
 
 1. Put each source file in exactly one shard. A glob has the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`, with no single file, no line range and no negation.
-2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to a shard.
-3. Balance the shards with measured times, not with counts of mutants. When the files of one directory must go into different shards, move some of them into a new subdirectory. Split a file only when it alone is over the cap of a shard.
+2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to the shard with the shortest job in the last runs on `develop`.
+3. Keep apart the directories that are slow together: `src/worktree/*.ts` and `src/core/*.ts`, `src/github/` and `src/config/paths/`, and `src/config/*.ts` and `src/config/paths/`.
+4. To balance the shards again, push the candidate matrix to a branch `ci-probe/<name>`.
+5. Start the branch with `gh workflow run ci.yml --ref ci-probe/<name>`, 2 or more times.
+6. To split a directory between shards, move some of its files into a new subdirectory on that branch.
+7. Before you keep a move, compare each changed shard across the runs, with the mean of its job seconds.
+8. Do not use counts of mutants or the `duration` values of a different layout.
+9. Delete the branch `ci-probe/<name>` after the last run.
 
 ### Media
 
