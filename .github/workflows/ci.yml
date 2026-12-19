@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   ci:
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/hotfix/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -57,7 +57,7 @@ jobs:
 
   mutation:
     name: Mutation shard (${{ matrix.shard }})
-    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync') }}
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync' && !startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/heads/hotfix/')) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -109,7 +109,7 @@ jobs:
   mutation-gate:
     name: Mutation testing
     needs: mutation
-    if: ${{ always() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync')) }}
+    if: ${{ always() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync' && !startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/heads/hotfix/'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -133,7 +133,8 @@ jobs:
 
   release-gate:
     name: Release gate
-    if: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/')) }}
+    needs: [ci, mutation-gate]
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -143,8 +144,34 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
-      - name: Mutation run of the develop commit
+      - name: Gate of the branch
         env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          CI_RESULT: ${{ needs.ci.result }}
+          MUTATION_RESULT: ${{ needs.mutation-gate.result }}
           GH_TOKEN: ${{ github.token }}
-        run: sh scripts/release-gate.sh "$(git merge-base HEAD origin/develop)" "$GITHUB_REPOSITORY"
+        run: |
+          case "$BRANCH" in
+            wiki-sync)
+              echo "wiki-sync: a wiki edit has no release gate"
+              ;;
+            release/*)
+              sh scripts/release-gate.sh "$(git merge-base HEAD origin/develop)" "$GITHUB_REPOSITORY"
+              ;;
+            hotfix/*)
+              echo "$BRANCH: ci $CI_RESULT"
+              test "$CI_RESULT" = success
+              ;;
+            *)
+              if [ "$EVENT" = pull_request ]; then
+                echo "$BRANCH: ci $CI_RESULT"
+                test "$CI_RESULT" = success
+              else
+                echo "$BRANCH: Mutation testing $MUTATION_RESULT"
+                test "$MUTATION_RESULT" = success
+              fi
+              ;;
+          esac

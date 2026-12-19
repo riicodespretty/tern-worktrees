@@ -1,40 +1,68 @@
 #!/bin/sh
 # Usage: sh scripts/release-gate.sh <commit> <owner/name>
-# Exits 0 only when the newest "Mutation testing" check run of <commit> is a success.
-# Waits for that run first when it is still in progress.
+# First waits for each unfinished run of ci.yml on develop for <commit>, other
+# than the run of GITHUB_RUN_ID. Then exits 0 only when the newest completed
+# "Mutation testing" check run of <commit> that did not skip is a success.
 set -eu
 
-if [ "$#" -ne 2 ]; then
+usage() {
   echo "usage: sh scripts/release-gate.sh <commit> <owner/name>" >&2
   exit 2
-fi
+}
+
+[ "$#" -eq 2 ] || usage
 
 commit=$1
 repo=$2
+
+case $commit in
+  '' | *[!0-9a-f]*) usage ;;
+esac
+if [ "${#commit}" -lt 7 ] || [ "${#commit}" -gt 40 ]; then
+  usage
+fi
+
+case $repo in
+  */*/* | /* | */ | .* | */.* | *[!A-Za-z0-9_./-]*) usage ;;
+  */*) ;;
+  *) usage ;;
+esac
+
+own=${GITHUB_RUN_ID:-}
+case $own in
+  *[!0-9]*) own= ;;
+esac
+
 check="Mutation testing"
 
-newest() {
-  gh api "repos/$repo/commits/$commit/check-runs?check_name=Mutation%20testing&filter=all&per_page=100" \
-    --jq '.check_runs | sort_by(.started_at) | last // empty | "\(.id) \(.status) \(.conclusion // "none") \(.details_url)"'
+unfinished_runs() {
+  gh api --paginate "repos/$repo/actions/runs?head_sha=$commit&branch=develop&per_page=100" \
+    --jq ".workflow_runs[] | select(.path == \".github/workflows/ci.yml\" and .status != \"completed\" and (.id | tostring) != \"$own\") | .id"
 }
 
-run=$(newest)
+check_runs() {
+  gh api --paginate "repos/$repo/commits/$commit/check-runs?check_name=Mutation%20testing&filter=all&per_page=100" \
+    --jq '.check_runs[] | select(.app.slug == "github-actions" and .conclusion != "skipped") | "\(.started_at // "-") \(.status) \(.conclusion // "none")"'
+}
 
-if [ -z "$run" ]; then
-  echo "commit $commit: no \"$check\" check run"
+for run_id in $(unfinished_runs); do
+  echo "commit $commit: waiting for CI run $run_id"
+  gh run watch "$run_id" --repo "$repo" --exit-status > /dev/null || true
+done
+
+runs=$(check_runs)
+
+if [ -z "$runs" ]; then
+  echo "commit $commit: no \"$check\" check run that ran"
   exit 1
 fi
 
-read -r id status conclusion details <<EOF
-$run
-EOF
-
-if [ "$status" != completed ]; then
-  workflow_run=$(printf '%s\n' "$details" | sed -n 's|.*/actions/runs/\([0-9]*\).*|\1|p')
-  echo "commit $commit: \"$check\" is $status, waiting for run $workflow_run"
-  gh run watch "$workflow_run" --repo "$repo" > /dev/null || true
-  conclusion=$(gh api "repos/$repo/check-runs/$id" --jq '.conclusion // "none"')
+pending=$(printf '%s\n' "$runs" | awk '$2 != "completed"')
+if [ -n "$pending" ]; then
+  echo "commit $commit: \"$check\" did not finish: $pending"
+  exit 1
 fi
 
+conclusion=$(printf '%s\n' "$runs" | sort | tail -n 1 | awk '{ print $3 }')
 echo "commit $commit: \"$check\" $conclusion"
 [ "$conclusion" = success ]
