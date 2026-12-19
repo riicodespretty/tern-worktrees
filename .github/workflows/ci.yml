@@ -132,7 +132,7 @@ jobs:
         run: test "$RESULT" = success
 
   release-gate:
-    name: Release gate
+    name: ${{ github.event_name == 'pull_request' && 'Pull request gate' || 'Release gate' }}
     needs: [ci, mutation-gate]
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -156,10 +156,13 @@ jobs:
         run: |
           case "$BRANCH" in
             wiki-sync)
-              echo "wiki-sync: a wiki edit has no release gate"
+              sh scripts/release-paths.sh wiki-sync "$(git merge-base HEAD origin/main)" HEAD
+              echo "wiki-sync: only docs/ changed"
               ;;
             release/*)
-              sh scripts/release-gate.sh "$(git merge-base HEAD origin/develop)" "$GITHUB_REPOSITORY"
+              base=$(git merge-base HEAD origin/develop)
+              sh scripts/release-paths.sh release "$base" HEAD
+              sh scripts/release-gate.sh "$base" "$GITHUB_REPOSITORY"
               ;;
             hotfix/*)
               echo "$BRANCH: ci $CI_RESULT"
