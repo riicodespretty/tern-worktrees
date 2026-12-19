@@ -12,7 +12,7 @@ import {
 } from "@test/sandbox.test-utils.ts";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { checkoutAt, repoRoot } from "@/git/layout.ts";
+import { checkoutAt, repoRoot } from "@/git/layout/layout.ts";
 
 describe("the main checkout of a directory", () => {
   beforeAll(prepareRepos);

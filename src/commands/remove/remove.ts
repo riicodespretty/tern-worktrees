@@ -25,7 +25,7 @@ import {
 import type { WorktreeRoot } from "@/config/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import { currentBranch, gitMust, gitRun } from "@/git/git.ts";
-import { checkoutAt, requireCheckoutAt } from "@/git/layout.ts";
+import { checkoutAt, requireCheckoutAt } from "@/git/layout/layout.ts";
 import { readOrigin } from "@/github/github.ts";
 import {
   checkoutBackend,

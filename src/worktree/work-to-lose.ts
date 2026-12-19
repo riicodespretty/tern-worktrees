@@ -1,23 +1,17 @@
-import { closeSync, lstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 
 import type { WorktreeKind } from "@/config/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
+import { unpushedCommits } from "@/git/commits/history.ts";
+import { submodules } from "@/git/submodules/submodules.ts";
+import { dirtyFiles, ignoredEntries } from "@/git/worktrees/worktrees.ts";
 import {
-  commitsOffRemotes,
-  heldCommits,
-  remoteTips,
-  stashCommits,
-  unpushedCommits,
-} from "@/git/commits/history.ts";
-import type { CommitId } from "@/git/commits/history.ts";
-import {
-  gitlinks,
-  recordedSubmoduleCommit,
-  submodules,
-} from "@/git/commits/submodules.ts";
-import { filesIn } from "@/git/folder-files.ts";
-import { dirtyFiles, fetchOrigin, ignoredEntries } from "@/git/git.ts";
+  ownCommitsIn,
+  retainedCommits,
+  uninitializedFiles,
+} from "@/worktree/own-commits/own-commits.ts";
+import type { OwnCommits } from "@/worktree/own-commits/own-commits.ts";
+import { sameFile } from "@/worktree/own-commits/same-file.ts";
 
 /** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
 export type Guarded = "recreating" | { removing: WorktreeKind };
@@ -48,180 +42,6 @@ export const REBUILDABLE: readonly string[] = [
   "__pycache__",
   ".venv",
 ];
-
-const COMPARE_CHUNK = 64 * 1024;
-
-const readChunk = (fd: number, buffer: Buffer) => {
-  let filled = 0;
-
-  for (;;) {
-    const count = readSync(fd, buffer, filled, buffer.length - filled, null);
-
-    if (count === 0) {
-      return filled;
-    }
-
-    filled += count;
-  }
-};
-
-const notRegularFile = (file: string) => {
-  try {
-    return !lstatSync(file).isFile();
-  } catch {
-    return true;
-  }
-};
-
-const sameFile = (left: string, right: string) => {
-  if ([left, right].some(notRegularFile)) {
-    return false;
-  }
-
-  const leftFd = openSync(left, "r");
-
-  try {
-    const rightFd = openSync(right, "r");
-
-    try {
-      const [leftChunk, rightChunk] = [
-        Buffer.alloc(COMPARE_CHUNK),
-        Buffer.alloc(COMPARE_CHUNK),
-      ];
-
-      for (;;) {
-        const leftCount = readChunk(leftFd, leftChunk);
-        const rightCount = readChunk(rightFd, rightChunk);
-
-        if (
-          !leftChunk
-            .subarray(0, leftCount)
-            .equals(rightChunk.subarray(0, rightCount))
-        ) {
-          return false;
-        }
-
-        if (leftCount < COMPARE_CHUNK) {
-          return true;
-        }
-      }
-    } finally {
-      closeSync(rightFd);
-    }
-  } finally {
-    closeSync(leftFd);
-  }
-};
-
-const filesAt = (dir: string, relative: string) => {
-  try {
-    const stat = lstatSync(path.join(dir, relative), { throwIfNoEntry: false });
-
-    if (!stat) {
-      return [];
-    }
-
-    return stat.isDirectory() ? filesIn(dir, `${relative}/`) : [relative];
-  } catch (error) {
-    // SAFETY: node:fs throws a Node error, which has an optional string `code`.
-    return (error as NodeJS.ErrnoException).code === "ENOTDIR"
-      ? []
-      : [`${relative}/`];
-  }
-};
-
-const uninitializedFiles = async (dir: string, subs: string[]) => {
-  const linksIn = async (sub: string) => {
-    const links = await gitlinks(path.join(dir, sub));
-
-    return links.map((link) => path.posix.join(sub, link));
-  };
-
-  const links = await Promise.all(["", ...subs].map(linksIn));
-
-  return links
-    .flat()
-    .filter((link) => !subs.includes(link))
-    .flatMap((link) => filesAt(dir, link));
-};
-
-const recordedUnder = async (
-  main: string,
-  parent: string,
-  revision: Promise<string | null>,
-  sub: string
-) => {
-  const commit = await revision;
-
-  return commit === null
-    ? null
-    : await recordedSubmoduleCommit(
-        path.join(main, parent),
-        commit,
-        path.relative(parent, sub)
-      );
-};
-
-const retainedCommits = (subs: string[], main: string) => {
-  const retained = new Map<string, Promise<string | null>>();
-
-  for (const sub of subs) {
-    let parent = path.dirname(sub);
-
-    while (parent !== "." && !retained.has(parent)) {
-      parent = path.dirname(parent);
-    }
-
-    retained.set(
-      sub,
-      recordedUnder(
-        main,
-        parent,
-        retained.get(parent) ?? Promise.resolve("HEAD"),
-        sub
-      )
-    );
-  }
-
-  return retained;
-};
-
-interface OwnCommits {
-  entries: string[];
-  fetched: boolean;
-}
-
-const ownCommitsIn = async (dir: string, main: string) => {
-  const tips = await remoteTips(dir);
-  const fetchWarning = await fetchOrigin(dir, true);
-
-  const [commits, stashes] = await Promise.all([
-    commitsOffRemotes(dir, tips),
-    stashCommits(dir),
-  ]);
-
-  const held = await heldCommits(
-    main,
-    [...commits, ...stashes].map((commit) => commit.hash)
-  );
-
-  const own = (label: string, list: CommitId[]) => {
-    const entries: string[] = [];
-
-    for (const commit of list) {
-      if (!held.has(commit.hash)) {
-        entries.push(`${label} ${commit.short}`);
-      }
-    }
-
-    return entries;
-  };
-
-  return {
-    entries: [...own("unpushed", commits), ...own("stash", stashes)],
-    fetched: fetchWarning === null,
-  };
-};
 
 const changesIn = async (
   dir: string,

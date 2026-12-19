@@ -4,9 +4,9 @@ import path from "node:path";
 
 import { makeTernWtHome } from "@/config/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { updateSubmodules } from "@/git/commits/submodules.ts";
 import { gitMust, gitRun } from "@/git/git.ts";
-import type { Worktree } from "@/git/git.ts";
+import { updateSubmodules } from "@/git/submodules/submodules.ts";
+import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
 /** The main checkout `root` of the repository, and the path segments that the options file lists as `rebuildable` for it. */

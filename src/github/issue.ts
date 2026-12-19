@@ -7,7 +7,7 @@ import {
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { gitMust, gitRun, requireBranchName } from "@/git/git.ts";
-import { requireRepoRoot } from "@/git/layout.ts";
+import { requireRepoRoot } from "@/git/layout/layout.ts";
 import { clonePath, ghMust, readOrigin } from "@/github/github.ts";
 import { checkoutsByBranch, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";

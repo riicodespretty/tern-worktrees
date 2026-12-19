@@ -17,16 +17,11 @@ import {
 } from "@/config/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
-import { updateSubmodules } from "@/git/commits/submodules.ts";
-import {
-  gitMust,
-  gitRun,
-  hasRef,
-  requireBranchName,
-  worktrees,
-} from "@/git/git.ts";
-import type { Worktree } from "@/git/git.ts";
-import { requireLinkable } from "@/git/layout.ts";
+import { gitMust, gitRun, hasRef, requireBranchName } from "@/git/git.ts";
+import { requireLinkable } from "@/git/layout/layout.ts";
+import { updateSubmodules } from "@/git/submodules/submodules.ts";
+import { worktrees } from "@/git/worktrees/worktrees.ts";
+import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { defaultBranch, ghMust, ghMustWith } from "@/github/github.ts";
 import type { GhPullRequest } from "@/github/github.ts";
 import { chooseIssueBranch } from "@/github/issue.ts";
