@@ -10,7 +10,7 @@ import {
 } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { updateSubmodules } from "@/git/submodules.ts";
+import { updateSubmodules } from "@/git/commits/submodules.ts";
 
 const brokenGitfile = (dir: string) => {
   mkdirSync(dir, { recursive: true });

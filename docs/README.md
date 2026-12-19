@@ -271,7 +271,7 @@ The options file, not a file in the repository, lists the `rebuildable` segments
 
 The gates are `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage`, with coverage at 100%. `vp run test.mutation` runs the mutation tests. It isolates `HOME`, the Tern config folder and the Tern daemon socket, so no mutant touches the real machine. `vp run smoke` tests the CLI against a Tern session daemon of its own, with its own config folder and socket, so it does not touch the Tern that you use. The tests, the mutation run and the smoke test set `TERN_WT_OVNFS` to a missing file or to the fake `ovnfs`, so no test runs the real ovnfs. The one exception is the opt-in step of the smoke test below.
 
-A test passes each seam as a parameter, with the real implementation as its default, and uses no test double. A test awaits the operation or a signal of a real process, for example a FIFO that the process opens, and uses no fake timer and no fixed sleep.
+A test passes each seam as a parameter, with the real implementation as its default, and uses no test double. A black-box test in `test/` awaits the operation or a signal of a real process, for example a FIFO that the process opens, and uses no fake timer and no fixed sleep: the lint rule `vitest/no-restricted-vi-methods` rejects a fake timer in `test/`. A white-box test in `src/<dir>/test/` can use a fake timer.
 
 The smoke test gives its clone a GitHub URL for `origin`, so the options file gives the clone setup commands. `GIT_ALLOW_PROTOCOL` makes the fetch of that URL fail at once, and `create` then uses the `origin/feature/x` of the clone. Before `remove`, the smoke test sets `origin` back to the bare repository, so `remove` runs no `gh`.
 
@@ -299,7 +299,44 @@ To run the plugin from a checkout, link it with `tern plugin link <checkout>`. T
 
 `vp run lint:prose` runs vale from `@vvago/vale`. The install script of that package downloads the vale binary from the GitHub API with no token, and shared CI runners hit the limit for calls with no token, so the install failed with HTTP 403. `patches/@vvago%2Fvale@3.24.0.patch` sends `GITHUB_TOKEN` with that download when it is set, and the setup action gives each CI job its token. A vale update needs a new patch: run `bun patch @vvago/vale`, make the same change, and run `bun patch --commit node_modules/@vvago/vale`.
 
-The pre-commit hook runs the gate: `vp staged` formats and lints the staged files, then runs `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose`, `vp test --coverage` and `vp run test.mutation` in sequence. A failed step stops the commit. CI does not run for pull requests or for `develop`. The `ci` and `Mutation testing` jobs run for a push to `release/**` and `hotfix/**`, the branches that go into `main`.
+The pre-commit hook runs the fast check, and no test: `vp staged` runs `stylua` on the staged Luau files, `vale` on the staged Markdown and TypeScript files, and `vp check --fix` (format, lint and type check). A failed step stops the commit. CI runs the tests, each job for one event:
+
+| Job | Runs for |
+| --- | --- |
+| `ci` | A pull request into `develop`. It runs the gates. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run (`workflow_dispatch`) of a branch other than `wiki-sync`. |
+| `Release gate` | A push to `release/**` and `hotfix/**`. |
+
+The `Release gate` job runs no test and no mutation run. `scripts/release-gate.sh` reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). It passes only when the newest `Mutation testing` check run of that commit is green. When that run is still in progress, the script waits for it. A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
+
+### Mutation shards
+
+CI splits the mutation run into 8 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the measured local Stryker time of each directory:
+
+| Shard | Directories | Mutants | Local seconds |
+| --- | --- | --- | --- |
+| 1 | `src/git/*.ts` | 341 | 1750 |
+| 2 | `src/core/` | 136 | 1406 |
+| 3 | `src/commands/create/` | 453 | 1064 |
+| 4 | `src/worktree/`, `src/cli/` | 393 | 1219 |
+| 5 | `src/config/`, `src/tern/` | 600 | 1212 |
+| 6 | `src/ovnfs/`, `src/github/` | 757 | 1212 |
+| 7 | `src/commands/remove/`, `src/omp/` | 485 | 1113 |
+| 8 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/git/commits/` | 707 | 503, and `src/git/commits/` has no measurement at this time |
+
+The local seconds of a shard are the sum of the wall times of its directories, each measured alone. This table is the interim layout, and T18 replaces it. After the white-box suite gets faster, T18 measures each directory again and picks the shard count with the fastest wall clock that GitHub Actions supports. T18 also checks that the mutant totals of the shards equal the total of a full run, which covers the move of `src/git/commits/`.
+
+To measure a directory, run the mutation tests on it alone and note the wall time:
+
+```sh
+vp run test.mutation -- --force --concurrency 3 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
+```
+
+To change the shard list in `.github/workflows/ci.yml`:
+
+1. Put each source file in exactly one shard. A glob has the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`, with no single file, no line range and no negation.
+2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to a shard.
+3. Balance the shards with measured times, not with counts of mutants. When one directory alone is too large for a shard, move some of its files into a new subdirectory. Then put the 2 directories into different shards.
 
 ### Media
 
@@ -392,7 +429,7 @@ The repository uses git flow, with [git-flow-next](https://git-flow.sh/) (`brew 
 
 A release or a hotfix goes into `main` with a merge commit, and `main` then merges back into `develop`. The tag is the bare version, for example `0.1.0`, with no `v` prefix. The committed `.gitflow` file holds the settings: the branch names, the prefixes, merge commits on finish, and a push after finish. The first `git flow` command in a clone asks to copy `.gitflow` into the local configuration, and `git flow config sync` copies it again.
 
-`main` and `develop` accept a change only through a pull request. A pull request into `develop` merges with the `squash` or `rebase` method and needs no check. A pull request into `main` merges with a merge commit, and needs green `ci` and `Mutation testing` checks on a head that contains the head of `main`. A check counts for the commit it ran on, so the push of the release branch gives the checks of its pull request. The ruleset `develop` lets the `admin` and `maintain` roles bypass its rules, so that `git flow release finish` can push the merge of `main` into `develop`. The ruleset `main` has no bypass.
+`main` and `develop` accept a change only through a pull request. A pull request into `develop` merges with the `squash` or `rebase` method and needs a green `ci` check. A pull request into `main` merges with a merge commit, and needs a green `Release gate` check on a head that contains the head of `main`. A check counts for the commit it ran on, so the push of the release branch gives the check of its pull request. Thus a release starts only from a `develop` commit with a green mutation run. The ruleset `develop` lets the `admin` and `maintain` roles bypass its rules, so that `git flow release finish` can push the merge of `main` into `develop`. The ruleset `main` has no bypass.
 
 To make a release:
 
@@ -406,4 +443,4 @@ To make a release:
 
 A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`.
 
-The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, the `ci` and `Mutation testing` jobs skip, and GitHub counts a skipped job as green, so the pull request can merge without a test run. The next finish merges it into `develop`.
+The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, also `Release gate`, and GitHub counts a skipped job as green, so the pull request can merge without a test run. The next finish merges it into `develop`.

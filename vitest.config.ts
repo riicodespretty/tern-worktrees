@@ -38,6 +38,15 @@ const blackbox = {
   },
 };
 
+const repo = {
+  extends: true,
+  test: {
+    environment: "node",
+    include: ["test/ci/*.test.ts"],
+    name: "repo",
+  },
+};
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -62,7 +71,7 @@ export default defineConfig({
     },
     projects: [
       whitebox,
-      ...(envSet("STRYKER_MUTATOR_WORKER") ? [] : [blackbox]),
+      ...(envSet("STRYKER_MUTATOR_WORKER") ? [] : [blackbox, repo]),
     ],
     reporters: reporters(),
   },

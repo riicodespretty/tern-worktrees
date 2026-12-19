@@ -29,7 +29,7 @@ export default defineConfig({
   options: { typeAware: true },
   overrides: [
     {
-      files: ["**/*.test.ts", "**/*.test-utils.ts"],
+      files: ["test/**/*.blackbox.test.ts", "test/**/*.test-utils.ts"],
       rules: {
         "vitest/no-restricted-vi-methods": [
           "error",

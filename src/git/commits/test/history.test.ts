@@ -6,7 +6,7 @@ import {
 } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { heldCommits } from "@/git/history.ts";
+import { heldCommits } from "@/git/commits/history.ts";
 
 describe("git reads of commits", () => {
   beforeEach(() => {
