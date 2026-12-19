@@ -11,7 +11,7 @@ import { fetchOrigin } from "@/git/git.ts";
 import {
   gitlinks,
   recordedSubmoduleCommit,
-} from "@/git/submodules/submodules.ts";
+} from "@/git/submodules/gitlinks/gitlinks.ts";
 import { filesAt } from "@/worktree/own-commits/same-file.ts";
 
 /**

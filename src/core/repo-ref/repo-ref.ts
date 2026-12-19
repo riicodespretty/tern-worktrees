@@ -1,3 +1,5 @@
+import { NAME_WITH_OWNER } from "@/core/repo-ref/name-with-owner/name-with-owner.ts";
+
 /** The GitHub owner and name of a repository. */
 export interface GithubRepoRef {
   owner: string;
@@ -9,9 +11,6 @@ interface IssueRef {
   number: string;
   repo: GithubRepoRef | null;
 }
-
-const NAME_WITH_OWNER =
-  /^(?<owner>[A-Za-z0-9][A-Za-z0-9._-]*)\/(?<name>(?!\.\.?$)[A-Za-z0-9._][A-Za-z0-9._-]*)$/u;
 
 const GITHUB_URL =
   /^(?:git@github\.com:|https:\/\/github\.com\/)(?<owner>[^/]+)\/(?<name>[^/]+?)(?:\.git)?$/u;

@@ -2,7 +2,7 @@ import { cpSync, lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { makeTernWtHome } from "@/config/paths.ts";
+import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import { gitMust, gitRun } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";

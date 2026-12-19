@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { loadConfig } from "@/config/config.ts";
-import { makeTernWtHome } from "@/config/paths.ts";
+import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { CliError, must, run } from "@/core/proc/proc.ts";
 import type { RunOptions } from "@/core/proc/proc.ts";
 import {

@@ -21,8 +21,8 @@ import {
   realpathOfExistingPart,
   worktreeOwner,
   worktreeRoot,
-} from "@/config/paths.ts";
-import type { WorktreeRoot } from "@/config/paths.ts";
+} from "@/config/paths/paths.ts";
+import type { WorktreeRoot } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import { currentBranch, gitMust, gitRun } from "@/git/git.ts";
 import { checkoutAt, requireCheckoutAt } from "@/git/layout/layout.ts";

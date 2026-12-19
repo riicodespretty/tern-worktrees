@@ -65,35 +65,35 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         include:
           - shard: 1
-            mutate: "src/core/repo-ref/**/*.ts,src/commands/list/**/*.ts"
-          - shard: 2
-            mutate: "src/github/**/*.ts,src/commands/branches/**/*.ts"
-          - shard: 3
             mutate: "src/core/proc/**/*.ts"
+          - shard: 2
+            mutate: "src/config/*.ts"
+          - shard: 3
+            mutate: "src/git/layout/**/*.ts,src/cli/**/*.ts"
           - shard: 4
-            mutate: "src/worktree/own-commits/**/*.ts,src/tern/**/*.ts"
-          - shard: 5
-            mutate: "src/git/layout/**/*.ts"
-          - shard: 6
-            mutate: "src/commands/create/*.ts,src/omp/**/*.ts"
-          - shard: 7
-            mutate: "src/git/submodules/**/*.ts"
-          - shard: 8
-            mutate: "src/worktree/*.ts"
-          - shard: 9
-            mutate: "src/git/*.ts"
-          - shard: 10
-            mutate: "src/ovnfs/**/*.ts,src/commands/repos/**/*.ts"
-          - shard: 11
-            mutate: "src/config/**/*.ts,src/commands/setup/**/*.ts"
-          - shard: 12
-            mutate: "src/commands/create/place/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/resolve/**/*.ts"
-          - shard: 13
             mutate: "src/commands/remove/**/*.ts"
+          - shard: 5
+            mutate: "src/ovnfs/**/*.ts"
+          - shard: 6
+            mutate: "src/commands/create/place/add/**/*.ts,src/commands/setup/**/*.ts"
+          - shard: 7
+            mutate: "src/commands/create/place/*.ts,src/tern/**/*.ts"
+          - shard: 8
+            mutate: "src/commands/create/*.ts,src/worktree/own-commits/**/*.ts"
+          - shard: 9
+            mutate: "src/core/repo-ref/name-with-owner/**/*.ts,src/commands/list/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/resolve/**/*.ts,src/commands/repos/**/*.ts"
+          - shard: 10
+            mutate: "src/core/repo-ref/*.ts,src/omp/**/*.ts"
+          - shard: 11
+            mutate: "src/git/submodules/gitlinks/**/*.ts,src/git/*.ts"
+          - shard: 12
+            mutate: "src/git/worktrees/**/*.ts,src/git/commits/**/*.ts,src/commands/branches/**/*.ts"
+          - shard: 13
+            mutate: "src/worktree/*.ts"
           - shard: 14
-            mutate: "src/git/worktrees/**/*.ts,src/cli/**/*.ts"
+            mutate: "src/github/**/*.ts,src/config/paths/**/*.ts"
           - shard: 15
-            mutate: "src/core/*.ts,src/git/commits/**/*.ts"
+            mutate: "src/git/submodules/*.ts,src/core/*.ts"
     steps:
       - uses: actions/checkout@v7
 
