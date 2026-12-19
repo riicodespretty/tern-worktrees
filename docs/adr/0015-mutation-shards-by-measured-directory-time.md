@@ -79,7 +79,7 @@ For each shard count from 8 to 20, the model finds the packing of whole director
 
 The workflow uses 10 shards with the two moves. From 10 shards on, the model gives 772 s: the time of `src/commands/create/` alone, the largest directory. More shards cannot go below it, so 10 is the smallest count with the lowest wall clock. The 2 moves cut the modeled wall clock by 21%.
 
-GitHub Actions runs at most 20 jobs at the same time for a free user account, and a matrix has at most 256 jobs. The 10 shard jobs run at the same time, and the gate job starts after them. No other job of the workflow runs for a push to `develop`.
+GitHub Actions runs at most 20 jobs at the same time for a free user account, and a matrix has at most 256 jobs. The 10 shard jobs run at the same time. `Mutation testing` starts after them, and `Release gate` after that. No other job of the workflow runs for a push to `develop`.
 
 | Shard | Directories | Mutants | Modeled local seconds |
 | --- | --- | --- | --- |
