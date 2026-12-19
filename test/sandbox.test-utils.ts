@@ -1,5 +1,4 @@
-import { spawn, spawnSync } from "node:child_process";
-import { once } from "node:events";
+import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -7,15 +6,32 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, vi } from "vite-plus/test";
+import { afterEach, beforeAll, vi } from "vite-plus/test";
 
-import { buildRepo } from "../scripts/repo.fixture.ts";
 import type { RepoFixture } from "../scripts/repo.fixture.ts";
+import type { Template } from "./git-template.test-utils.ts";
+import {
+  ALLOW_FILE_PROTOCOL,
+  copyRepo,
+  GIT_CONFIG,
+  GIT_ENV_VARS,
+  GIT_IDENTITY,
+  NESTED_SUBMODULES,
+  restoreTemplate,
+  prepareTemplate,
+  REAL_GIT,
+  repoTemplate,
+  runMust,
+  SUBMODULE_BRANCH,
+} from "./git-template.test-utils.ts";
+
+export { ALLOW_FILE_PROTOCOL } from "./git-template.test-utils.ts";
 
 /** The checkout that the tests run in. */
 export const REPO_DIR = path.resolve(import.meta.dirname, "..");
@@ -26,6 +42,11 @@ export const FIXTURE_BIN = path.join(REPO_DIR, "test", "fixtures", "bin");
 const created: string[] = [];
 
 let current: Sandbox | null = null;
+
+beforeAll(async () => {
+  await prepareTemplate(repoTemplate([]));
+  await prepareTemplate(repoTemplate(["feature/x"]));
+});
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -49,45 +70,6 @@ export const tempDir = (label: string) => {
   return dir;
 };
 
-/** The failure of a program that a helper runs, with the error code of the CLI for that program. */
-export class ProgramError extends Error {
-  readonly code: string;
-
-  /**
-   * Makes the failure of a program.
-   *
-   * @param code - The error code of the CLI for the program.
-   * @param message - The command, its exit status and its standard error.
-   */
-  constructor(code: string, message: string) {
-    super(message);
-    this.name = "ProgramError";
-    this.code = code;
-  }
-}
-
-const runMust = async (file: string, args: string[], code: string) => {
-  const child = spawn(file, args, { stdio: ["ignore", "pipe", "pipe"] });
-  const stdout: Buffer[] = [];
-  const stderr: Buffer[] = [];
-  child.stdout.on("data", (chunk: Buffer) => {
-    stdout.push(chunk);
-  });
-  child.stderr.on("data", (chunk: Buffer) => {
-    stderr.push(chunk);
-  });
-  await once(child, "close");
-
-  if (child.exitCode !== 0) {
-    throw new ProgramError(
-      code,
-      `${file} ${args.join(" ")} exited ${String(child.exitCode)}: ${Buffer.concat(stderr).toString()}`
-    );
-  }
-
-  return Buffer.concat(stdout).toString();
-};
-
 /**
  * Runs `git -C <cwd> <args>` and returns its `stdout`. Throws when git exits with a status other than 0.
  *
@@ -97,9 +79,6 @@ const runMust = async (file: string, args: string[], code: string) => {
  */
 export const git = async (cwd: string, ...args: string[]) =>
   await runMust("git", ["-C", cwd, ...args], "git_failed");
-
-const GIT_CONFIG =
-  "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n[receive]\n\tautogc = false\n";
 
 /** The temporary directories and files of a test. */
 export interface Sandbox {
@@ -162,6 +141,9 @@ export const useSandbox = () => {
   mkdirSync(sandbox.wtHome, { mode: 0o700 });
   const gitConfig = path.join(root, "gitconfig");
   writeFileSync(gitConfig, GIT_CONFIG);
+  const gitBin = path.join(root, "git-bin");
+  mkdirSync(gitBin);
+  symlinkSync(REAL_GIT, path.join(gitBin, "git"));
   vi.stubEnv("TERN_WT_HOME", sandbox.wtHome);
   vi.stubEnv("TERN_PLUGIN_DATA", sandbox.pluginData);
   vi.stubEnv("TERN_CONFIG_DIR", sandbox.configDir);
@@ -196,34 +178,18 @@ export const useSandbox = () => {
     vi.stubEnv(name, "");
   }
 
-  for (const name of [
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_CONFIG",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_DIR",
-    "GIT_GRAFT_FILE",
-    "GIT_IMPLICIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_NO_REPLACE_OBJECTS",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_PREFIX",
-    "GIT_REPLACE_REF_BASE",
-    "GIT_SHALLOW_FILE",
-    "GIT_WORK_TREE",
-  ]) {
+  for (const name of GIT_ENV_VARS) {
     vi.stubEnv(name, undefined);
   }
 
-  vi.stubEnv("GIT_AUTHOR_NAME", "Test");
-  vi.stubEnv("GIT_AUTHOR_EMAIL", "test@example.com");
-  vi.stubEnv("GIT_COMMITTER_NAME", "Test");
-  vi.stubEnv("GIT_COMMITTER_EMAIL", "test@example.com");
+  for (const [name, value] of Object.entries(GIT_IDENTITY)) {
+    vi.stubEnv(name, value);
+  }
+
   vi.stubEnv("GIT_CONFIG_GLOBAL", gitConfig);
   vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
   vi.stubEnv("TMPDIR", sandbox.tmp);
-  vi.stubEnv("PATH", `${FIXTURE_BIN}:${process.env.PATH ?? ""}`);
+  vi.stubEnv("PATH", `${FIXTURE_BIN}:${gitBin}:${process.env.PATH ?? ""}`);
   current = sandbox;
 
   return sandbox;
@@ -232,13 +198,47 @@ export const useSandbox = () => {
 export type { RepoFixture } from "../scripts/repo.fixture.ts";
 
 /**
- * Builds a {@link RepoFixture} with a clone directory that has the name `name`. Call it after {@link useSandbox}.
+ * Copies `template` to the folder that it was built in, for this test, and returns that folder. The next `afterEach` removes it, so call it
+ * once for each template in a test. Use it for a template with its paths in its commits, for example a submodule URL in `.gitmodules`.
+ *
+ * @param template - The template to copy.
+ * @returns The folder of the template.
+ */
+export const restoredTemplate = async (template: Template) => {
+  const tree = await restoreTemplate(template);
+  created.push(tree);
+
+  return tree;
+};
+
+const repoFixture = (base: string, name: string) => {
+  const dir = path.join(base, name);
+
+  const fixture: RepoFixture = {
+    dir,
+    origin: path.join(base, "origin.git"),
+    pushBranch: async (branch: string) => {
+      await git(dir, "push", "--quiet", "origin", `main:refs/heads/${branch}`);
+    },
+  };
+
+  return fixture;
+};
+
+/**
+ * Builds a {@link RepoFixture} with a clone directory that has the name `name`, and pushes `main` to each branch of `pushed`, as
+ * {@link RepoFixture.pushBranch} does. Each test file builds the repository one time and each call copies it. Call it after {@link useSandbox}.
  *
  * @param name - The name of the clone directory.
+ * @param pushed - The branches that `origin` gets at the commit of `main`.
  * @returns The new repository fixture.
  */
-export const tmpRepo = async (name = "repo") =>
-  await buildRepo(git, tempDir("repo"), name, "test\n");
+export const tmpRepo = async (name = "repo", ...pushed: string[]) => {
+  const base = tempDir("repo");
+  await copyRepo(base, name, pushed);
+
+  return repoFixture(base, name);
+};
 
 /**
  * Puts a fake `git` first on `PATH`. It runs the shell `script`, and then passes the call to the git that was on `PATH` before the shim.
@@ -589,32 +589,31 @@ export const ignoreGlobally = async (...patterns: string[]) => {
   );
 };
 
-/** The git setting that lets a test add a submodule from a local folder. */
-export const ALLOW_FILE_PROTOCOL = "protocol.file.allow=always";
+/** Builds the template of {@link submoduleRepo} for the test file. Pass it to `beforeAll`, so that no test pays for the build. */
+export const prepareSubmoduleRepo = async () => {
+  await prepareTemplate(SUBMODULE_BRANCH);
+};
+
+/**
+ * Builds the repository `aoyama` with the branches `feature/x` and `feature/s` on `origin`, as {@link tmpRepo} with `feature/x` does. The commit
+ * of `feature/s` adds the submodule `sub`, and the clone is on `main` without a local `feature/s`. Call it once in each test, after
+ * {@link useSandbox}.
+ *
+ * @returns The repository fixture.
+ */
+export const submoduleRepo = async () => {
+  const tree = await restoredTemplate(SUBMODULE_BRANCH);
+
+  return repoFixture(path.join(tree, "aoyama"), "aoyama");
+};
 
 /**
  * Adds the managed worktree of the branch `feature/s` of `repo`, which holds the initialized submodule `sub`. Returns its folder.
  *
- * @param repo - The repository fixture that gets the worktree.
+ * @param repo - The repository fixture of {@link submoduleRepo} that gets the worktree.
  * @returns The folder of the new worktree.
  */
 export const subWorktree = async (repo: RepoFixture) => {
-  const sub = await tmpRepo("sub");
-  await git(repo.dir, "switch", "--quiet", "-c", "feature/s");
-  await git(
-    repo.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "add",
-    sub.dir,
-    "sub"
-  );
-  await git(repo.dir, "commit", "--quiet", "-m", "add sub");
-  await git(repo.dir, "push", "--quiet", "origin", "feature/s");
-  await git(repo.dir, "switch", "--quiet", "main");
-  await git(repo.dir, "branch", "--quiet", "-D", "feature/s");
   const dir = managedPath("feature-s");
   await git(
     repo.dir,
@@ -640,50 +639,21 @@ export const subWorktree = async (repo: RepoFixture) => {
   return dir;
 };
 
+/** Builds the template of {@link nestedSubmodules} for the test file. Pass it to `beforeAll`, so that no test pays for the build. */
+export const prepareNestedSubmodules = async () => {
+  await prepareTemplate(NESTED_SUBMODULES);
+};
+
 /**
  * Builds a main checkout with the submodule `outer`, which holds the submodule `inner`, the two initialized and pushed. Returns its folder.
+ * Call it once in each test.
  *
  * @returns The folder of the main checkout.
  */
 export const nestedSubmodules = async () => {
-  const inner = await tmpRepo("inner");
-  const outer = await tmpRepo("outer");
-  await git(
-    outer.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "add",
-    inner.dir,
-    "inner"
-  );
-  await git(outer.dir, "commit", "--quiet", "-m", "add inner");
-  await git(outer.dir, "push", "--quiet", "origin", "main");
-  const repo = await tmpRepo();
-  await git(
-    repo.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "add",
-    outer.origin,
-    "outer"
-  );
-  await git(
-    repo.dir,
-    "-c",
-    ALLOW_FILE_PROTOCOL,
-    "submodule",
-    "--quiet",
-    "update",
-    "--init",
-    "--recursive"
-  );
-  await git(repo.dir, "commit", "--quiet", "-m", "add outer");
+  const tree = await restoredTemplate(NESTED_SUBMODULES);
 
-  return repo.dir;
+  return path.join(tree, "repo", "repo");
 };
 
 /**

@@ -4,11 +4,12 @@ import path from "node:path";
 import {
   git,
   nestedSubmodules,
+  prepareNestedSubmodules,
   tempDir,
   tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { rejection } from "@/core/test/proc.test-utils.ts";
 import { gitSucceeds } from "@/git/git.ts";
@@ -22,6 +23,8 @@ const commitIn = async (dir: string) => {
 };
 
 describe("work to lose", () => {
+  beforeAll(prepareNestedSubmodules);
+
   beforeEach(() => {
     useSandbox();
   });

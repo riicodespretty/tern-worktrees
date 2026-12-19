@@ -18,23 +18,24 @@ import {
   ignoreGlobally,
   managedPath,
   ompLog,
+  prepareSubmoduleRepo,
   tempDir,
   tmpRepo,
   useGithubOrigin,
   useOmp,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
 import {
   allowFileProtocol,
   outsideWorktree,
-  pushSubmoduleBranch,
   setUpRelocation,
   stagingDirs,
   submoduleWorktree,
+  useSubmoduleBranch,
 } from "@/commands/create/test/create-relocate.test-utils.ts";
 import type { CreateResult } from "@/commands/create/types.ts";
 
@@ -88,6 +89,8 @@ const expectLockedKept = async (old: string) => {
 };
 
 describe("create command", () => {
+  beforeAll(prepareSubmoduleRepo);
+
   beforeEach(async () => {
     ({ repo, sandbox } = await setUpRelocation());
   });
@@ -95,7 +98,7 @@ describe("create command", () => {
   describe("relocation", () => {
     describe("with submodules", () => {
       beforeEach(async () => {
-        await pushSubmoduleBranch("feature/s");
+        repo = await useSubmoduleBranch();
       });
 
       it("stops on a dirty worktree that git refuses to move, and stages nothing", async () => {
@@ -492,7 +495,7 @@ describe("create command", () => {
 
     describe("with a submodule folder that is not initialized", () => {
       beforeEach(async () => {
-        await pushSubmoduleBranch("feature/s");
+        repo = await useSubmoduleBranch();
       });
 
       it("stops on a file there, and carries nothing", async () => {

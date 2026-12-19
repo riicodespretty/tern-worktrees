@@ -38,8 +38,7 @@ const active = () => {
  */
 export const setUpRemoval = async () => {
   const sandbox = useSandbox();
-  const repo = await tmpRepo("aoyama");
-  await repo.pushBranch("feature/x");
+  const repo = await tmpRepo("aoyama", "feature/x");
   writeTernLs({ work: [] });
   current = { repo, sandbox };
 

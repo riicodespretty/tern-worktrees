@@ -18,13 +18,15 @@ import {
   logGitCalls,
   managedPath,
   readLog,
+  prepareSubmoduleRepo,
+  submoduleRepo,
   subWorktree,
   tempDir,
   ternLog,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/remove/remove.ts";
@@ -244,6 +246,12 @@ describe("remove command", () => {
   });
 
   describe("with submodules", () => {
+    beforeAll(prepareSubmoduleRepo);
+
+    beforeEach(async () => {
+      repo = await submoduleRepo();
+    });
+
     it("removes, without --force, ignored files inside a submodule that are easy to rebuild", async () => {
       await ignoreGlobally("node_modules");
       const dir = await subWorktree(repo);

@@ -39,8 +39,7 @@ const active = () => {
  */
 export const setUpCheckout = async () => {
   const sandbox = useSandbox();
-  const repo = await tmpRepo("aoyama");
-  await repo.pushBranch("feature/x");
+  const repo = await tmpRepo("aoyama", "feature/x");
   current = { mount: useOvnfs(), repo, sandbox };
 
   return current;

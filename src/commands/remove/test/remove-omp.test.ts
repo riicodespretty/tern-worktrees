@@ -37,8 +37,7 @@ const addFeature = async (dir: string) => {
 describe("remove command", () => {
   beforeEach(async () => {
     useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
     writeTernLs({ work: [] });
   });
 

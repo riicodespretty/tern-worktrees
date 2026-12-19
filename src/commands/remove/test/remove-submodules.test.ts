@@ -7,13 +7,15 @@ import {
   logGitCalls,
   managedPath,
   readLog,
+  prepareSubmoduleRepo,
+  submoduleRepo,
   subWorktree,
   tmpRepo,
   useSandbox,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/remove/remove.ts";
 
@@ -21,14 +23,16 @@ let sandbox: Sandbox;
 let repo: RepoFixture;
 
 describe("remove command with submodules", () => {
+  beforeAll(prepareSubmoduleRepo);
+
   beforeEach(async () => {
     sandbox = useSandbox();
-    repo = await tmpRepo("aoyama");
-    await repo.pushBranch("feature/x");
+    repo = await tmpRepo("aoyama", "feature/x");
     writeTernLs({ work: [] });
   });
 
   it("removes a merged worktree whose submodule release tag is not on a remote branch", async () => {
+    repo = await submoduleRepo();
     const dir = await subWorktree(repo);
     const sub = path.join(dir, "sub");
     await git(sub, "commit", "--quiet", "--allow-empty", "-m", "release");
@@ -63,6 +67,7 @@ describe("remove command with submodules", () => {
       path.join(sandbox.pluginData, "config.json"),
       JSON.stringify({ teardown: "worktree" })
     );
+    repo = await submoduleRepo();
     const dir = await subWorktree(repo);
     const sub = path.join(dir, "sub");
     await git(sub, "switch", "--quiet", "-c", "local-work");

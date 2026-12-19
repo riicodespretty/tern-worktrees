@@ -1,92 +1,110 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { prepareTemplate, repoIn } from "@test/git-template.test-utils.ts";
+import type { Template } from "@test/git-template.test-utils.ts";
 import {
   git,
   ignoreGlobally,
+  restoredTemplate,
   tempDir,
-  tmpRepo,
   useOmp,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 
 const WITH_FILE = ["-c", "protocol.file.allow=always"];
 
-let repo: RepoFixture;
-let mainSub: string;
+const CLONED = "cloned";
 
-const addSubmodules = async () => {
-  const [sub, inner] = await Promise.all([tmpRepo("sub"), tmpRepo("inner")]);
-  await git(
-    sub.dir,
-    ...WITH_FILE,
-    "submodule",
-    "--quiet",
-    "add",
-    inner.dir,
-    "inner"
-  );
-  await git(sub.dir, "commit", "--quiet", "-m", "add inner");
-  await git(
-    repo.dir,
-    ...WITH_FILE,
-    "submodule",
-    "--quiet",
-    "add",
-    sub.dir,
-    "lib/sub"
-  );
-  await git(
-    repo.dir,
-    ...WITH_FILE,
-    "submodule",
-    "--quiet",
-    "update",
-    "--init",
-    "--recursive"
-  );
-  await git(repo.dir, "commit", "--quiet", "-m", "add sub");
-  const cloned = await git(mainSub, "rev-parse", "HEAD");
-  writeFileSync(path.join(mainSub, "later.txt"), "later\n");
-  await git(mainSub, "add", "later.txt");
-  await git(mainSub, "commit", "--quiet", "-m", "later");
-  await git(repo.dir, "commit", "--quiet", "-am", "record later");
-  await git(
-    repo.dir,
-    "push",
-    "--quiet",
-    "--force",
-    "origin",
-    "HEAD:refs/heads/feature/x"
-  );
-  await git(repo.dir, "reset", "--quiet", "--hard", "HEAD~1");
-  await git(repo.dir, "submodule", "--quiet", "update", "--recursive");
-  writeFileSync(path.join(mainSub, ".env"), "BUILD=1\n");
-  writeFileSync(path.join(mainSub, "inner", ".env"), "BUILD=2\n");
+const SUBMODULES: Template = {
+  build: async (tree, fixtureGit) => {
+    const repo = await repoIn(tree, "aoyama");
 
-  return cloned;
+    const [sub, inner] = await Promise.all([
+      repoIn(tree, "sub"),
+      repoIn(tree, "inner"),
+    ]);
+
+    const builtSub = path.join(repo.dir, "lib", "sub");
+    await fixtureGit(
+      sub.dir,
+      ...WITH_FILE,
+      "submodule",
+      "--quiet",
+      "add",
+      inner.dir,
+      "inner"
+    );
+    await fixtureGit(sub.dir, "commit", "--quiet", "-m", "add inner");
+    await fixtureGit(
+      repo.dir,
+      ...WITH_FILE,
+      "submodule",
+      "--quiet",
+      "add",
+      sub.dir,
+      "lib/sub"
+    );
+    await fixtureGit(
+      repo.dir,
+      ...WITH_FILE,
+      "submodule",
+      "--quiet",
+      "update",
+      "--init",
+      "--recursive"
+    );
+    await fixtureGit(repo.dir, "commit", "--quiet", "-m", "add sub");
+    const clonedCommit = await fixtureGit(builtSub, "rev-parse", "HEAD");
+    writeFileSync(path.join(builtSub, "later.txt"), "later\n");
+    await fixtureGit(builtSub, "add", "later.txt");
+    await fixtureGit(builtSub, "commit", "--quiet", "-m", "later");
+    await fixtureGit(repo.dir, "commit", "--quiet", "-am", "record later");
+    await fixtureGit(
+      repo.dir,
+      "push",
+      "--quiet",
+      "--force",
+      "origin",
+      "HEAD:refs/heads/feature/x"
+    );
+    await fixtureGit(repo.dir, "reset", "--quiet", "--hard", "HEAD~1");
+    await fixtureGit(repo.dir, "submodule", "--quiet", "update", "--recursive");
+    writeFileSync(path.join(builtSub, ".env"), "BUILD=1\n");
+    writeFileSync(path.join(builtSub, "inner", ".env"), "BUILD=2\n");
+    writeFileSync(path.join(tree, CLONED), clonedCommit);
+  },
+  name: "clone-submodules",
 };
 
+let repoDir: string;
+let mainSub: string;
+let cloned: string;
+
 describe("create command in omp clone mode with submodules", () => {
+  beforeAll(async () => {
+    await prepareTemplate(SUBMODULES);
+  });
+
   beforeEach(async () => {
     useSandbox();
-    repo = await tmpRepo("aoyama");
-    mainSub = path.join(repo.dir, "lib", "sub");
+    const tree = await restoredTemplate(SUBMODULES);
+    repoDir = path.join(tree, "aoyama", "aoyama");
+    mainSub = path.join(repoDir, "lib", "sub");
+    cloned = readFileSync(path.join(tree, CLONED), "utf-8");
     await ignoreGlobally(".env");
   });
 
   it("repairs the submodules that the clone copied: git works in them, at the recorded commits, with the cloned files kept", async () => {
     const base = tempDir("omp-wt");
     useOmp({ base, clone: true });
-    const cloned = await addSubmodules();
     const target = path.join(base, "aoyama", "feature-x");
     const targetSub = path.join(target, "lib", "sub");
     await expect(
-      run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
+      run(["--repo", repoDir, "--branch", "feature/x", "--no-tab"])
     ).resolves.toMatchObject({ path: target, status: "created", warnings: [] });
 
     const [recorded, gitDir] = await Promise.all([

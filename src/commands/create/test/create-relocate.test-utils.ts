@@ -1,7 +1,13 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import { git, tempDir, tmpRepo, useSandbox } from "@test/sandbox.test-utils.ts";
+import {
+  git,
+  submoduleRepo,
+  tempDir,
+  tmpRepo,
+  useSandbox,
+} from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 import { vi } from "vite-plus/test";
 
@@ -28,8 +34,7 @@ const active = () => {
  */
 export const setUpRelocation = async () => {
   const sandbox = useSandbox();
-  const repo = await tmpRepo("aoyama");
-  await repo.pushBranch("feature/x");
+  const repo = await tmpRepo("aoyama", "feature/x");
   current = { repo, sandbox };
 
   return current;
@@ -75,28 +80,16 @@ export const outsideWorktree = async (branch: string, ...flags: string[]) => {
 };
 
 /**
- * Pushes the branch `branch` with the submodule `sub` to `origin`, and deletes the local branch.
+ * Puts in place of the repository of the test the repository of {@link submoduleRepo}: `aoyama` with the branch `feature/s`, which holds the
+ * submodule `sub`, on `origin`, and no local `feature/s`. Returns the new repository, which the helpers of this file then use.
  *
- * @param branch - The name of the branch.
+ * @returns The new repository.
  */
-export const pushSubmoduleBranch = async (branch: string) => {
-  const { repo } = active();
-  const sub = await tmpRepo("sub");
-  await git(repo.dir, "switch", "--quiet", "-c", branch);
-  await git(
-    repo.dir,
-    "-c",
-    "protocol.file.allow=always",
-    "submodule",
-    "--quiet",
-    "add",
-    sub.dir,
-    "sub"
-  );
-  await git(repo.dir, "commit", "--quiet", "-m", "add sub");
-  await git(repo.dir, "push", "--quiet", "origin", branch);
-  await git(repo.dir, "switch", "--quiet", "main");
-  await git(repo.dir, "branch", "--quiet", "-D", branch);
+export const useSubmoduleBranch = async () => {
+  const repo = await submoduleRepo();
+  current = { ...active(), repo };
+
+  return repo;
 };
 
 /**

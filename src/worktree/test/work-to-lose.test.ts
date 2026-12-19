@@ -6,13 +6,14 @@ import {
   ignoreGlobally,
   logGitCalls,
   nestedSubmodules,
+  prepareNestedSubmodules,
   readLog,
   tempDir,
   tmpRepo,
   useSandbox,
   writeFiles,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { rejection } from "@/core/test/proc.test-utils.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
@@ -48,6 +49,8 @@ const copiesOfMain = async () => {
 };
 
 describe("work to lose", () => {
+  beforeAll(prepareNestedSubmodules);
+
   beforeEach(() => {
     useSandbox();
   });

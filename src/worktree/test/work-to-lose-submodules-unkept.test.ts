@@ -5,15 +5,18 @@ import {
   ALLOW_FILE_PROTOCOL,
   git,
   nestedSubmodules,
+  prepareNestedSubmodules,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { rejection } from "@/core/test/proc.test-utils.ts";
 import { linkedWorktree } from "@/worktree/test/work-to-lose-submodules.test-utils.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
 describe("work to lose with submodules", () => {
+  beforeAll(prepareNestedSubmodules);
+
   beforeEach(() => {
     useSandbox();
   });
