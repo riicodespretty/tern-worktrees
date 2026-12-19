@@ -132,6 +132,7 @@ Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy w
 - [Worktree variables](docs/Worktree-variables.md): the environment variables that a shell in a worktree gets.
 - [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md): the worktree root and clone mode of omp, and the ovnfs checkouts.
 - [Command line](docs/Command-line.md): the `tern-wt` commands, the error codes and the Carly exports. The [agent skill](skills/tern-worktrees/SKILL.md) is the full reference.
+- [Contributing](CONTRIBUTING.md): the setup, the gates, the source layout, the tests and the rules for a change.
 - [Glossary](docs/GLOSSARY.md), [design](docs/README.md) and [changelog](CHANGELOG.md). CI publishes `docs/` to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
 
 ## License
