@@ -3,8 +3,8 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
-import { worktreeOwner, worktreeRoot } from "@/config/paths.ts";
-import type { WorktreeKind, WorktreeRoot } from "@/config/paths.ts";
+import { worktreeOwner, worktreeRoot } from "@/config/paths/paths.ts";
+import type { WorktreeKind, WorktreeRoot } from "@/config/paths/paths.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
 import type { CliError } from "@/core/proc/proc.ts";
 import { currentBranch } from "@/git/git.ts";

@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 
-import { envVar, isUnder } from "@/config/paths.ts";
+import { envVar, isUnder } from "@/config/paths/paths.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
 import { isJsonObject, isString, isStringList } from "@/core/json.ts";
 import { CliError, must, run } from "@/core/proc/proc.ts";

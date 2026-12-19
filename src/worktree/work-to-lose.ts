@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import type { WorktreeKind } from "@/config/paths.ts";
+import type { WorktreeKind } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import { unpushedCommits } from "@/git/commits/history.ts";
 import { submodules } from "@/git/submodules/submodules.ts";

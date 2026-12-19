@@ -30,8 +30,8 @@ import {
   worktreeOwner,
   worktreePath,
   worktreeRoot,
-} from "@/config/paths.ts";
-import type { OmpDirsEnv, WorktreeRoot } from "@/config/paths.ts";
+} from "@/config/paths/paths.ts";
+import type { OmpDirsEnv, WorktreeRoot } from "@/config/paths/paths.ts";
 
 const DARWIN_TERN = "/home/me/Library/Application Support/Tern";
 

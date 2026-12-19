@@ -5,7 +5,7 @@ import {
   isUnder,
   pathConflict,
   realpathOfExistingPart,
-} from "@/config/paths.ts";
+} from "@/config/paths/paths.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
 import { isJsonObject, isString } from "@/core/json.ts";
 import { CliError, must } from "@/core/proc/proc.ts";

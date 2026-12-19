@@ -1,11 +1,12 @@
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { sourceTarget, placeWorktree } from "@/commands/create/place/place.ts";
+import { sourceTarget } from "@/commands/create/place/add/add.ts";
+import { placeWorktree } from "@/commands/create/place/place.ts";
 import { tryOpenTab, setupLine, typeSetup } from "@/commands/create/tab.ts";
 import type { CreateResult, Context, Source } from "@/commands/create/types.ts";
 import { loadConfig } from "@/config/config.ts";
-import { worktreeRoot } from "@/config/paths.ts";
+import { worktreeRoot } from "@/config/paths/paths.ts";
 import { badArgs } from "@/core/proc/proc.ts";
 import { fetchOrigin } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout/layout.ts";

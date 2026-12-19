@@ -29,7 +29,7 @@ import {
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/branches/branches.ts";
-import { worktreePath, worktreeRoot } from "@/config/paths.ts";
+import { worktreePath, worktreeRoot } from "@/config/paths/paths.ts";
 
 const GITHUB_ORIGIN = "git@github.com:me/aoyama.git";
 

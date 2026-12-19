@@ -3,7 +3,7 @@ import type {
   WorktreeKind,
   WorktreeOwner,
   WorktreeRoot,
-} from "@/config/paths.ts";
+} from "@/config/paths/paths.ts";
 import type { Origin } from "@/github/github.ts";
 import type { CreatedIssue, IssueSource } from "@/github/issue.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";

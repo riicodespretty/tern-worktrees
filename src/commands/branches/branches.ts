@@ -2,12 +2,12 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
-import { worktreeOwner, worktreeRoot } from "@/config/paths.ts";
+import { worktreeOwner, worktreeRoot } from "@/config/paths/paths.ts";
 import type {
   WorktreeKind,
   WorktreeOwner,
   WorktreeRoot,
-} from "@/config/paths.ts";
+} from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { fetchOrigin, gitMust } from "@/git/git.ts";
