@@ -1,9 +1,18 @@
-import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { parseYAML } from "confbox/yaml";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it } from "vite-plus/test";
 
 type Value = boolean | string;
 
@@ -17,6 +26,7 @@ interface WorkflowStep {
 
 interface WorkflowJob {
   if?: string;
+  name?: string;
   needs?: string | string[];
   steps?: WorkflowStep[];
 }
@@ -38,6 +48,23 @@ const TOKEN = /&&|\|\||==|!=|!|\(|\)|,|'[^']*'|[\w.-]+/gu;
 const EXPRESSION = /^\$\{\{(?<body>.*)\}\}$/su;
 
 const STATUS_FUNCTION = /\b(?:always|cancelled|failure|success)\(/u;
+
+const GIT_ENV = {
+  GIT_AUTHOR_EMAIL: "test@example.com",
+  GIT_AUTHOR_NAME: "Test",
+  GIT_COMMITTER_EMAIL: "test@example.com",
+  GIT_COMMITTER_NAME: "Test",
+  GIT_CONFIG_GLOBAL: "/dev/null",
+  GIT_CONFIG_NOSYSTEM: "1",
+  PATH: process.env.PATH,
+};
+
+const GIT = execFileSync("/bin/sh", ["-c", "command -v git"], {
+  encoding: "utf-8",
+  env: GIT_ENV,
+}).trim();
+
+const folders: string[] = [];
 
 const job = (name: string) => {
   const found = parseYAML<WorkflowDocument>(
@@ -121,7 +148,7 @@ const evaluate = (expression: string, run: Run) => {
 
     while (accept("||")) {
       const right = parseAnd();
-      value = truthy(value) || truthy(right);
+      value = truthy(value) ? value : right;
     }
 
     return value;
@@ -181,7 +208,7 @@ const evaluate = (expression: string, run: Run) => {
 
     while (accept("&&")) {
       const right = parseComparison();
-      value = truthy(value) && truthy(right);
+      value = truthy(value) ? right : value;
     }
 
     return value;
@@ -193,7 +220,7 @@ const evaluate = (expression: string, run: Run) => {
     throw new Error(`cannot read ${expression}`);
   }
 
-  return truthy(value);
+  return value;
 };
 
 const jobRuns = (
@@ -212,7 +239,7 @@ const jobRuns = (
 
   return (
     (!implicitSuccess || !needsFailed) &&
-    evaluate(condition, { event, needsFailed, ref })
+    truthy(evaluate(condition, { event, needsFailed, ref }))
   );
 };
 
@@ -246,22 +273,76 @@ const runGate = (
   branch: string,
   event: string,
   ciResult: string,
-  mutationResult: string
-) =>
-  spawnSync(
+  mutationResult: string,
+  cwd?: string
+) => {
+  const result = spawnSync(
     "/bin/bash",
     ["--noprofile", "--norc", "-eo", "pipefail", "-c", gateStep().run],
     {
+      cwd,
       encoding: "utf-8",
       env: {
+        ...GIT_ENV,
         BRANCH: branch,
         CI_RESULT: ciResult,
         EVENT: event,
         MUTATION_RESULT: mutationResult,
-        PATH: process.env.PATH,
       },
     }
-  ).status;
+  );
+
+  return {
+    status: result.status,
+    stderr: result.stderr,
+    stdout: result.stdout,
+  };
+};
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync(GIT, args, { cwd, encoding: "utf-8", env: GIT_ENV });
+
+const commit = (cwd: string, files: readonly string[], label: string) => {
+  for (const file of files) {
+    mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
+    writeFileSync(path.join(cwd, file), `${file} of the ${label} commit\n`);
+  }
+
+  git(cwd, "add", "--all");
+  git(cwd, "commit", "--quiet", "--allow-empty", "--message", label);
+};
+
+const branchCheckout = (trunk: string, files: readonly string[]) => {
+  const cwd = mkdtempSync(path.join(realpathSync(tmpdir()), "release-gate-"));
+  folders.push(cwd);
+  git(cwd, "init", "--quiet", "--initial-branch=main");
+  commit(cwd, ["README.md", "src/a.ts"], "base");
+  git(cwd, "update-ref", `refs/remotes/origin/${trunk}`, "HEAD");
+  commit(cwd, files, "head");
+  cpSync(path.join(ROOT, "scripts"), path.join(cwd, "scripts"), {
+    recursive: true,
+  });
+
+  return cwd;
+};
+
+describe("the name of the gate job", () => {
+  it.each([
+    ["pull_request", "refs/pull/7/merge", "Pull request gate"],
+    ["push", "refs/heads/develop", "Release gate"],
+    ["push", "refs/heads/release/1.2.0", "Release gate"],
+    ["workflow_dispatch", "refs/heads/feat/12-dark-mode", "Release gate"],
+    ["workflow_dispatch", "refs/heads/release/1.2.0", "Release gate"],
+  ] as const)("is the check name of %s on %s: %s", (event, ref, name) => {
+    expect(
+      evaluate(job("release-gate").name ?? "", {
+        needsFailed: false,
+        event,
+        ref,
+      })
+    ).toBe(name);
+  });
+});
 
 describe("jobs of the CI workflow for each event", () => {
   it.each(RUNS)(
@@ -296,9 +377,13 @@ describe("jobs of the CI workflow for each event", () => {
 });
 
 describe("the decision of Release gate", () => {
+  afterEach(() => {
+    for (const folder of folders.splice(0)) {
+      rmSync(folder, { force: true, recursive: true });
+    }
+  });
+
   it.each([
-    ["wiki-sync", "push", "skipped", "skipped", 0],
-    ["wiki-sync", "workflow_dispatch", "skipped", "skipped", 0],
     ["hotfix/1.2.1", "push", "success", "skipped", 0],
     ["hotfix/1.2.1", "push", "failure", "skipped", 1],
     ["hotfix/1.2.1", "workflow_dispatch", "cancelled", "skipped", 1],
@@ -312,7 +397,65 @@ describe("the decision of Release gate", () => {
   ] as const)(
     "%s on %s with ci %s and Mutation testing %s exits %i",
     (branch, event, ciResult, mutationResult, status) => {
-      expect(runGate(branch, event, ciResult, mutationResult)).toBe(status);
+      expect(runGate(branch, event, ciResult, mutationResult).status).toBe(
+        status
+      );
+    }
+  );
+
+  it.each([
+    [
+      "wiki-sync",
+      "push",
+      "main",
+      ["docs/Usage.md"],
+      { status: 0, stderr: "", stdout: "wiki-sync: only docs/ changed\n" },
+    ],
+    [
+      "wiki-sync",
+      "pull_request",
+      "main",
+      ["docs/Usage.md", "README.md"],
+      {
+        status: 1,
+        stderr: "",
+        stdout: "wiki-sync: 1 paths are not permitted\nREADME.md\n",
+      },
+    ],
+    [
+      "release/1.2.0",
+      "push",
+      "develop",
+      ["CHANGELOG.md", "src/a.ts"],
+      {
+        status: 1,
+        stderr: "",
+        stdout: "release: 1 paths are not permitted\nsrc/a.ts\n",
+      },
+    ],
+    [
+      "release/1.2.0",
+      "pull_request",
+      "develop",
+      ["CHANGELOG.md", "plugin.toml", "docs/adr/x.md"],
+      {
+        status: 2,
+        stderr: "usage: sh scripts/release-gate.sh <commit> <owner/name>\n",
+        stdout: "",
+      },
+    ],
+  ] as const)(
+    "%s on %s from %s with the changed paths %j checks the paths first",
+    (branch, event, trunk, files, result) => {
+      expect(
+        runGate(
+          branch,
+          event,
+          "skipped",
+          "skipped",
+          branchCheckout(trunk, files)
+        )
+      ).toStrictEqual(result);
     }
   );
 });

@@ -307,17 +307,19 @@ The pre-commit hook runs the fast check, and no test: `vp staged` runs `stylua` 
 | --- | --- |
 | `ci` | A pull request into `develop`, a push to `hotfix/**`, and a manual run (`workflow_dispatch`) of a `hotfix/**` branch. It runs the gates. |
 | `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. |
-| `Release gate` | Each run. It waits for `ci` and `Mutation testing`, and then gives the result for the branch. |
+| `Release gate` or `Pull request gate` | Each run. It waits for `ci` and `Mutation testing`, and then gives the result for the branch. |
 
-GitHub counts a skipped job as green, also for a check that a ruleset needs. Thus `Release gate` has no condition that skips it: it runs on each run of `ci.yml`, also when a job that it waits for failed, and one step gives the result. For a pull request the step reads the head branch of the pull request:
+The gate job has 2 names. A push run and a manual run give the check `Release gate`. A pull request run gives the check `Pull request gate`.
 
-- `release/**`: no test runs. `scripts/release-gate.sh` reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). It first waits for each run of `ci.yml` on `develop` for that commit that did not finish. It then passes only when the newest `Mutation testing` check run of that commit that did not skip is green.
+GitHub counts a skipped job as green, also for a check that a ruleset needs. Thus the gate job has no condition that skips it: it runs on each run of `ci.yml`, also when a job that it waits for failed, and one step gives the result. For a pull request the step reads the head branch of the pull request:
+
+- `release/**`: no test runs. The step reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). `scripts/release-paths.sh` fails when the branch changed a file after that commit, other than a `*.md` file and `plugin.toml`. Then `scripts/release-gate.sh` waits for each run of `ci.yml` on `develop` for that commit that did not finish. When it finds no run and no `Mutation testing` check run, it looks again at an interval of 10 s, at most 12 times. It passes only when the newest `Mutation testing` check run of that commit that did not skip is green.
 - `hotfix/**`: the gate passes only when the `ci` job of the same run is green. A hotfix starts from `main`, so no mutation run of `develop` holds its commits.
-- `wiki-sync`: the gate passes. A wiki edit changes only `docs/`.
+- `wiki-sync`: `scripts/release-paths.sh` passes only when the branch changed only files in `docs/` after it left `main`.
 - Each other branch, for a push or a manual run: the gate passes only when the `Mutation testing` job of the same run is green. Thus a pull request from `develop` into `main` needs a green mutation run of its head, and a manual run does not turn a red gate into a green one.
 - Each other branch, for a pull request into `develop`: the gate passes only when the `ci` job of the same run is green.
 
-A pull request into `develop` runs the gate too. Its check run lands on the head commit, which also has the check run of the push run when the head is a `release/**` or `hotfix/**` branch. Thus the gate uses the rule of the head branch there, and the two check runs agree. The limit: a feature branch runs `ci.yml` only for its pull request, so its gate only follows `ci`. A pull request from a feature branch into `main` then passes the gate with no mutation run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
+A pull request into `develop` runs the gate too, with the name `Pull request gate`. Thus a commit that only a pull request into `develop` tested has no `Release gate` check, and a pull request from a feature branch into `main` cannot merge. The limit: a manual run of a feature branch gives a `Release gate` check from the mutation run of that manual run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
 
 A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
 
@@ -455,6 +457,8 @@ To make a release:
 6. Finish: `git checkout main && git pull`, then `git flow release finish 0.2.0 -m 0.2.0`. The merge of the pull request put the release in `main`, so the finish adds no commit to `main`. It tags the merge commit of the pull request `0.2.0`, merges `main` back into `develop`, deletes the release branch, and pushes `develop` and the tag.
 7. Publish the GitHub release with the notes of the changelog entry: `gh release create 0.2.0 --verify-tag --title 0.2.0 --notes-file <notes>`.
 
+A release branch changes only `*.md` files and `plugin.toml`. A fix that a release needs goes into `develop` first, through a pull request. Then merge `develop` into the release branch. The gate then reads the mutation run of the new `develop` commit, and it waits for that run when the run did not start.
+
 A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`. Each push of a hotfix branch runs `ci`, and `Release gate` passes only when that `ci` job is green.
 
-The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, but `Release gate` runs and passes, so the pull request can merge without a test run. The next finish merges it into `develop`.
+The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, but `Release gate` runs. It passes when the branch changed only `docs/`, so the pull request can merge without a test run. The next finish merges it into `develop`.
