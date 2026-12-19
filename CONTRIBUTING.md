@@ -71,7 +71,7 @@ Keep `!src/**/test/**` in the list, because `--mutate` replaces the list of `str
 | --- | --- |
 | `src/cli/` | `main`, the command loader and the help text. |
 | `src/core/` | Processes, JSON output, the inspection pool and the parse of a repository reference. It imports no other folder of `src/`. |
-| `src/git/` | The git steps. `src/git/commits/` holds the reads of commits and submodules. |
+| `src/git/` | The git steps. `src/git/commits/` holds the reads of commits, and `src/git/submodules/` the reads of submodules. |
 | `src/github/` | The `gh` steps and the issue reads. |
 | `src/config/` | The options file and the paths. |
 | `src/omp/`, `src/ovnfs/`, `src/tern/` | The steps of each of these programs. `src/ovnfs/` also holds the folder of each checkout and its lock. |
@@ -140,15 +140,16 @@ A test gets a git repository fast from a template, which `test/git-template.test
 
 ### Mutation shards
 
-CI splits the mutation run into shard jobs, and the job `Mutation testing` is green only when each shard is green. [ADR-0015](docs/adr/0015-mutation-shards-by-measured-directory-time.md) records the decision, and [the mutation shards section](docs/README.md#mutation-shards) holds the shard list, the measure method and the steps to balance the shards again. The rules:
+CI splits the mutation run into shard jobs, and the job `Mutation testing` is green only when each shard is green. [ADR-0015](docs/adr/0015-mutation-shards-by-measured-directory-time.md) records the decision, and [the mutation shards section](docs/README.md#mutation-shards) holds the shard list and the steps to balance the shards again with trial runs on CI. The rules:
 
 - A shard names folders only, with a glob of the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`. It names no single file, no line range and no negation.
 - Each source file of `src/` is in exactly one shard.
 - CI has 15 shards. Each `include` entry of the `mutation` job of `.github/workflows/ci.yml` has a `mutate` value: a comma list of globs.
 - A new folder of `src/` is in no shard until a `mutate` value names it, and `test/ci/mutation-shards.test.ts` fails until then.
-- To add a folder, append its glob to the `mutate` value of the shard with the smallest estimated mutant time.
+- To add a folder, append its glob to the `mutate` value of the shard with the shortest job in the last CI runs on `develop`.
+- When that shard then has the longest job, balance the shards again with the steps of [the mutation shards section](docs/README.md#mutation-shards).
 - When the parent folder of the new folder uses `src/<dir>/**/*.ts`, the new folder is in that shard with no change.
-- Balance the shards with the mutant times of the Stryker report of a CI run, not with counts of mutants.
+- Balance the shards with the job seconds of trial runs on CI, compared across 2 or more runs. Do not use counts of mutants or an estimate from the `duration` values of a different layout.
 
 ## Luau
 
