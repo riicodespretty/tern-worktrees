@@ -1,7 +1,9 @@
 #!/bin/sh
 # Usage: sh scripts/release-paths.sh <kind> <base> <head>
-# Prints each path of "git diff --name-only <base> <head>" that <kind> does
-# not permit. The kind "release" permits a path that ends in ".md", and
+# Prints each path of "git diff --no-renames --name-only <base> <head>" that
+# <kind> does not permit. A rename gives its old and its new path, so a
+# rename out of a permitted path fails. The kind "release" permits a path
+# that ends in ".md", and
 # "plugin.toml". The kind "wiki-sync" permits a path that starts with "docs/".
 # Exits 0 when no path is printed, and 1 after the line
 # "<kind>: <count> paths are not permitted" and the paths. Exits 2 for a wrong
@@ -35,7 +37,7 @@ permitted() {
   return 1
 }
 
-paths=$(git -c core.quotePath=false diff --name-only "$base" "$head")
+paths=$(git -c core.quotePath=false diff --no-renames --name-only "$base" "$head")
 
 refused=$(printf '%s\n' "$paths" | while IFS= read -r path; do
   [ -z "$path" ] || permitted "$path" || printf '%s\n' "$path"

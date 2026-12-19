@@ -64,6 +64,15 @@ const repository = (files: readonly string[]) => {
   return { base, cwd, head };
 };
 
+const renamedRepository = (to: string) => {
+  const { base, cwd } = repository([]);
+  mkdirSync(path.dirname(path.join(cwd, to)), { recursive: true });
+  git(cwd, "mv", "src/a.ts", to);
+  git(cwd, "commit", "--quiet", "--message", "rename");
+
+  return { base, cwd, head: git(cwd, "rev-parse", "HEAD") };
+};
+
 const runScript = (cwd: string, args: readonly string[]) => {
   const result = spawnSync("/bin/sh", [SCRIPT, ...args], {
     cwd,
@@ -123,6 +132,26 @@ describe("the paths that a release branch and wiki-sync can change", () => {
       expect(runScript(cwd, [kind, base, head])).toStrictEqual({
         stderr: "",
         status,
+        stdout,
+      });
+    }
+  );
+
+  it.each([
+    ["release", "src/a.md", "release: 1 paths are not permitted\nsrc/a.ts\n"],
+    [
+      "wiki-sync",
+      "docs/a.ts",
+      "wiki-sync: 1 paths are not permitted\nsrc/a.ts\n",
+    ],
+  ] as const)(
+    "%s with src/a.ts renamed to %s exits 1 and names the old path",
+    (kind, to, stdout) => {
+      const { base, cwd, head } = renamedRepository(to);
+
+      expect(runScript(cwd, [kind, base, head])).toStrictEqual({
+        status: 1,
+        stderr: "",
         stdout,
       });
     }
