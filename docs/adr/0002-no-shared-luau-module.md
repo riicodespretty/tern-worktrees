@@ -1,6 +1,6 @@
 # ADR-0002: No shared Luau module for the host and the window
 
-Status: Accepted
+Status: Superseded by ADR-0016
 
 ## Decision
 

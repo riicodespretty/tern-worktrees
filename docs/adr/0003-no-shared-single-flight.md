@@ -4,7 +4,7 @@ Status: Accepted
 
 ## Decision
 
-In `window.luau`, the `list --all` runs of the worktree index and the `branches` runs of the branch picker cache each keep their own rule for one run at a time. A deepening pass does not put the two behind one single-flight interface.
+In the window half, the `list --all` runs of the worktree index (`lib/index.luau`) and the `branches` runs of the branch picker cache (`lib/branches.luau`) each keep their own rule for one run at a time. A deepening pass does not put the two behind one single-flight interface.
 
 ## Why
 

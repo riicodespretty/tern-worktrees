@@ -1,20 +1,22 @@
 name: CI
 
 on:
+  pull_request:
+    branches: [develop]
   push:
-    branches: ['release/**', 'hotfix/**', wiki-sync]
+    branches: [develop, "release/**", "hotfix/**", wiki-sync]
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || format('{0}-{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   ci:
-    if: ${{ github.ref != 'refs/heads/wiki-sync' }}
+    if: ${{ github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/hotfix/') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -28,11 +30,13 @@ jobs:
           gh release download --repo JohnnyMorganz/StyLua --pattern stylua-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
           gh release download --repo JohnnyMorganz/luau-lsp --pattern luau-lsp-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
           gh release download v0.11.0 --repo lune-org/lune --pattern lune-0.11.0-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
+          gh release download 0.33.0 --repo Kampfkarren/selene --pattern selene-0.33.0-linux.zip --dir "$RUNNER_TEMP/luau"
           mkdir -p "$HOME/.local/bin"
           unzip -o "$RUNNER_TEMP/luau/stylua-linux-x86_64.zip" -d "$HOME/.local/bin"
           unzip -o "$RUNNER_TEMP/luau/luau-lsp-linux-x86_64.zip" -d "$HOME/.local/bin"
           unzip -o "$RUNNER_TEMP/luau/lune-0.11.0-linux-x86_64.zip" -d "$HOME/.local/bin"
-          chmod +x "$HOME/.local/bin/stylua" "$HOME/.local/bin/luau-lsp" "$HOME/.local/bin/lune"
+          unzip -o "$RUNNER_TEMP/luau/selene-0.33.0-linux.zip" -d "$HOME/.local/bin"
+          chmod +x "$HOME/.local/bin/stylua" "$HOME/.local/bin/luau-lsp" "$HOME/.local/bin/lune" "$HOME/.local/bin/selene"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - run: vp check
@@ -52,26 +56,122 @@ jobs:
         run: node --experimental-strip-types scripts/ci-summary.ts coverage
 
   mutation:
+    name: Mutation shard (${{ matrix.shard }})
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync' && !startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/heads/hotfix/')) }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - shard: 1
+            mutate: "src/commands/create/**/*.ts"
+          - shard: 2
+            mutate: "src/git/*.ts"
+          - shard: 3
+            mutate: "src/worktree/**/*.ts"
+          - shard: 4
+            mutate: "src/core/repo-ref/**/*.ts"
+          - shard: 5
+            mutate: "src/ovnfs/**/*.ts"
+          - shard: 6
+            mutate: "src/git/commits/**/*.ts,src/cli/**/*.ts"
+          - shard: 7
+            mutate: "src/commands/remove/**/*.ts,src/tern/**/*.ts"
+          - shard: 8
+            mutate: "src/config/**/*.ts,src/core/*.ts"
+          - shard: 9
+            mutate: "src/core/proc/**/*.ts,src/omp/**/*.ts"
+          - shard: 10
+            mutate: "src/commands/branches/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/list/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/repos/**/*.ts,src/commands/resolve/**/*.ts,src/commands/setup/**/*.ts,src/github/**/*.ts"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Select shard mutate files
+        env:
+          MUTATE: ${{ matrix.mutate }}
+        run: node -e "const fs = require('fs'); const config = JSON.parse(fs.readFileSync('stryker.config.json', 'utf8')); config.mutate = [...process.env.MUTATE.split(','), '!src/**/test/**']; fs.writeFileSync('stryker.config.json', JSON.stringify(config, null, 2) + '\n');"
+
+      - id: stryker
+        name: Mutation score gate
+        run: vp exec stryker run
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() && steps.stryker.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report-${{ matrix.shard }}
+          path: reports/mutation
+          retention-days: 30
+
+  mutation-gate:
     name: Mutation testing
-    if: ${{ github.ref != 'refs/heads/wiki-sync' }}
+    needs: mutation
+    if: ${{ always() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync' && !startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/heads/hotfix/'))) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
-      - id: stryker
-        name: Mutation score gate
-        run: vp exec stryker run
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-report-*
+          path: mutation
 
       - name: Mutation summary
-        if: ${{ !cancelled() && steps.stryker.outcome != 'skipped' }}
-        run: node --experimental-strip-types scripts/ci-summary.ts mutation
+        run: |
+          reports=$(find mutation -name mutation.json | sort | paste -sd, -)
+          [ -z "$reports" ] || node --experimental-strip-types scripts/ci-summary.ts mutation --report "$reports"
 
-      - name: Upload mutation report
-        if: ${{ !cancelled() && steps.stryker.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+      - name: All shards passed
+        env:
+          RESULT: ${{ needs.mutation.result }}
+        run: test "$RESULT" = success
+
+  release-gate:
+    name: Release gate
+    needs: [ci, mutation-gate]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: mutation-report
-          path: reports/mutation
-          retention-days: 30
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Gate of the branch
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          EVENT: ${{ github.event_name }}
+          CI_RESULT: ${{ needs.ci.result }}
+          MUTATION_RESULT: ${{ needs.mutation-gate.result }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$BRANCH" in
+            wiki-sync)
+              echo "wiki-sync: a wiki edit has no release gate"
+              ;;
+            release/*)
+              sh scripts/release-gate.sh "$(git merge-base HEAD origin/develop)" "$GITHUB_REPOSITORY"
+              ;;
+            hotfix/*)
+              echo "$BRANCH: ci $CI_RESULT"
+              test "$CI_RESULT" = success
+              ;;
+            *)
+              if [ "$EVENT" = pull_request ]; then
+                echo "$BRANCH: ci $CI_RESULT"
+                test "$CI_RESULT" = success
+              else
+                echo "$BRANCH: Mutation testing $MUTATION_RESULT"
+                test "$MUTATION_RESULT" = success
+              fi
+              ;;
+          esac

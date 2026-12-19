@@ -12,15 +12,15 @@ A branch can still have an Orca worktree. When the user picks that branch, the p
 
 The design has three parts:
 
-- `tern-wt`, a Bun and TypeScript CLI in `src/`, the single implementation. Each git and gh step runs in the CLI.
-- The window half of the plugin, `window.luau`, a thin UI over the CLI. It opens the native pickers and prompts of Tern, turns each answer into a CLI call, and keeps each worktree tab matched to its worktree. The branch picker has the `From issue…` and `Refresh list` rows. The window half also keeps the worktree rows of the command palette, the worktree index, the worktree segment and the worktree widget current. It types the setup commands into a new worktree tab.
+- `tern-wt`, a Bun and TypeScript CLI in `src/`, the single implementation. `src/` has one folder for each domain and `src/commands/<name>/` for each command. Each git and gh step runs in the CLI.
+- The window half of the plugin, a thin UI over the CLI. Its entry file is `window.luau`, and its code is in the modules of `lib/` ([ADR-0016](adr/0016-window-modules-in-lib.md)). It opens the native pickers and prompts of Tern, turns each answer into a CLI call, and keeps each worktree tab matched to its worktree. The branch picker has the `From issue…` and `Refresh list` rows. The window half also keeps the worktree rows of the command palette, the worktree index, the worktree segment and the worktree widget current. It types the setup commands into a new worktree tab.
 - The host half of the plugin, `host.luau`. It holds only the spawn filter. The filter gives the worktree variables to a new shell in a folder of the worktree index. The index lists the worktrees in the worktree root and the managed checkouts.
 
 The agent skill and the Carly exports give agents the same CLI, so the user and the agents get the same behavior.
 
 ### The CLI
 
-Each command prints one JSON object, and each failure has an error code. Help is the one exception. `tern-wt` with no arguments, `tern-wt help`, `tern-wt --help` and `tern-wt -h` print the list of commands. `tern-wt help <command>` and `tern-wt <command> --help` (or `-h`) print the arguments of one command. A help flag after `--` belongs to the command. Help prints plain text with exit 0, before the CLI reads the options file. `src/usage.ts` holds the usage lines, and a test keeps them equal to the synopses in the skill. The window half reads the code to select its next step. For example, `worktree_exists_elsewhere` opens the Relocate picker. The CLI uses only `node:` built-in modules, so Bun runs it from source and Vitest tests the same files.
+Each command prints one JSON object, and each failure has an error code. Help is the one exception. `tern-wt` with no arguments, `tern-wt help`, `tern-wt --help` and `tern-wt -h` print the list of commands. `tern-wt help <command>` and `tern-wt <command> --help` (or `-h`) print the arguments of one command. A help flag after `--` belongs to the command. Help prints plain text with exit 0, before the CLI reads the options file. `src/cli/usage.ts` holds the usage lines, and a test keeps them equal to the synopses in the skill. The window half reads the code to select its next step. For example, `worktree_exists_elsewhere` opens the Relocate picker. The CLI uses only `node:` built-in modules, so Bun runs it from source and Vitest tests the same files.
 
 `list`, `repos`, `resolve` and `sessionForRepo`, which finds the repository session for the tab of `create`, examine at most 8 folders at the same time and keep the order of their input. The git reads of one folder run one after the other, so at most 8 of their git processes run at the same time.
 
@@ -30,9 +30,9 @@ Each command prints one JSON object, and each failure has an error code. Help is
 
 `list` gives `checkoutRoot` from `ovnfs status --json`, which prints the mount folder also before the first checkout. When only `ovnfs status` fails, `list` still gives the checkouts, because a failed `list` stops the refresh of the index. Then `checkoutRoot` is the folder of the first checkout, or null with no checkout, and `warnings` gets `ovnfs status failed: <message>`.
 
-To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
+To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git/layout.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
 
-`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git.ts`, in their order. The cause of each rule:
+`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git/layout.ts`, in their order. The cause of each rule:
 
 1. A bare repository has no work tree, so it has no main checkout. This also holds for a bare repository named `.git` and the folder that holds it, which `create --repo` accepted before.
 2. A `.git` folder in the top folder is the common layout, and it costs one git call.
@@ -53,9 +53,9 @@ Two windows can start at the same time, so two `setup` runs can make the same li
 
 ### omp
 
-omp makes worktrees too: pull request checkouts, `/wt` session worktrees and task sandboxes, all in one worktree root. When omp is installed, `tern-wt` uses that root, omp's default worktree root, usually `~/.omp/wt`, so the user has one folder for all worktrees, and omp lists the managed worktrees as its own. `TERN_WT_HOME` still wins, so the tests and the smoke test do not touch the real root. `src/omp.ts` is the one module that runs omp.
+omp makes worktrees too: pull request checkouts, `/wt` session worktrees and task sandboxes, all in one worktree root. When omp is installed, `tern-wt` uses that root, omp's default worktree root, usually `~/.omp/wt`, so the user has one folder for all worktrees, and omp lists the managed worktrees as its own. `TERN_WT_HOME` still wins, so the tests and the smoke test do not touch the real root. `src/omp/omp.ts` is the one module that runs omp.
 
-omp does not print its root in `omp config list`, so `ompRootDir` in `src/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
+omp does not print its root in `omp config list`, so `ompRootDir` in `src/config/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
 
 The root comes from `omp config list --json` run in `/`, so the omp settings of a project cannot move it. When omp is on disk but that command fails or prints no JSON object, the commands that need the root fail with `omp_failed`. A fallback to `~/.tern-wt/worktrees` can put new worktrees where omp does not see them, hide the managed worktrees from `list` and `remove`, and relocate an omp-owned worktree, so the CLI fails closed. `~/.tern-wt/worktrees` is the root only when no omp binary is on disk.
 
@@ -141,7 +141,7 @@ Each picker, prompt and confirmation of the plugin is a native dialog of Tern: `
 
 In the 0.1.0 release (tag `0.1.0`), the plugin showed its own dialog in a floating block. Tern gives the plugin an incorrect id for a pane with an id generation above `0xfff`: for a pane of generation `0x106d`, the plugin API sees `0x6d`. With that id, the float of the custom dialog failed, and the dialog split the pane. The incorrect id is a bug in Tern. `cx:pick` and `cx:prompt` work from such a pane. Tern 0.7.1 added them. The minimum Tern for the plugin is 0.9.40, the version of `types/tern.d.luau`. The window half calls `tern.chrome.widget` and listens to the `agent_finished` event, which earlier versions do not have, so on such a Tern the window half fails to load.
 
-A native dialog gives its answer through its `Awaitable`. The `:next` callback gets the answer, an error text and a new `cx`. In `window.luau`, `choose` wraps `cx:pick` and `prompt_text` wraps `cx:prompt`. When their callback gets a nil `cx`, it returns immediately, as the callback of `cli` does. When their callback gets an error, it shows the `Picker failed` or `Prompt failed` toast with the error, then gives the error to the next step.
+A native dialog gives its answer through its `Awaitable`. The `:next` callback gets the answer, an error text and a new `cx`. In `lib/ui.luau`, `choose` wraps `cx:pick` and `prompt_text` wraps `cx:prompt`. When their callback gets a nil `cx`, it returns immediately, as the callback of `cli` does. When their callback gets an error, it shows the `Picker failed` or `Prompt failed` toast with the error, then gives the error to the next step.
 
 Escape gives nil. Enter on an empty prompt gives `""`, and the plugin reads it as Escape. Tern keeps the state of an open dialog, so the plugin keeps no record of it and installs no CSS.
 
@@ -269,17 +269,21 @@ The options file, not a file in the repository, lists the `rebuildable` segments
 
 ## Development
 
-The gates are `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage`, with coverage at 100%. `vp run test.mutation` runs the mutation tests. It isolates `HOME`, the Tern config folder and the Tern daemon socket, so no mutant touches the real machine. `vp run smoke` tests the CLI against a Tern session daemon of its own, with its own config folder and socket, so it does not touch the Tern that you use. The tests, the mutation run and the smoke test set `TERN_WT_OVNFS` to a missing file or to the fake `ovnfs`, so no test runs the real ovnfs. The one exception is the opt-in step of the smoke test below.
+[CONTRIBUTING.md](https://github.com/riicodespretty/tern-worktrees/blob/main/CONTRIBUTING.md) tells a contributor the setup, the gates and the rules. The tests have two layers. A white-box test in `src/<dir>/test/` calls the code in the test process, and the white-box tests alone keep coverage and the mutation score at 100. A black-box test in `test/` starts `bin/tern-wt` as a process and imports no module of `src/`.
+
+The gates are `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage`, with coverage at 100%. `vp run test.mutation` runs the mutation tests on the white-box tests. It isolates `HOME`, the Tern config folder and the Tern daemon socket, so no mutant touches the real machine. `vp run smoke` tests the CLI against a Tern session daemon of its own, with its own config folder and socket, so it does not touch the Tern that you use. The tests, the mutation run and the smoke test set `TERN_WT_OVNFS` to a missing file or to the fake `ovnfs`, so no test runs the real ovnfs. The one exception is the opt-in step of the smoke test below.
+
+A test passes each seam as a parameter, with the real implementation as its default, and uses no test double. A black-box test in `test/` awaits the operation or a signal of a real process, for example a FIFO that the process opens, and uses no fake timer and no fixed sleep: the lint rule `vitest/no-restricted-vi-methods` rejects a fake timer in a black-box test and in a `*.test-utils.ts` file of `test/`. A white-box test in `src/<dir>/test/` can use a fake timer.
 
 The smoke test gives its clone a GitHub URL for `origin`, so the options file gives the clone setup commands. `GIT_ALLOW_PROTOCOL` makes the fetch of that URL fail at once, and `create` then uses the `origin/feature/x` of the clone. Before `remove`, the smoke test sets `origin` back to the bare repository, so `remove` runs no `gh`.
 
 With `TERN_WT_SMOKE_OVNFS=1` and `ovnfs` on `PATH`, `vp run smoke` also runs one step against the real ovnfs. Without `ovnfs` on `PATH`, it prints `ovnfs not found: the real-ovnfs step did not run` and skips the step. The step starts an `ovnfs serve` of its own, with its state and its mount in the scratch folder, so it does not touch your checkouts. It opens a checkout of a repository with a submodule through `create --issue`, with the fake `gh`. It checks that `ternIssue` is in the checkout and not in the main checkout, and that the submodule is initialized. It checks that `list --all` gives the checkout and a `checkoutRoot` that holds it. It checks that `remove` refuses a commit that only the checkout holds. It checks that `remove --force` removes the checkout and its `ovnfs/<name>` remote. At the end it runs `ovnfs stop` for its own state. When a mount stays, the step fails, prints the command that cleans it up, and keeps the scratch folder. Do not run the step in an agent sandbox, because the sandbox blocks reads in the mount and the `umount` call.
 
-The fake `tern` of the CLI tests prints an idle `zsh` for `tern process` unless `process-<block>.json` in `FAKE_TERN_DIR` gives a sample. The samples in `test/remove-tabs.test.ts` copy the ones that `docs/ovnfs-facts.md` records from Tern 0.9.40. `vp run smoke` runs `remove` against a real Tern.
+The fake `tern` of the CLI tests prints an idle `zsh` for `tern process` unless `process-<block>.json` in `FAKE_TERN_DIR` gives a sample. The samples in `src/commands/remove/test/remove.test-utils.ts` and `src/commands/remove/test/remove-tabs-programs.test.ts` copy the ones that `docs/ovnfs-facts.md` records from Tern 0.9.40. `vp run smoke` runs `remove` against a real Tern.
 
-`vp run test:luau` runs the Luau tests in `test/luau/` with [lune](https://github.com/lune-org/lune). The tests load `window.luau` and `host.luau` without changes, with the fake `tern` in `test/luau/stub.luau`. Thus, Tern is not necessary for these tests. `vp run check:luau` also checks the types of these tests. Lune is necessary for the types of the `@lune/*` modules.
+`vp run test:luau` runs the Luau tests in `test/luau/` with [lune](https://github.com/lune-org/lune). The tests load `window.luau` and `host.luau` without changes, with the fake `tern` in `test/luau/stub.luau`. `test/luau/stub_load.luau` gives each loaded file a `require` that resolves a path relative to that file, as Tern does, so `window.luau` loads its modules of `lib/`. Thus, Tern is not necessary for these tests. `vp run check:luau` also checks the types of these tests. Lune is necessary for the types of the `@lune/*` modules.
 
-The plugin and the CLI meet at the fixtures in `test/fixtures/contract/`. `argv.json` holds the arguments of each call that the plugin makes. Each other `<name>.json` file is the answer of one real CLI call: a TS test makes it through `main`, and the Luau tests give it to the plugin. The Luau tests compare the arguments that the plugin sends with `argv.json`, and `test/cli.test.ts` runs each list of arguments through `main` and fails on `bad_args`. Thus, when only one side changes the name of a flag, a test fails.
+The plugin and the CLI meet at the fixtures in `test/fixtures/contract/`. `argv.json` holds the arguments of each call that the plugin makes. Each other `<name>.json` file is the answer of one real CLI call: a TS test makes it through `main`, and the Luau tests give it to the plugin. The Luau tests compare the arguments that the plugin sends with `argv.json`, and `src/cli/test/cli.test.ts` runs each list of arguments through `main` and fails on `bad_args`. Thus, when only one side changes the name of a flag, a test fails.
 
 The fake `tern` copies these behaviors of Tern, which no test on a live Tern examined: `layout:focus` does not switch the session. `layout:unpark` puts a parked pane only into a tab of the current session. `layout:move_to_new_tab` refuses a parked pane. `sessions:switch` gives the focus to the first pane of the first tab of the new session when the pane with the focus is not in that session. The `close_tab` command gives the focus to the first pane of the first tab of the current session. `close_tab` runs `tab_closed` before it returns. When a plugin runs the `close_tab` command, Tern does not run the `close_tab` override again.
 
@@ -297,7 +301,56 @@ To run the plugin from a checkout, link it with `tern plugin link <checkout>`. T
 
 `vp run lint:prose` runs vale from `@vvago/vale`. The install script of that package downloads the vale binary from the GitHub API with no token, and shared CI runners hit the limit for calls with no token, so the install failed with HTTP 403. `patches/@vvago%2Fvale@3.24.0.patch` sends `GITHUB_TOKEN` with that download when it is set, and the setup action gives each CI job its token. A vale update needs a new patch: run `bun patch @vvago/vale`, make the same change, and run `bun patch --commit node_modules/@vvago/vale`.
 
-The pre-commit hook runs the gate: `vp staged` formats and lints the staged files, then runs `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose`, `vp test --coverage` and `vp run test.mutation` in sequence. A failed step stops the commit. CI does not run for pull requests or for `develop`. The `ci` and `Mutation testing` jobs run for a push to `release/**` and `hotfix/**`, the branches that go into `main`.
+The pre-commit hook runs the fast check, and no test: `vp staged` runs `stylua` on the staged Luau files, `vale` on the staged Markdown and TypeScript files, and `vp check --fix` (format, lint and type check). A failed step stops the commit. CI runs the tests, each job for one event:
+
+| Job | Runs for |
+| --- | --- |
+| `ci` | A pull request into `develop`, a push to `hotfix/**`, and a manual run (`workflow_dispatch`) of a `hotfix/**` branch. It runs the gates. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. |
+| `Release gate` | Each run. It waits for `ci` and `Mutation testing`, and then gives the result for the branch. |
+
+GitHub counts a skipped job as green, also for a check that a ruleset needs. Thus `Release gate` has no condition that skips it: it runs on each run of `ci.yml`, also when a job that it waits for failed, and one step gives the result. For a pull request the step reads the head branch of the pull request:
+
+- `release/**`: no test runs. `scripts/release-gate.sh` reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). It first waits for each run of `ci.yml` on `develop` for that commit that did not finish. It then passes only when the newest `Mutation testing` check run of that commit that did not skip is green.
+- `hotfix/**`: the gate passes only when the `ci` job of the same run is green. A hotfix starts from `main`, so no mutation run of `develop` holds its commits.
+- `wiki-sync`: the gate passes. A wiki edit changes only `docs/`.
+- Each other branch, for a push or a manual run: the gate passes only when the `Mutation testing` job of the same run is green. Thus a pull request from `develop` into `main` needs a green mutation run of its head, and a manual run does not turn a red gate into a green one.
+- Each other branch, for a pull request into `develop`: the gate passes only when the `ci` job of the same run is green.
+
+A pull request into `develop` runs the gate too. Its check run lands on the head commit, which also has the check run of the push run when the head is a `release/**` or `hotfix/**` branch. Thus the gate uses the rule of the head branch there, and the two check runs agree. The limit: a feature branch runs `ci.yml` only for its pull request, so its gate only follows `ci`. A pull request from a feature branch into `main` then passes the gate with no mutation run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
+
+A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
+
+### Mutation shards
+
+CI splits the mutation run into 10 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the measured local Stryker time of each directory:
+
+| Shard | Directories | Mutants | Local seconds |
+| --- | --- | --- | --- |
+| 1 | `src/commands/create/` | 453 | 772 |
+| 2 | `src/git/*.ts` | 341 | 642 |
+| 3 | `src/worktree/` | 282 | 626 |
+| 4 | `src/core/repo-ref/` | 67 | 646 |
+| 5 | `src/ovnfs/` | 363 | 592 |
+| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 |
+| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 |
+| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 |
+| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 |
+| 10 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/github/` | 915 | 738 |
+
+The local seconds of a shard are the largest dry run of its directories plus the mutant time of each directory, each measured alone. The shards hold 3872 mutants together, the total of a full run. Ten shards give the lowest modeled wall clock: from 10 shards on, `src/commands/create/` alone sets it. ADR-0015 holds the measured table, the model for 8 to 20 shards, and why `proc.ts` and `repo-ref.ts` moved. In the first CI run on `develop`, a shard job ran for 176 to 392 s, and the whole run for 441 s.
+
+To measure a directory, run the mutation tests on it alone and note the wall time:
+
+```sh
+vp run test.mutation -- --force --concurrency 3 --dryRunTimeoutMinutes 60 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
+```
+
+To change the shard list in `.github/workflows/ci.yml`:
+
+1. Put each source file in exactly one shard. A glob has the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`, with no single file, no line range and no negation.
+2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to a shard.
+3. Balance the shards with measured times, not with counts of mutants. When one directory alone is too large for a shard, move some of its files into a new subdirectory. Then put the 2 directories into different shards.
 
 ### Media
 
@@ -316,7 +369,13 @@ export OVNFS_STATE=$S/ostate OVNFS_MOUNT=$S/home/checkouts
   "theme": "Dark",
   "material": "Solid",
   "new_blocks": "Shell",
-  "widgets": [{ "id": "cwd" }, { "id": "git" }, { "id": "tern-worktrees/worktree" }, { "id": "spacer" }, { "id": "size" }]
+  "widgets": [
+    { "id": "cwd" },
+    { "id": "git" },
+    { "id": "tern-worktrees/worktree" },
+    { "id": "spacer" },
+    { "id": "size" }
+  ]
 }
 ```
 
@@ -375,16 +434,16 @@ When a GIF is 4 MB or larger, build it again with `scale=960:-1`.
 
 The repository uses git flow, with [git-flow-next](https://git-flow.sh/) (`brew install git-flow-next`):
 
-| Branch              | Holds                                                                            |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `main`              | The released code. This is the default branch, so `tern plugin install` gets it. |
-| `develop`           | The next release. A pull request for a change goes into `develop`.               |
-| `release/<version>` | One release, from `develop`.                                                     |
-| `hotfix/<version>`  | One fix of a release, from `main`.                                               |
+| Branch | Holds |
+| --- | --- |
+| `main` | The released code. This is the default branch, so `tern plugin install` gets it. |
+| `develop` | The next release. A pull request for a change goes into `develop`. |
+| `release/<version>` | One release, from `develop`. |
+| `hotfix/<version>` | One fix of a release, from `main`. |
 
 A release or a hotfix goes into `main` with a merge commit, and `main` then merges back into `develop`. The tag is the bare version, for example `0.1.0`, with no `v` prefix. The committed `.gitflow` file holds the settings: the branch names, the prefixes, merge commits on finish, and a push after finish. The first `git flow` command in a clone asks to copy `.gitflow` into the local configuration, and `git flow config sync` copies it again.
 
-`main` and `develop` accept a change only through a pull request. A pull request into `develop` merges with the `squash` or `rebase` method and needs no check. A pull request into `main` merges with a merge commit, and needs green `ci` and `Mutation testing` checks on a head that contains the head of `main`. A check counts for the commit it ran on, so the push of the release branch gives the checks of its pull request. The ruleset `develop` lets the `admin` and `maintain` roles bypass its rules, so that `git flow release finish` can push the merge of `main` into `develop`. The ruleset `main` has no bypass.
+`main` and `develop` accept a change only through a pull request. A pull request into `develop` merges with the `squash` or `rebase` method and needs a green `ci` check. A pull request into `main` merges with a merge commit, and needs a green `Release gate` check on a head that contains the head of `main`. A check counts for the commit it ran on, so the push of the release or hotfix branch gives the check of its pull request. Thus a release starts only from a `develop` commit with a green mutation run, and a hotfix goes into `main` only with a green `ci` run of its head. The ruleset `develop` lets the `admin` and `maintain` roles bypass its rules, so that `git flow release finish` can push the merge of `main` into `develop`. The ruleset `main` has no bypass.
 
 To make a release:
 
@@ -396,6 +455,6 @@ To make a release:
 6. Finish: `git checkout main && git pull`, then `git flow release finish 0.2.0 -m 0.2.0`. The merge of the pull request put the release in `main`, so the finish adds no commit to `main`. It tags the merge commit of the pull request `0.2.0`, merges `main` back into `develop`, deletes the release branch, and pushes `develop` and the tag.
 7. Publish the GitHub release with the notes of the changelog entry: `gh release create 0.2.0 --verify-tag --title 0.2.0 --notes-file <notes>`.
 
-A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`.
+A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`. Each push of a hotfix branch runs `ci`, and `Release gate` passes only when that `ci` job is green.
 
-The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, the `ci` and `Mutation testing` jobs skip, and GitHub counts a skipped job as green, so the pull request can merge without a test run. The next finish merges it into `develop`.
+The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, but `Release gate` runs and passes, so the pull request can merge without a test run. The next finish merges it into `develop`.

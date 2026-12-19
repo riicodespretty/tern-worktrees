@@ -1,23 +1,18 @@
-import { defineConfig } from 'vite-plus';
-import oxfmtConfig from './oxfmt.config.ts';
-import oxlintConfig from './oxlint.config.ts';
+import { defineConfig } from "vite-plus";
 
-const gate = ['vp check', 'vp run check:luau', 'vp run test:luau', 'vp run lint:prose', 'vp test --coverage', 'vp run test.mutation'];
+import oxfmtConfig from "./oxfmt.config.ts";
+import oxlintConfig from "./oxlint.config.ts";
 
 export default defineConfig({
   fmt: oxfmtConfig,
   lint: {
     ...oxlintConfig,
-    options: {
-      denyWarnings: true,
-      typeAware: true,
-      typeCheck: true,
-    },
+    options: { ...oxlintConfig.options, denyWarnings: true, typeCheck: true },
   },
   // eslint-disable-next-line sort-keys
   staged: {
-    '*.luau': 'stylua --respect-ignores',
-    '*.{md,ts}': 'vale --minAlertLevel=error',
-    '*': ['vp check --fix', () => gate],
+    "*.luau": "stylua --respect-ignores",
+    "*.{md,ts}": "vale --minAlertLevel=error",
+    "*": "vp check --fix",
   },
 });

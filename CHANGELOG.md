@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.4.2](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.2 "2026-12-19")
+
+No command and no plugin behavior changes in this version.
+
+### Config
+
+- Put the source of the CLI in one folder for each domain and each command
+- Put the window half of the plugin in modules in `lib/`. `window.luau` stays the entry file of the plugin
+- Lint with the full Ultracite presets and with type-aware linting, and import each `src/` module through the `@/` alias
+- Lint the Luau files with `selene` and the Luau lints of `.luaurc`, with a limit of 500 code lines for a file
+- Test in two layers. White-box tests are in the folder of their source. Black-box tests start `bin/tern-wt` as a process
+- Run the mutation tests in CI as 10 shard jobs for a push to `develop`. A release goes into `main` only when the `Release gate` check finds a green mutation run of its `develop` commit
+- Run only the format, lint and type checks in the pre-commit hook
+
+### Docs
+
+- Add `CONTRIBUTING.md` with the setup, the gates, the source layout, the test layers and the Luau rules
+
 ## [0.4.1](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.1 "2026-12-13")
 
 ### Fix

@@ -1,29 +1,45 @@
-import { defineConfig } from 'vite-plus';
+import path from "node:path";
 
-const envSet = (name: string): boolean => {
+import { defineConfig } from "vite-plus";
+
+const envSet = (name: string) => {
   const value = process.env[name];
-  return value !== undefined && value !== '';
+
+  return value !== undefined && value !== "";
 };
 
-const reporters = (): string[] => {
-  if (envSet('STRYKER_MUTATOR_WORKER')) {
-    return ['dot'];
+const reporters = () => {
+  if (envSet("STRYKER_MUTATOR_WORKER")) {
+    return ["dot"];
   }
-  if (envSet('GITHUB_ACTIONS')) {
-    return ['default', 'github-actions'];
+
+  if (envSet("GITHUB_ACTIONS")) {
+    return ["default", "github-actions"];
   }
-  return ['default'];
+
+  return ["default"];
 };
+
+const project = (name: string, include: string) => ({
+  extends: true,
+  test: { environment: "node", include: [include], name },
+});
 
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@": path.resolve(import.meta.dirname, "src"),
+      "@test": path.resolve(import.meta.dirname, "test"),
+    },
+  },
   test: {
     coverage: {
-      exclude: ['src/bin.ts'],
-      ignoreClassMethods: ['constructor'],
-      include: ['src/**/*.ts'],
-      provider: 'v8',
+      exclude: ["src/bin.ts", "src/**/test/**"],
+      ignoreClassMethods: ["constructor"],
+      include: ["src/**/*.ts"],
+      provider: "v8",
       reportOnFailure: true,
-      reporter: ['text', 'json-summary', 'json'],
+      reporter: ["text", "json-summary", "json"],
       thresholds: {
         branches: 100,
         functions: 100,
@@ -32,15 +48,13 @@ export default defineConfig({
       },
     },
     projects: [
-      {
-        extends: true,
-        test: {
-          environment: 'node',
-          include: ['test/**/*.test.ts'],
-          name: 'unit',
-          testTimeout: 30_000,
-        },
-      },
+      project("whitebox", "src/**/test/**/*.test.ts"),
+      ...(envSet("STRYKER_MUTATOR_WORKER")
+        ? []
+        : [
+            project("blackbox", "test/*.blackbox.test.ts"),
+            project("repo", "test/ci/*.test.ts"),
+          ]),
     ],
     reporters: reporters(),
   },

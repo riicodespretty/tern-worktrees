@@ -172,7 +172,7 @@ test("a create whose setup cannot run shows the success toast first, then the se
 	plugin:tick(31000)
 	eq(
 		toast_titles(cx, skip),
-		"Creating worktree x…; Created\u{A0}worktree; Setup not run: the tab was open before",
+		"Creating worktree x…; Created\194\160worktree; Setup not run: the tab was open before",
 		"toast titles"
 	)
 end)
