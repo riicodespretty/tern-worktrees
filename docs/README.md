@@ -325,29 +325,32 @@ A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit
 
 ### Mutation shards
 
-CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced with trial runs on CI. The job seconds are from run `50503773311`:
+CI splits the mutation run into 16 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced with trial runs on CI. The time of a shard is the mean of its job seconds over all runs with the same globs, 3 to 9 runs for each shard:
 
-| Shard | Directories | Mutants | Job seconds |
+| Shard | Directories | Mutants | Mean job seconds |
 | --- | --- | --- | --- |
-| 1 | `src/core/proc/` | 36 | 290 |
-| 2 | `src/config/*.ts`, `src/commands/setup/`, `src/cli/` | 488 | 238 |
-| 3 | `src/git/layout/` | 84 | 205 |
-| 4 | `src/commands/remove/` | 389 | 249 |
-| 5 | `src/ovnfs/` | 363 | 218 |
-| 6 | `src/commands/create/place/add/`, `src/git/commits/` | 249 | 198 |
-| 7 | `src/commands/create/place/*.ts`, `src/tern/` | 254 | 218 |
-| 8 | `src/commands/create/*.ts` | 154 | 182 |
-| 9 | `src/config/paths/`, `src/commands/branches/` | 350 | 224 |
-| 10 | `src/core/repo-ref/`, `src/omp/` | 163 | 210 |
-| 11 | `src/git/submodules/gitlinks/`, `src/git/*.ts` | 191 | 321 |
-| 12 | `src/git/worktrees/`, and `list`, `clone`, `config`, `issue-ref`, `new-repo`, `resolve` and `repos` of `src/commands/` | 365 | 150 |
-| 13 | `src/worktree/` | 282 | 288 |
-| 14 | `src/github/` | 394 | 214 |
-| 15 | `src/git/submodules/*.ts`, `src/core/*.ts` | 110 | 218 |
+| 1 | `src/core/proc/`, `src/git/submodules/gitlinks/` | 76 | 218 |
+| 2 | `src/config/*.ts`, `src/commands/setup/`, `src/cli/` | 488 | 196 |
+| 3 | `src/git/layout/` | 84 | 201 |
+| 4 | `src/commands/remove/` | 389 | 223 |
+| 5 | `src/ovnfs/` | 363 | 215 |
+| 6 | `src/commands/create/place/add/`, `src/git/commits/` | 249 | 196 |
+| 7 | `src/commands/create/place/*.ts`, `src/tern/` | 254 | 203 |
+| 8 | `src/commands/create/*.ts` | 154 | 163 |
+| 9 | `src/config/paths/`, `src/commands/branches/` | 350 | 189 |
+| 10 | `src/core/repo-ref/*.ts`, `src/omp/` | 152 | 210 |
+| 11 | `src/git/*.ts` | 151 | 166 |
+| 12 | `src/git/worktrees/`, and `list`, `clone`, `config`, `issue-ref`, `new-repo`, `resolve` and `repos` of `src/commands/` | 365 | 200 |
+| 13 | `src/worktree/*.ts` | 175 | 210 |
+| 14 | `src/github/` | 394 | 181 |
+| 15 | `src/git/submodules/*.ts`, `src/core/*.ts` | 110 | 198 |
+| 16 | `src/worktree/own-commits/`, `src/core/repo-ref/name-with-owner/` | 118 | 227 |
 
-The shards hold 3872 mutants together, the total of a full run. The shard jobs ran for 150 to 321 s. The last shard job completed 331 s after the start of the run, against 399 s for the 10 shards before. The whole run completed after 359 s, against 441 s.
+The shards hold 3872 mutants together, the total of a full run. The tests kill 3851 mutants, and 21 mutants get a timeout. The means of the table are 163 to 227 s, a ratio of 1.39. With only the 3 runs of this layout, the means are 148 to 245 s, a ratio of 1.65. In one run, the largest shard job was 2.2 to 2.5 times the smallest.
 
-`src/core/proc/proc.ts` alone needs 241 to 295 s, so it sets the floor of the wall clock, and more shards cannot go below it. ADR-0015 holds the history of the layouts and the moved and split files.
+The speed of the GitHub runner changes the time of a shard. The same tests of one shard ran for 42 to 81 s in the dry run of 6 runs. Thus the mean of 3 runs still has an error of about 10%, and a limit of 1.5 on such means cannot tell a balanced layout from an unbalanced one.
+
+A mutant of `src/core/proc/proc.ts` stopped the test runner, and the shard of that file alone ran for 240 to 290 s. Commit `b390a97` changed the code so that each of its mutants fails a test. Since then, no mutant ends as a runtime error. ADR-0015 holds the history of the layouts and the moved and split files.
 
 An estimate of the time of a shard was incorrect 2 times, for 2 causes:
 
@@ -357,14 +360,16 @@ An estimate of the time of a shard was incorrect 2 times, for 2 causes:
 To change the shard list in `.github/workflows/ci.yml`:
 
 1. Put each source file in exactly one shard. A glob has the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`, with no single file, no line range and no negation.
-2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to the shard with the shortest job in the last runs on `develop`.
-3. Keep apart the directories that are slow together: `src/worktree/*.ts` and `src/core/*.ts`, `src/github/` and `src/config/paths/`, and `src/config/*.ts` and `src/config/paths/`.
-4. To balance the shards again, push the candidate matrix to a branch `ci-probe/<name>`.
-5. Start the branch with `gh workflow run ci.yml --ref ci-probe/<name>`, 2 or more times.
-6. To split a directory between shards, move some of its files into a new subdirectory on that branch.
-7. Before you keep a move, compare each changed shard across the runs, with the mean of its job seconds.
-8. Do not use counts of mutants or the `duration` values of a different layout.
-9. Delete the branch `ci-probe/<name>` after the last run.
+2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to the shard with the smallest mean in the last runs.
+3. Keep apart the directories that are slow together: `src/worktree/*.ts` and `src/core/*.ts`, `src/github/` and `src/config/paths/`, and `src/config/*.ts` and `src/config/paths/`. Keep `src/worktree/own-commits/` out of the shard of `src/worktree/*.ts`.
+4. To balance the shards again, put the candidate matrix on 3 branches `ci-probe/<name>-run1` to `ci-probe/<name>-run3`.
+5. Start one run on each branch with `gh workflow run ci.yml --ref <branch>`.
+6. To split a directory between shards, move some of its files into a new subdirectory on these branches.
+7. For each shard, get the mean of its job seconds over all runs with the same globs, at least 3.
+8. Move a directory from the shard with the largest mean to the shard with the smallest mean.
+9. Move it only when the larger mean is more than about 15% above the smaller.
+10. Do not use counts of mutants or the `duration` values of a different layout.
+11. Delete the branches `ci-probe/<name>-run1` to `ci-probe/<name>-run3` after the last run.
 
 ### Media
 
