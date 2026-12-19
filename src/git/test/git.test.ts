@@ -12,11 +12,12 @@ import {
   git,
   gitShim,
   ignoreGlobally,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   changedFileCount,
@@ -102,6 +103,8 @@ const PRUNED = [
 ];
 
 describe("git helpers", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });
@@ -437,6 +440,8 @@ describe("git helpers", () => {
 });
 
 describe("git reads of commits", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

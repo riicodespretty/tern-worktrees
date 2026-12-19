@@ -17,8 +17,9 @@ import {
   ignoreGlobally,
   logGitCalls,
   managedPath,
-  readLog,
+  prepareRepos,
   prepareSubmoduleRepo,
+  readLog,
   submoduleRepo,
   subWorktree,
   tempDir,
@@ -45,6 +46,8 @@ const shimForcedRemove = async (action: string) => {
 };
 
 describe("remove command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpRemoval());
   });

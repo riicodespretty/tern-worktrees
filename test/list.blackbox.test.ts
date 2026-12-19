@@ -5,6 +5,7 @@ import {
   addFakeCheckout,
   git,
   ovnfsLog,
+  prepareRepos,
   spawnCli,
   tempDir,
   tmpRepo,
@@ -13,7 +14,14 @@ import {
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
 import type { Json, RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const ONE_LINE = /^[^\n]+\n$/u;
 
@@ -78,6 +86,8 @@ const addWorktree = async (
 };
 
 describe("tern-wt list without a repository", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     sandbox = useSandbox();
     vi.stubEnv("HOME", tempDir("home"));
@@ -121,6 +131,8 @@ describe("tern-wt list without a repository", () => {
 });
 
 describe("tern-wt list", () => {
+  beforeAll(prepareRepos);
+
   let repo: RepoFixture;
 
   beforeEach(async () => {

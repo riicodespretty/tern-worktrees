@@ -3,13 +3,21 @@ import path from "node:path";
 
 import {
   logGitCalls,
+  prepareRepos,
   ternLog,
   writeTernListing,
   writeTernLs,
   writeTernLsRaw,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/remove/remove.ts";
@@ -42,6 +50,8 @@ const worktreeTab = (id: number, cwds: string[], first: number) => ({
 });
 
 describe("remove command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo, sandbox } = await setUpRemoval());
   });

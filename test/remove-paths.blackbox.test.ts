@@ -14,16 +14,19 @@ import {
   git,
   managedPath,
   ovnfsLog,
+  prepareRepos,
   tempDir,
   useOmp,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 let repo: RepoFixture;
 let sandbox: Sandbox;
 
 describe("tern-wt remove: arguments and managed paths", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo, sandbox } = await setUpRemoval());
   });

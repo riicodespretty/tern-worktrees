@@ -5,6 +5,7 @@ import {
   managedPath,
   ompLog,
   ovnfsLog,
+  prepareRepos,
   tempDir,
   ternLog,
   tmpRepo,
@@ -12,7 +13,14 @@ import {
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 import {
@@ -28,6 +36,8 @@ import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 let repo: RepoFixture;
 
 describe("create command with ovnfs", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpCheckout());
   });

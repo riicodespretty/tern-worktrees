@@ -6,6 +6,7 @@ import {
   git,
   logGitCalls,
   managedPath,
+  prepareRepos,
   readLog,
   tempDir,
   ternLog,
@@ -16,7 +17,14 @@ import {
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
@@ -40,6 +48,8 @@ const setupCalls = () =>
   ternLog().filter((line) => /^(?:run|wait) /u.test(line));
 
 describe("create command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     repo = await tmpRepo("aoyama", "feature/x");

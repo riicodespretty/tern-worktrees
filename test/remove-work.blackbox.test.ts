@@ -15,12 +15,13 @@ import {
   contract,
   git,
   ignoreGlobally,
+  prepareRepos,
   submoduleRepo,
   subWorktree,
   useGithubOrigin,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 let repo: RepoFixture;
 
@@ -28,6 +29,8 @@ const dirtyMessage = (dir: string) =>
   `${dir} has work that removing it would lose`;
 
 describe("tern-wt remove: work to lose", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpRemoval());
   });

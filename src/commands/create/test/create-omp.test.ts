@@ -2,14 +2,15 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import {
-  headName,
   ghFixture,
   ghLog,
   ghPrView,
   git,
+  headName,
   ignoreGlobally,
   ompConfigJson,
   ompLog,
+  prepareRepos,
   tempDir,
   ternLog,
   tmpRepo,
@@ -19,7 +20,14 @@ import {
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 import { gitRun } from "@/git/git.ts";
@@ -30,6 +38,8 @@ const ompAdds = () =>
   ompLog().filter((line) => line.startsWith("worktree add"));
 
 describe("create command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     useSandbox();
     repo = await tmpRepo("aoyama", "feature/x");

@@ -5,13 +5,21 @@ import {
   ghFixture,
   git,
   ompLog,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useOmp,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run as clone } from "@/commands/clone/clone.ts";
 import { run as create } from "@/commands/create/create.ts";
@@ -25,6 +33,8 @@ const modeOf = (dir: string) => statSync(dir).mode.toString(8).slice(-3);
 const target = () => path.join(home, "worktrees", "aoyama", "feature-x");
 
 describe("a missing tern-wt folder", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     home = path.join(tempDir("home"), "missing", "tern-wt");

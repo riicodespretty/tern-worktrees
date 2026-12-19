@@ -1,15 +1,18 @@
 import {
   git,
   managedPath,
+  prepareRepos,
   tmpRepo,
   useSandbox,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/remove/remove.ts";
 
 describe("remove command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     useSandbox();
     await tmpRepo("aoyama", "feature/x");

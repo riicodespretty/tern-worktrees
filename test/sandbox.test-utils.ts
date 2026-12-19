@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { afterEach, beforeAll, vi } from "vite-plus/test";
+import { afterEach, vi } from "vite-plus/test";
 
 import type { RepoFixture } from "../scripts/repo.fixture.ts";
 import type { Template } from "./git-template.test-utils.ts";
@@ -22,6 +22,7 @@ import {
   GIT_CONFIG,
   GIT_ENV_VARS,
   GIT_IDENTITY,
+  isPrepared,
   NESTED_SUBMODULES,
   restoreTemplate,
   prepareTemplate,
@@ -43,10 +44,13 @@ const created: string[] = [];
 
 let current: Sandbox | null = null;
 
-beforeAll(async () => {
-  await prepareTemplate(repoTemplate([]));
-  await prepareTemplate(repoTemplate(["feature/x"]));
-});
+const REAL_BUN = realpathSync(
+  await runMust(
+    "bun",
+    ["-e", "process.stdout.write(process.execPath)"],
+    "bun_failed"
+  )
+);
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -107,6 +111,9 @@ const activeSandbox = () => {
 /**
  * Stubs each environment variable that the CLI reads to a temporary directory or a fake. Call it in `beforeEach`.
  *
+ * The real git and the real Bun binary go first on `PATH`. The Vite+ `bun` shim reads its install from `HOME`, so with the empty `HOME` of a
+ * black-box test it can download Bun into that folder on each run of `bin/tern-wt`.
+ *
  * @returns The temporary directories and log files of the test.
  */
 export const useSandbox = () => {
@@ -141,9 +148,10 @@ export const useSandbox = () => {
   mkdirSync(sandbox.wtHome, { mode: 0o700 });
   const gitConfig = path.join(root, "gitconfig");
   writeFileSync(gitConfig, GIT_CONFIG);
-  const gitBin = path.join(root, "git-bin");
-  mkdirSync(gitBin);
-  symlinkSync(REAL_GIT, path.join(gitBin, "git"));
+  const toolBin = path.join(root, "tool-bin");
+  mkdirSync(toolBin);
+  symlinkSync(REAL_GIT, path.join(toolBin, "git"));
+  symlinkSync(REAL_BUN, path.join(toolBin, "bun"));
   vi.stubEnv("TERN_WT_HOME", sandbox.wtHome);
   vi.stubEnv("TERN_PLUGIN_DATA", sandbox.pluginData);
   vi.stubEnv("TERN_CONFIG_DIR", sandbox.configDir);
@@ -189,7 +197,7 @@ export const useSandbox = () => {
   vi.stubEnv("GIT_CONFIG_GLOBAL", gitConfig);
   vi.stubEnv("GIT_CONFIG_NOSYSTEM", "1");
   vi.stubEnv("TMPDIR", sandbox.tmp);
-  vi.stubEnv("PATH", `${FIXTURE_BIN}:${gitBin}:${process.env.PATH ?? ""}`);
+  vi.stubEnv("PATH", `${FIXTURE_BIN}:${toolBin}:${process.env.PATH ?? ""}`);
   current = sandbox;
 
   return sandbox;
@@ -225,15 +233,27 @@ const repoFixture = (base: string, name: string) => {
   return fixture;
 };
 
+/** Builds the templates of {@link tmpRepo} for the test file. Pass it to `beforeAll`, so that no test pays for the build. */
+export const prepareRepos = async () => {
+  await prepareTemplate(repoTemplate(["feature/x"]));
+};
+
 /**
  * Builds a {@link RepoFixture} with a clone directory that has the name `name`, and pushes `main` to each branch of `pushed`, as
- * {@link RepoFixture.pushBranch} does. Each test file builds the repository one time and each call copies it. Call it after {@link useSandbox}.
+ * {@link RepoFixture.pushBranch} does. Each test file builds the repository one time in {@link prepareRepos} and each call copies it. Call
+ * it after {@link useSandbox}. It fails when the test file did not call {@link prepareRepos} in `beforeAll`.
  *
  * @param name - The name of the clone directory.
  * @param pushed - The branches that `origin` gets at the commit of `main`.
  * @returns The new repository fixture.
  */
 export const tmpRepo = async (name = "repo", ...pushed: string[]) => {
+  if (!isPrepared(repoTemplate(pushed))) {
+    throw new Error(
+      "call prepareRepos in beforeAll of the test file, so that no test pays for the build of the repository"
+    );
+  }
+
   const base = tempDir("repo");
   await copyRepo(base, name, pushed);
 

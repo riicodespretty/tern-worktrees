@@ -11,10 +11,16 @@ import {
   stopBackgroundJob,
 } from "@test/remove.test-utils.ts";
 import type { PaneProcess } from "@test/remove.test-utils.ts";
-import { contract, ternLog, writeTernLs } from "@test/sandbox.test-utils.ts";
+import {
+  contract,
+  prepareRepos,
+  ternLog,
+  writeTernLs,
+} from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 import {
   afterEach,
+  beforeAll,
   beforeEach,
   describe,
   expect,
@@ -45,6 +51,8 @@ const writeProcess = (block: number, running: PaneProcess) => {
 };
 
 describe("tern-wt remove: tabs", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo, sandbox } = await setUpRemoval());
   });

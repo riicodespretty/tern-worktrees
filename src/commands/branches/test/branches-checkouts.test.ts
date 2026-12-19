@@ -6,6 +6,7 @@ import {
   git,
   logGitCalls,
   ovnfsLog,
+  prepareRepos,
   readLog,
   tmpRepo,
   useOvnfs,
@@ -13,7 +14,14 @@ import {
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run } from "@/commands/branches/branches.ts";
 
@@ -45,6 +53,8 @@ const pushDatedBranch = async (branch: string, date: string) => {
 };
 
 describe("branches command with ovnfs checkouts", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     repo = await tmpRepo("aoyama");

@@ -5,12 +5,20 @@ import {
   FIXTURE_BIN,
   git,
   gitShim,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useOvnfs,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { rejection } from "@/core/proc/test/proc.test-utils.ts";
@@ -41,6 +49,8 @@ const failingStep = async () => {
 };
 
 describe("checkout place", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

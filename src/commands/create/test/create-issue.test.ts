@@ -4,9 +4,10 @@ import {
   git,
   gitShim,
   managedPath,
+  prepareRepos,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 import {
@@ -20,6 +21,8 @@ import { gitSucceeds } from "@/git/git.ts";
 let repo: RepoFixture;
 
 describe("create --issue", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpIssue());
   });

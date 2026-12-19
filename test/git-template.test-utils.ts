@@ -194,6 +194,14 @@ const builtOf = async (template: Template) => {
 };
 
 /**
+ * Tells if the test file built or started to build `template`.
+ *
+ * @param template - The template to look up.
+ * @returns True after the first {@link prepareTemplate} or copy of `template` in the test file.
+ */
+export const isPrepared = (template: Template) => built.has(template.name);
+
+/**
  * Builds `template` when the test file has no build of it. Call it in `beforeAll`, so that no test pays for the build.
  *
  * @param template - The template to build.

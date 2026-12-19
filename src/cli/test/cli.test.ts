@@ -5,12 +5,20 @@ import type { Sandbox } from "@test/sandbox.test-utils.ts";
 import {
   contract,
   managedPath,
+  prepareRepos,
   REPO_DIR,
   tempDir,
   tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import type { CommandLoader, CommandModule } from "@/cli/cli.ts";
 import { commandLoader, main } from "@/cli/cli.ts";
@@ -47,6 +55,8 @@ const OVERVIEW_ROW = /^ {2}(?<name>[a-z-]+) {2,}(?<summary>\S.*)$/gmu;
 let sandbox: Sandbox;
 
 describe("cli", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     sandbox = useSandbox();
   });

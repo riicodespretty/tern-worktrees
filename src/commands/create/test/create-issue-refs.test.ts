@@ -8,11 +8,19 @@ import {
   git,
   gitShim,
   ovnfsLog,
+  prepareRepos,
   useGithubOrigin,
   useOvnfs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 import {
@@ -33,6 +41,8 @@ const checkoutOn = async (name: string, branch: string) => {
 };
 
 describe("create --issue", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ cloneRoot, repo } = await setUpIssue());
   });

@@ -4,6 +4,7 @@ import path from "node:path";
 import {
   git,
   managedPath,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useOmp,
@@ -11,7 +12,7 @@ import {
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/remove/remove.ts";
 
@@ -35,6 +36,8 @@ const addFeature = async (dir: string) => {
 };
 
 describe("remove command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     useSandbox();
     repo = await tmpRepo("aoyama", "feature/x");

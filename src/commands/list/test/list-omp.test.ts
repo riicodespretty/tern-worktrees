@@ -4,12 +4,13 @@ import path from "node:path";
 import {
   contract,
   git,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useOmp,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/list/list.ts";
@@ -18,6 +19,8 @@ import { setUpList } from "@/commands/list/test/list.test-utils.ts";
 let repo: RepoFixture;
 
 describe("list command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpList());
   });

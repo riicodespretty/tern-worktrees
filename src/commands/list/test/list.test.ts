@@ -1,9 +1,22 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { git, tempDir, tmpRepo, useOmp } from "@test/sandbox.test-utils.ts";
+import {
+  git,
+  prepareRepos,
+  tempDir,
+  tmpRepo,
+  useOmp,
+} from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { run } from "@/commands/list/list.ts";
 import {
@@ -15,6 +28,8 @@ import {
 let repo: RepoFixture;
 
 describe("list command", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpList());
   });

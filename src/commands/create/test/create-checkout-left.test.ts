@@ -6,11 +6,12 @@ import {
   gitShim,
   headName,
   ovnfsLog,
+  prepareRepos,
   tmpRepo,
   useOvnfsWrapper,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
 import {
@@ -41,6 +42,8 @@ const commitWork = async (dir: string) => {
 };
 
 describe("create command with ovnfs", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpCheckout());
   });

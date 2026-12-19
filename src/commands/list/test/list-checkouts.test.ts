@@ -7,13 +7,21 @@ import {
   git,
   logGitCalls,
   ovnfsLog,
+  prepareRepos,
   readLog,
   tmpRepo,
   useOvnfs,
   useOvnfsWrapper,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/list/list.ts";
@@ -61,6 +69,8 @@ const checkoutRow = (
 });
 
 describe("list command with ovnfs checkouts", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo, sandbox } = await setUpList());
   });

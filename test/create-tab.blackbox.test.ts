@@ -7,11 +7,19 @@ import type { CreateSetup } from "@test/create.test-utils.ts";
 import {
   contract,
   managedPath,
+  prepareRepos,
   ternLog,
   useGithubOrigin,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const LINE = "npm ci && npm test";
 
@@ -24,6 +32,8 @@ const createFeature = (...flags: string[]) =>
   runCreate("--repo", setup.repo.dir, "--branch", "feature/x", ...flags);
 
 describe("tern-wt create tabs and setup commands", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
     originShim = await useGithubOrigin();

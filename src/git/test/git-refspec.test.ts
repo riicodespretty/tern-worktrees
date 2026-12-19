@@ -1,14 +1,16 @@
 import { appendFileSync } from "node:fs";
 import path from "node:path";
 
-import { tmpRepo, useSandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { prepareRepos, tmpRepo, useSandbox } from "@test/sandbox.test-utils.ts";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { gitRun, originFetches } from "@/git/git.ts";
 
 const REF = "refs/remotes/origin/feature/x";
 
 describe(originFetches, () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

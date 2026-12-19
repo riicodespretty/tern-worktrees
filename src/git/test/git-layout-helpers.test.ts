@@ -1,8 +1,14 @@
 import { mkdirSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
-import { git, tempDir, tmpRepo, useSandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import {
+  git,
+  prepareRepos,
+  tempDir,
+  tmpRepo,
+  useSandbox,
+} from "@test/sandbox.test-utils.ts";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import {
   checkoutAt,
@@ -12,6 +18,8 @@ import {
 } from "@/git/layout.ts";
 
 describe("git helpers", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

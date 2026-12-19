@@ -12,10 +12,11 @@ import {
   ghLog,
   ghPrView,
   managedPath,
+  prepareRepos,
   tempDir,
   useGithubOrigin,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 const ISSUE_URL = "https://github.com/virtusize/aoyama/issues/342";
 
@@ -24,6 +25,8 @@ const PR_URL = "https://github.com/virtusize/aoyama/pull/7";
 let setup: CreateSetup;
 
 describe("tern-wt create flags", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useCliSandbox();
   });
@@ -103,6 +106,8 @@ describe("tern-wt create flags", () => {
 });
 
 describe("tern-wt create arguments in a repository", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
   });

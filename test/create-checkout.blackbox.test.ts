@@ -27,11 +27,19 @@ import {
   managedPath,
   ompLog,
   ovnfsLog,
+  prepareRepos,
   tempDir,
   useOmp,
   useOvnfs,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 let setup: CreateSetup;
 let mount: string;
@@ -59,6 +67,8 @@ const leaveCheckout = async () => {
 };
 
 describe("tern-wt create in omp mode", () => {
+  beforeAll(prepareRepos);
+
   let base: string;
 
   beforeEach(async () => {
@@ -129,6 +139,8 @@ describe("tern-wt create in omp mode", () => {
 });
 
 describe("tern-wt create with ovnfs checkouts", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
     mount = useOvnfs();
@@ -222,6 +234,8 @@ describe("tern-wt create with ovnfs checkouts", () => {
 });
 
 describe("tern-wt create checkout locks", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     setup = await setUpCreate();
     mount = useOvnfs();

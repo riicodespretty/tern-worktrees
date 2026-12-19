@@ -4,11 +4,12 @@ import path from "node:path";
 import {
   git,
   gitShim,
+  prepareRepos,
   tempDir,
   tmpRepo,
   useSandbox,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { updateSubmodules } from "@/git/commits/submodules.ts";
 
@@ -44,6 +45,8 @@ const brokenSubmodules = async (dir: string) => {
 };
 
 describe("git helpers", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

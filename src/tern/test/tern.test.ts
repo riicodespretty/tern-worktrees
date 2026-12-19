@@ -4,13 +4,21 @@ import path from "node:path";
 import {
   addFakeCheckout,
   FIXTURE_BIN,
+  prepareRepos,
   tempDir,
   ternLog,
   tmpRepo,
   useSandbox,
   writeTernListing,
 } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 import { repoRoot } from "@/git/layout.ts";
 import {
@@ -36,6 +44,8 @@ const block = (id: number, cwd: string | null) => ({
 });
 
 describe("tern", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(() => {
     useSandbox();
   });

@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
@@ -132,15 +132,18 @@ describe("tern-wt help", () => {
     });
   });
 
-  it("prints bun not found and exits 1 when the launcher finds no Bun", () => {
-    vi.stubEnv("PATH", "/usr/bin:/bin");
-    vi.stubEnv("HOME", tempDir("no-bun-home"));
-    expect(spawnCli(["config"])).toStrictEqual({
-      status: 1,
-      stderr: "bun not found\n",
-      stdout: `${JSON.stringify({ error: { code: "bad_args", message: "bun not found" } })}\n`,
-    });
-  });
+  it.skipIf(existsSync("/opt/homebrew/bin/bun"))(
+    "prints bun not found and exits 1 when the launcher finds no Bun",
+    () => {
+      vi.stubEnv("PATH", "/usr/bin:/bin");
+      vi.stubEnv("HOME", tempDir("no-bun-home"));
+      expect(spawnCli(["config"])).toStrictEqual({
+        status: 1,
+        stderr: "bun not found\n",
+        stdout: `${JSON.stringify({ error: { code: "bad_args", message: "bun not found" } })}\n`,
+      });
+    }
+  );
 });
 
 describe("tern-wt output of each command", () => {

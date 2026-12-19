@@ -13,11 +13,19 @@ import {
   contract,
   git,
   ovnfsLog,
+  prepareRepos,
   ternLog,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vite-plus/test";
 
 const NAME = "aoyama-feature-x";
 
@@ -35,6 +43,8 @@ const branchInMain = async () => {
 };
 
 describe("tern-wt remove: checkout teardown", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     ({ repo } = await setUpRemoval());
     await useCheckouts();

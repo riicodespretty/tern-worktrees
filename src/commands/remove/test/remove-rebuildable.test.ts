@@ -11,13 +11,14 @@ import {
   git,
   ignoreGlobally,
   managedPath,
+  prepareRepos,
   tmpRepo,
   useGithubOrigin,
   useSandbox,
   writeTernLs,
 } from "@test/sandbox.test-utils.ts";
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 
@@ -59,6 +60,8 @@ const addTestResults = async () => {
 };
 
 describe("remove command with rebuildable output", () => {
+  beforeAll(prepareRepos);
+
   beforeEach(async () => {
     sandbox = useSandbox();
     repo = await tmpRepo("aoyama", "feature/x");
