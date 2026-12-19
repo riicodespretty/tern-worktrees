@@ -28,8 +28,8 @@ const WAIT = "wait 42 --until prompt --timeout 30";
 let setup: CreateSetup;
 let originShim: string;
 
-const createFeature = (...flags: string[]) =>
-  runCreate("--repo", setup.repo.dir, "--branch", "feature/x", ...flags);
+const createFeature = async (...flags: string[]) =>
+  await runCreate("--repo", setup.repo.dir, "--branch", "feature/x", ...flags);
 
 describe("tern-wt create tabs and setup commands", () => {
   beforeAll(prepareRepos);
@@ -44,8 +44,8 @@ describe("tern-wt create tabs and setup commands", () => {
     writeTernLs({ work: [setup.repo.dir] });
   });
 
-  it("gives tab null and setup.typed false with --no-tab, and runs no tern", () => {
-    expect(createFeature("--no-tab")).toStrictEqual(
+  it("gives tab null and setup.typed false with --no-tab, and runs no tern", async () => {
+    await expect(createFeature("--no-tab")).resolves.toStrictEqual(
       succeeded(
         contract("create-setup-no-tab", {
           branch: "feature/x",
@@ -57,8 +57,8 @@ describe("tern-wt create tabs and setup commands", () => {
     expect(ternLog()).toStrictEqual([]);
   });
 
-  it("opens a new tab, waits for its prompt and types the setup line, and gives tab {session, block, opened}", () => {
-    expect(createFeature()).toMatchObject(
+  it("opens a new tab, waits for its prompt and types the setup line, and gives tab {session, block, opened}", async () => {
+    await expect(createFeature()).resolves.toMatchObject(
       succeeded({
         setup: { line: LINE, typed: true },
         status: "created",
@@ -75,11 +75,11 @@ describe("tern-wt create tabs and setup commands", () => {
     ]);
   });
 
-  it("focuses a tab that is open with opened false, and warns setup not run:", () => {
+  it("focuses a tab that is open with opened false, and warns setup not run:", async () => {
     writeTernLs({
       work: [setup.repo.dir, path.join(managedPath("feature-x"), "src")],
     });
-    expect(createFeature()).toStrictEqual(
+    await expect(createFeature()).resolves.toStrictEqual(
       succeeded(
         contract("create-setup-open-before", {
           repo: setup.repo.dir,
@@ -90,11 +90,11 @@ describe("tern-wt create tabs and setup commands", () => {
     expect(ternLog()).toStrictEqual(["ls --json", "focus 2 --json"]);
   });
 
-  it.each([
+  it.each<[string, () => Promise<void> | void, string]>([
     [
       "a reused worktree",
-      () => {
-        createFeature("--no-tab");
+      async () => {
+        await createFeature("--no-tab");
       },
       "reused",
     ],
@@ -121,9 +121,9 @@ describe("tern-wt create tabs and setup commands", () => {
       },
       "created",
     ],
-  ])("gives setup null for %s", (_name, arrange, status) => {
-    arrange();
-    expect(createFeature()).toMatchObject(
+  ])("gives setup null for %s", async (_name, arrange, status) => {
+    await arrange();
+    await expect(createFeature()).resolves.toMatchObject(
       succeeded({ status, setup: null, tab: { opened: true } })
     );
     expect(
@@ -137,9 +137,9 @@ describe("tern-wt create tabs and setup commands", () => {
     ["new", "tab not opened: fake tern: new failed", null],
   ])(
     "gives typed false and a warning when tern %s fails, and keeps the worktree",
-    (verb, warning, tab) => {
+    async (verb, warning, tab) => {
       vi.stubEnv("FAKE_TERN_FAIL", verb);
-      expect(createFeature()).toMatchObject(
+      await expect(createFeature()).resolves.toMatchObject(
         succeeded({
           tab,
           setup: { line: LINE, typed: false },
@@ -151,9 +151,9 @@ describe("tern-wt create tabs and setup commands", () => {
     }
   );
 
-  it("gives typed false and a warning when the tab shows no prompt in 30 s, and keeps the worktree", () => {
+  it("gives typed false and a warning when the tab shows no prompt in 30 s, and keeps the worktree", async () => {
     vi.stubEnv("FAKE_TERN_WAIT_STATUS", "124");
-    expect(createFeature()).toStrictEqual(
+    await expect(createFeature()).resolves.toStrictEqual(
       succeeded(
         contract("create-setup-no-prompt", {
           repo: setup.repo.dir,

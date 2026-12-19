@@ -38,9 +38,9 @@ describe("tern-wt create --pr", () => {
   it("gives a pull request of the same repository the worktree of its head branch", async () => {
     const { repo } = setup;
     ghPrView();
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--pr", "7", "--no-tab")
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({
         branch: "feature/x",
         kind: "linked",
@@ -58,9 +58,9 @@ describe("tern-wt create --pr", () => {
     const { repo } = setup;
     ghPrView("feature/x", { fork: true });
     ghFixture(["pr", "checkout", "7", "--branch", "pr-7"], "");
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--pr", "7", "--no-tab")
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({
         branch: "pr-7",
         path: managedPath("pr-7"),
@@ -77,9 +77,9 @@ describe("tern-wt create --pr", () => {
   it("fails with bad_args after a good fetch when origin does not have the head branch, and adds no worktree", async () => {
     const { repo } = setup;
     ghPrView("feature/gone");
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--pr", "7", "--no-tab")
-    ).toStrictEqual(
+    ).resolves.toStrictEqual(
       failed(
         "bad_args",
         "branch feature/gone of pull request 7 is not on origin; it may have been deleted"
@@ -100,13 +100,9 @@ describe("tern-wt create --pr", () => {
     );
     ghPrView("feature/late");
 
-    const result = runCreate("--repo", repo.dir, "--pr", "7", "--no-tab");
+    const result = await runCreate("--repo", repo.dir, "--pr", "7", "--no-tab");
 
-    expect(result).toMatchObject({
-      json: { error: { code: "git_failed" } },
-      rest: [""],
-      status: 1,
-    });
+    expect(result).toStrictEqual(failed("git_failed", result.stderr.trimEnd()));
     expect(result.stderr).toMatch(
       /^no branch feature\/late of pull request 7 locally or on origin; fetch failed: fatal: .*missing\.git.*\n$/su
     );
@@ -129,9 +125,9 @@ describe("tern-wt create --pr", () => {
       ompCheckout,
       "origin/feature/x"
     );
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--pr", "7", "--no-tab")
-    ).toStrictEqual(
+    ).resolves.toStrictEqual(
       succeeded({
         branch: "pr-7",
         carried: [],

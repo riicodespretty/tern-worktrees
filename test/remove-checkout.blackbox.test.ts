@@ -53,7 +53,7 @@ describe("tern-wt remove: checkout teardown", () => {
   it("runs ovnfs rm --force <name>, and deletes the branch of the main checkout when the checkout holds its tip", async () => {
     await branchInMain();
     const dir = await openCheckout(["feature/x"]);
-    expect(runRemove(dir)).toMatchObject(
+    await expect(runRemove(dir)).resolves.toMatchObject(
       succeeded({
         branch: "feature/x",
         branchDeleted: true,
@@ -76,7 +76,7 @@ describe("tern-wt remove: checkout teardown", () => {
     await git(repo.dir, "commit", "--quiet", "--allow-empty", "-m", "later");
     await git(repo.dir, "switch", "--quiet", "main");
     const tip = await git(repo.dir, "rev-parse", "feature/x");
-    expect(runRemove(dir)).toStrictEqual(
+    await expect(runRemove(dir)).resolves.toStrictEqual(
       succeeded(
         contract("remove-checkout-not-held", { repo: repo.dir, worktree: dir })
       )
@@ -94,7 +94,7 @@ describe("tern-wt remove: checkout teardown", () => {
     ]);
 
     writeTernLs({ work: [repo.dir, dir] });
-    expect(runRemove(dir)).toStrictEqual(
+    await expect(runRemove(dir)).resolves.toStrictEqual(
       succeeded(
         contract("remove-checkout-gone", { repo: repo.dir, worktree: dir })
       )
@@ -109,7 +109,7 @@ describe("tern-wt remove: checkout teardown", () => {
     const dir = await openCheckout(["feature/x"]);
     writeTernLs({ work: [dir] });
     vi.stubEnv("FAKE_OVNFS_FAIL", "rm");
-    expect(runRemove(dir)).toStrictEqual(
+    await expect(runRemove(dir)).resolves.toStrictEqual(
       failed("ovnfs_failed", "fake ovnfs: rm failed")
     );
     expect(ternLog()).toStrictEqual(["ls --json", "process 1 --json"]);

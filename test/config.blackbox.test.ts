@@ -98,15 +98,15 @@ describe("tern-wt config", () => {
     ({ home, sandbox } = useCliSandbox());
   });
 
-  it("prints the defaults of the contract fixture with no options file", () => {
-    expect(runCli(["config"])).toStrictEqual(
+  it("prints the defaults of the contract fixture with no options file", async () => {
+    await expect(runCli(["config"])).resolves.toStrictEqual(
       succeeded(contract("config", { home }))
     );
   });
 
-  it("replaces only the default of a key that the file holds", () => {
+  it("replaces only the default of a key that the file holds", async () => {
     writeOptions(sandbox, '{"teardown":"worktree+branch"}');
-    expect(runCli(["config"])).toStrictEqual(
+    await expect(runCli(["config"])).resolves.toStrictEqual(
       succeeded({
         ...DEFAULTS,
         cloneRoot: path.join(home, "Developer"),
@@ -115,7 +115,7 @@ describe("tern-wt config", () => {
     );
   });
 
-  it("replaces each default with the key of the file, and puts a cloneRoot with ~ below $HOME", () => {
+  it("replaces each default with the key of the file, and puts a cloneRoot with ~ below $HOME", async () => {
     writeOptions(
       sandbox,
       JSON.stringify({
@@ -128,7 +128,7 @@ describe("tern-wt config", () => {
         teardown: "worktree",
       })
     );
-    expect(runCli(["config"])).toStrictEqual(
+    await expect(runCli(["config"])).resolves.toStrictEqual(
       succeeded({
         checkout: "linked",
         cloneRoot: path.join(home, "src"),
@@ -143,10 +143,10 @@ describe("tern-wt config", () => {
 
   it.each(INVALID)(
     "fails with config_invalid that names the file and the key for %s",
-    (_label, make, reason) => {
+    async (_label, make, reason) => {
       const file = path.join(sandbox.pluginData, "config.json");
       make(file);
-      const { json, rest, status, stderr } = runCli(["config"]);
+      const { json, rest, status, stderr } = await runCli(["config"]);
       const message = stderr.trimEnd();
       expect({ json, rest, status }).toStrictEqual({
         json: { error: { code: "config_invalid", message } },
@@ -157,20 +157,20 @@ describe("tern-wt config", () => {
     }
   );
 
-  it("reads $TERN_PLUGIN_DATA/config.json before the file of $TERN_CONFIG_DIR", () => {
+  it("reads $TERN_PLUGIN_DATA/config.json before the file of $TERN_CONFIG_DIR", async () => {
     writeConfigDirOptions('{"teardown":"worktree+branch"}');
     writeOptions(sandbox, '{"teardown":"worktree"}');
-    expect(runCli(["config"])).toMatchObject({
+    await expect(runCli(["config"])).resolves.toMatchObject({
       json: { teardown: "worktree" },
       status: 0,
     });
   });
 
-  it("reads $TERN_CONFIG_DIR/plugin-data/tern-worktrees/config.json when TERN_PLUGIN_DATA is not set", () => {
+  it("reads $TERN_CONFIG_DIR/plugin-data/tern-worktrees/config.json when TERN_PLUGIN_DATA is not set", async () => {
     writeConfigDirOptions('{"teardown":"worktree+branch"}');
     writeOptions(sandbox, '{"teardown":"worktree"}');
     vi.stubEnv("TERN_PLUGIN_DATA", undefined);
-    expect(runCli(["config"])).toMatchObject({
+    await expect(runCli(["config"])).resolves.toMatchObject({
       json: { teardown: "worktree+branch" },
       status: 0,
     });
@@ -184,9 +184,9 @@ describe("tern-wt with a bad options file", () => {
 
   it.each(EACH_COMMAND)(
     "fails with config_invalid for %s and runs no gh",
-    (name, args) => {
+    async (name, args) => {
       const file = writeOptions(sandbox, '{"nope":1}');
-      expect(runCli([name, ...args])).toStrictEqual(
+      await expect(runCli([name, ...args])).resolves.toStrictEqual(
         failed("config_invalid", `${file}: nope: unknown key`)
       );
       expect(ghLog()).toStrictEqual([]);

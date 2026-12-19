@@ -40,20 +40,22 @@ describe("tern-wt resolve", () => {
     ({ home } = useCliSandbox());
   });
 
-  it("gives an empty list for no directory", () => {
-    expect(runCli(["resolve"])).toStrictEqual(succeeded({ repos: [] }));
+  it("gives an empty list for no directory", async () => {
+    await expect(runCli(["resolve"])).resolves.toStrictEqual(
+      succeeded({ repos: [] })
+    );
   });
 
-  it("gives null fields for a directory in no repository, with dir as the text of the argument", () => {
+  it("gives null fields for a directory in no repository, with dir as the text of the argument", async () => {
     const dir = `${tempDir("plain")}/./`;
-    expect(runCli(["resolve", dir])).toStrictEqual(
+    await expect(runCli(["resolve", dir])).resolves.toStrictEqual(
       succeeded({ repos: [noRepo(dir)] })
     );
   });
 
   it("gives the root and name of a repository with no GitHub origin, as in the contract fixture", async () => {
     const dir = await appRepo();
-    expect(runCli(["resolve", dir])).toStrictEqual(
+    await expect(runCli(["resolve", dir])).resolves.toStrictEqual(
       succeeded(contract("resolve", { repo: dir }))
     );
   });
@@ -73,7 +75,7 @@ describe("tern-wt resolve", () => {
     ],
   ])("gives %s", async (_label, url, githubOrigin, githubOwner) => {
     const dir = await appRepo(url);
-    expect(runCli(["resolve", dir])).toStrictEqual(
+    await expect(runCli(["resolve", dir])).resolves.toStrictEqual(
       succeeded({
         repos: [
           {
@@ -91,7 +93,7 @@ describe("tern-wt resolve", () => {
   it("resolves a leading ~ as $HOME and gives the text as passed", async () => {
     const dir = path.join(home, "app");
     await initRepo(dir);
-    expect(runCli(["resolve", "~/app"])).toStrictEqual(
+    await expect(runCli(["resolve", "~/app"])).resolves.toStrictEqual(
       succeeded({
         repos: [
           { dir: "~/app", name: "app", origin: null, owner: null, root: dir },
@@ -104,7 +106,9 @@ describe("tern-wt resolve", () => {
     const log = await logGitCalls();
     const first = tempDir("first");
     const second = tempDir("second");
-    expect(runCli(["resolve", first, second, first])).toStrictEqual(
+    await expect(
+      runCli(["resolve", first, second, first])
+    ).resolves.toStrictEqual(
       succeeded({ repos: [noRepo(first), noRepo(second), noRepo(first)] })
     );
     expect(
@@ -119,7 +123,7 @@ describe("tern-wt resolve", () => {
     await git(dir, "commit", "--quiet", "--allow-empty", "-m", "initial");
     const checkout = await addFakeCheckout(dir, "app-b");
     useOvnfs();
-    expect(runCli(["resolve", checkout])).toStrictEqual(
+    await expect(runCli(["resolve", checkout])).resolves.toStrictEqual(
       succeeded({
         repos: [
           { dir: checkout, name: "app", origin: null, owner: null, root: dir },
@@ -128,10 +132,10 @@ describe("tern-wt resolve", () => {
     );
   });
 
-  it("fails with ovnfs_failed when ovnfs ls fails", () => {
+  it("fails with ovnfs_failed when ovnfs ls fails", async () => {
     useOvnfs();
     vi.stubEnv("FAKE_OVNFS_FAIL", "ls");
-    expect(runCli(["resolve", tempDir("plain")])).toStrictEqual(
+    await expect(runCli(["resolve", tempDir("plain")])).resolves.toStrictEqual(
       failed("ovnfs_failed", "fake ovnfs: ls failed")
     );
   });

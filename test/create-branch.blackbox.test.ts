@@ -29,9 +29,9 @@ describe("tern-wt create --branch", () => {
   it("gives a local branch a linked worktree at <root>/<repo>/<slug>", async () => {
     const { repo } = setup;
     await git(repo.dir, "branch", "feature/local");
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--branch", "feature/local", "--no-tab")
-    ).toStrictEqual(
+    ).resolves.toStrictEqual(
       succeeded(
         contract("create-created", {
           branch: "feature/local",
@@ -47,9 +47,9 @@ describe("tern-wt create --branch", () => {
 
   it("gives a branch that is only on origin a worktree that tracks it", async () => {
     const { repo } = setup;
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--branch", "feature/x", "--no-tab")
-    ).toStrictEqual(
+    ).resolves.toStrictEqual(
       succeeded(
         contract("create-created", {
           branch: "feature/x",
@@ -68,10 +68,10 @@ describe("tern-wt create --branch", () => {
     ).resolves.toBe("origin/feature/x\n");
   });
 
-  it("gives status reused on a second run, also from a folder in the worktree", () => {
+  it("gives status reused on a second run, also from a folder in the worktree", async () => {
     const { repo } = setup;
-    runCreate("--repo", repo.dir, "--branch", "feature/x", "--no-tab");
-    expect(
+    await runCreate("--repo", repo.dir, "--branch", "feature/x", "--no-tab");
+    await expect(
       runCreate(
         "--repo",
         managedPath("feature-x"),
@@ -79,7 +79,7 @@ describe("tern-wt create --branch", () => {
         "feature/x",
         "--no-tab"
       )
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({
         owner: "tern",
         path: managedPath("feature-x"),
@@ -92,7 +92,7 @@ describe("tern-wt create --branch", () => {
   it("makes a --new branch from origin/<default>", async () => {
     const { repo } = setup;
     await git(repo.dir, "commit", "--quiet", "--allow-empty", "-m", "local");
-    expect(
+    await expect(
       runCreate(
         "--repo",
         repo.dir,
@@ -101,7 +101,7 @@ describe("tern-wt create --branch", () => {
         "--new",
         "--no-tab"
       )
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({ branch: "feature/y", kind: "linked", status: "created" })
     );
     await expect(headName(managedPath("feature-y"))).resolves.toBe("feature/y");
@@ -114,18 +114,20 @@ describe("tern-wt create --branch", () => {
     "fails with bad_args for --new on the branch %s that exists",
     async (branch) => {
       const { repo } = setup;
-      expect(
+      await expect(
         runCreate("--repo", repo.dir, "--branch", branch, "--new", "--no-tab")
-      ).toStrictEqual(failed("bad_args", `branch ${branch} already exists`));
+      ).resolves.toStrictEqual(
+        failed("bad_args", `branch ${branch} already exists`)
+      );
       await expect(worktreePaths(repo.dir)).resolves.toStrictEqual([repo.dir]);
     }
   );
 
   it("fails with bad_args for a missing branch without --new, and adds no worktree", async () => {
     const { repo } = setup;
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--branch", "nope", "--no-tab")
-    ).toStrictEqual(
+    ).resolves.toStrictEqual(
       failed("bad_args", "no branch nope; pass --new to create it")
     );
     expect(existsSync(managedPath("nope"))).toBeFalsy();

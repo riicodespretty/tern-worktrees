@@ -33,16 +33,16 @@ describe("tern-wt remove: arguments and managed paths", () => {
 
   it.each([[[]], [["a", "b"]]])(
     "fails with bad_args for the arguments %j",
-    (args) => {
-      expect(runRemove(...args)).toStrictEqual(
+    async (args) => {
+      await expect(runRemove(...args)).resolves.toStrictEqual(
         failed("bad_args", "remove needs one <path>")
       );
     }
   );
 
-  it("fails with not_managed for a path outside the worktree root", () => {
+  it("fails with not_managed for a path outside the worktree root", async () => {
     const outside = path.join(tempDir("outside"), "x");
-    expect(runRemove(outside)).toStrictEqual(
+    await expect(runRemove(outside)).resolves.toStrictEqual(
       failed(
         "not_managed",
         `${outside} is not under ${path.join(sandbox.wtHome, "worktrees")}`
@@ -54,7 +54,7 @@ describe("tern-wt remove: arguments and managed paths", () => {
     const dir = await addFeature();
     const inner = path.join(dir, "src");
     mkdirSync(inner);
-    expect(runRemove(inner, "--force")).toStrictEqual(
+    await expect(runRemove(inner, "--force")).resolves.toStrictEqual(
       failed(
         "not_managed",
         `${inner} is not the top directory of a linked worktree of ${repo.dir}`
@@ -66,7 +66,7 @@ describe("tern-wt remove: arguments and managed paths", () => {
   it("fails with not_managed for a main checkout in the worktree root", async () => {
     const clone = managedPath("clone");
     await git(repo.dir, "clone", "--quiet", repo.origin, clone);
-    expect(runRemove(clone, "--force")).toStrictEqual(
+    await expect(runRemove(clone, "--force")).resolves.toStrictEqual(
       failed(
         "not_managed",
         `${clone} is not the top directory of a linked worktree of ${clone}`
@@ -89,7 +89,7 @@ describe("tern-wt remove: arguments and managed paths", () => {
       dir,
       "origin/main"
     );
-    expect(runRemove(dir, "--force")).toStrictEqual(
+    await expect(runRemove(dir, "--force")).resolves.toStrictEqual(
       failed(
         "not_managed",
         `${dir} is an omp-owned worktree, not ${path.join(base, "aoyama", "<slug>")}`
@@ -101,7 +101,7 @@ describe("tern-wt remove: arguments and managed paths", () => {
   it("fails with not_managed for a checkout that tern-wt does not manage, and runs no ovnfs rm", async () => {
     const mount = await useCheckouts();
     const dir = await openCheckout([], "agent-1");
-    expect(runRemove(dir)).toStrictEqual(
+    await expect(runRemove(dir)).resolves.toStrictEqual(
       failed("not_managed", `${dir} is not ${mount}/aoyama-<slug>`)
     );
     expect(ovnfsLog().filter((line) => line.startsWith("rm "))).toStrictEqual(
@@ -115,7 +115,7 @@ describe("tern-wt remove: arguments and managed paths", () => {
     const dir = await openCheckout();
     writeOptions({ checkout: "linked" });
     const before = ovnfsLog();
-    expect(runRemove(dir)).toStrictEqual(
+    await expect(runRemove(dir)).resolves.toStrictEqual(
       failed(
         "not_managed",
         `${dir} is not under ${path.join(sandbox.wtHome, "worktrees")}`
@@ -129,7 +129,7 @@ describe("tern-wt remove: arguments and managed paths", () => {
     const dir = await addFeature();
     const alias = managedPath("alias");
     symlinkSync(dir, alias);
-    expect(runRemove(alias)).toMatchObject(
+    await expect(runRemove(alias)).resolves.toMatchObject(
       succeeded({ branch: "feature/x", removed: dir, repo: repo.dir })
     );
     expect(existsSync(dir)).toBeFalsy();

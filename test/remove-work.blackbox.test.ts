@@ -55,7 +55,7 @@ describe("tern-wt remove: work to lose", () => {
     async ({ entry, write }) => {
       const dir = await addFeature();
       write(dir);
-      expect(runRemove(dir)).toStrictEqual(
+      await expect(runRemove(dir)).resolves.toStrictEqual(
         failed("dirty_worktree", dirtyMessage(dir), {
           changes: [entry],
           existing: dir,
@@ -77,7 +77,7 @@ describe("tern-wt remove: work to lose", () => {
     const subHead = await git(sub, "rev-parse", "--short", "HEAD");
     const commit = subHead.trim();
     await git(dir, "commit", "--quiet", "-am", "bump sub");
-    expect(runRemove(dir)).toMatchObject(
+    await expect(runRemove(dir)).resolves.toMatchObject(
       failed("dirty_worktree", dirtyMessage(dir), {
         existing: dir,
         files: [`sub: unpushed ${commit}`],
@@ -91,7 +91,7 @@ describe("tern-wt remove: work to lose", () => {
     const dir = await addFeature();
     writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
     writeFileSync(path.join(dir, "junk.txt"), "x\n");
-    expect(runRemove(dir)).toStrictEqual({
+    await expect(runRemove(dir)).resolves.toStrictEqual({
       json: contract("remove-dirty", { worktree: dir }),
       rest: [""],
       status: 1,
@@ -105,7 +105,7 @@ describe("tern-wt remove: work to lose", () => {
     const dir = await addFeature();
     writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
     writeFileSync(path.join(dir, "junk.txt"), "x\n");
-    expect(runRemove(dir, "--force")).toMatchObject(
+    await expect(runRemove(dir, "--force")).resolves.toMatchObject(
       succeeded({ branch: "feature/x", removed: dir })
     );
     expect(existsSync(dir)).toBeFalsy();
@@ -118,7 +118,9 @@ describe("tern-wt remove: work to lose", () => {
     writeFileSync(path.join(dir, "node_modules", "x.js"), "x\n");
     writeFileSync(path.join(dir, ".DS_Store"), "x\n");
     writeFileSync(path.join(dir, "tsconfig.tsbuildinfo"), "x\n");
-    expect(runRemove(dir)).toMatchObject(succeeded({ removed: dir }));
+    await expect(runRemove(dir)).resolves.toMatchObject(
+      succeeded({ removed: dir })
+    );
     expect(existsSync(dir)).toBeFalsy();
   });
 
@@ -137,7 +139,7 @@ describe("tern-wt remove: work to lose", () => {
       mkdirSync(path.join(dir, "test-results"));
       writeFileSync(path.join(dir, "test-results", "r.xml"), "<testsuite/>\n");
       await useGithubOrigin();
-      expect(runRemove(dir)).toMatchObject(
+      await expect(runRemove(dir)).resolves.toMatchObject(
         kept
           ? failed("dirty_worktree", dirtyMessage(dir), {
               hardToRebuild: ["test-results/r.xml"],
@@ -151,7 +153,7 @@ describe("tern-wt remove: work to lose", () => {
   it("fails with git_failed for a locked worktree", async () => {
     const dir = await addFeature();
     await git(repo.dir, "worktree", "lock", dir);
-    const result = runRemove(dir);
+    const result = await runRemove(dir);
     expect(result).toMatchObject({
       json: {
         error: { code: "git_failed", message: result.stderr.trimEnd() },
@@ -176,7 +178,7 @@ describe("tern-wt remove: work to lose", () => {
     await git(dir, "commit", "--quiet", "--allow-empty", "-m", "wip");
     const head = await git(dir, "rev-parse", "--short", "HEAD");
     const commit = head.trim();
-    expect(runRemove(dir)).toStrictEqual({
+    await expect(runRemove(dir)).resolves.toStrictEqual({
       json: contract("remove-checkout-dirty", { commit, worktree: dir }),
       rest: [""],
       status: 1,
@@ -199,7 +201,7 @@ describe("tern-wt remove: work to lose", () => {
     await git(dir, "stash", "push", "--quiet");
     const stashed = await git(dir, "rev-parse", "--short", "refs/stash");
     const stash = stashed.trim();
-    expect(runRemove(dir)).toMatchObject(
+    await expect(runRemove(dir)).resolves.toMatchObject(
       failed("dirty_worktree", dirtyMessage(dir), {
         changes: [`stash ${stash}`],
       })

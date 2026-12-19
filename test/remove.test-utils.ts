@@ -163,7 +163,8 @@ export const hasBranch = async (branch: string) => {
  * @param args - The arguments after `remove`.
  * @returns What {@link runCli} gives.
  */
-export const runRemove = (...args: string[]) => runCli(["remove", ...args]);
+export const runRemove = async (...args: string[]) =>
+  await runCli(["remove", ...args]);
 
 /**
  * Starts a real shell that runs `cat` in the background. Resolves once `cat` runs and waits on its input. Stop it with {@link stopBackgroundJob}.
