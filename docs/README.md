@@ -338,7 +338,7 @@ CI splits the mutation run into 10 shard jobs, and the `Mutation testing` job is
 | 9 | `src/core/proc/`, `src/omp/` | 132 | 740 |
 | 10 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/github/` | 915 | 738 |
 
-The local seconds of a shard are the largest dry run of its directories plus the mutant time of each directory, each measured alone. The shards hold 3872 mutants together, the total of a full run. Ten shards give the lowest modeled wall clock: from 10 shards on, `src/commands/create/` alone sets it. ADR-0015 holds the measured table, the model for 8 to 20 shards, and why `proc.ts` and `repo-ref.ts` moved. The first CI run on `develop` gives the real seconds of each shard.
+The local seconds of a shard are the largest dry run of its directories plus the mutant time of each directory, each measured alone. The shards hold 3872 mutants together, the total of a full run. Ten shards give the lowest modeled wall clock: from 10 shards on, `src/commands/create/` alone sets it. ADR-0015 holds the measured table, the model for 8 to 20 shards, and why `proc.ts` and `repo-ref.ts` moved. In the first CI run on `develop`, a shard job ran for 176 to 392 s, and the whole run for 441 s.
 
 To measure a directory, run the mutation tests on it alone and note the wall time:
 
