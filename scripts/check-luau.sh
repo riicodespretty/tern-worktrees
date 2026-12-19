@@ -5,13 +5,13 @@ ls *.luau >/dev/null 2>&1 || exit 0
 
 fail=
 
-luau-lsp analyze --platform=standard --definitions=@tern=types/tern.d.luau *.luau lib/*.luau || fail=1
+luau-lsp analyze --platform=standard --flag:LuauSolverV2=false --definitions=@tern=types/tern.d.luau *.luau lib/*.luau || fail=1
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 (cd "$tmp" && HOME="$tmp" lune setup >/dev/null)
 sed "s#~/#$tmp/#" "$tmp/.luaurc" > "$tmp/lune.luaurc"
-luau-lsp analyze --platform=standard --base-luaurc="$tmp/lune.luaurc" test/luau/*.luau || fail=1
+luau-lsp analyze --platform=standard --flag:LuauSolverV2=false --base-luaurc="$tmp/lune.luaurc" test/luau/*.luau || fail=1
 
 selene window.luau host.luau lib test/luau || fail=1
 
