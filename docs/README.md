@@ -55,7 +55,7 @@ Two windows can start at the same time, so two `setup` runs can make the same li
 
 omp makes worktrees too: pull request checkouts, `/wt` session worktrees and task sandboxes, all in one worktree root. When omp is installed, `tern-wt` uses that root, omp's default worktree root, usually `~/.omp/wt`, so the user has one folder for all worktrees, and omp lists the managed worktrees as its own. `TERN_WT_HOME` still wins, so the tests and the smoke test do not touch the real root. `src/omp/omp.ts` is the one module that runs omp.
 
-omp does not print its root in `omp config list`, so `ompRootDir` in `src/config/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
+omp does not print its root in `omp config list`, so `ompRootDir` in `src/config/paths/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
 
 The root comes from `omp config list --json` run in `/`, so the omp settings of a project cannot move it. When omp is on disk but that command fails or prints no JSON object, the commands that need the root fail with `omp_failed`. A fallback to `~/.tern-wt/worktrees` can put new worktrees where omp does not see them, hide the managed worktrees from `list` and `remove`, and relocate an omp-owned worktree, so the CLI fails closed. `~/.tern-wt/worktrees` is the root only when no omp binary is on disk.
 
@@ -325,29 +325,31 @@ A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit
 
 ### Mutation shards
 
-CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the Stryker time of each file, measured on CI:
+CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the mutant time of each file in the Stryker report of a shard run on CI:
 
-| Shard | Directories | Mutants | Modeled seconds |
+| Shard | Directories | Mutants | Estimated mutant time (s) |
 | --- | --- | --- | --- |
-| 1 | `src/core/repo-ref/`, `src/commands/list/` | 194 | 195 |
-| 2 | `src/github/`, `src/commands/branches/` | 512 | 195 |
-| 3 | `src/core/proc/` | 36 | 192 |
-| 4 | `src/worktree/own-commits/`, `src/tern/` | 242 | 190 |
-| 5 | `src/git/layout/` | 84 | 189 |
-| 6 | `src/commands/create/*.ts`, `src/omp/` | 250 | 188 |
-| 7 | `src/git/submodules/` | 117 | 186 |
-| 8 | `src/worktree/*.ts` | 175 | 186 |
-| 9 | `src/git/*.ts` | 151 | 186 |
-| 10 | `src/ovnfs/`, `src/commands/repos/` | 421 | 186 |
-| 11 | `src/config/`, `src/commands/setup/` | 609 | 181 |
-| 12 | `src/commands/create/place/`, `clone`, `config`, `issue-ref`, `new-repo` and `resolve` of `src/commands/` | 373 | 181 |
-| 13 | `src/commands/remove/` | 389 | 179 |
-| 14 | `src/git/worktrees/`, `src/cli/` | 217 | 174 |
-| 15 | `src/core/*.ts`, `src/git/commits/` | 102 | 171 |
+| 1 | `src/core/proc/` | 36 | 164 |
+| 2 | `src/config/*.ts` | 233 | 157 |
+| 3 | `src/git/layout/`, `src/cli/` | 195 | 163 |
+| 4 | `src/commands/remove/` | 389 | 173 |
+| 5 | `src/ovnfs/` | 363 | 171 |
+| 6 | `src/commands/create/place/add/`, `src/commands/setup/` | 324 | 157 |
+| 7 | `src/commands/create/place/*.ts`, `src/tern/` | 254 | 156 |
+| 8 | `src/commands/create/*.ts`, `src/worktree/own-commits/` | 261 | 167 |
+| 9 | `src/core/repo-ref/name-with-owner/`, and `list`, `clone`, `config`, `issue-ref`, `new-repo`, `resolve` and `repos` of `src/commands/` | 270 | 144 |
+| 10 | `src/core/repo-ref/*.ts`, `src/omp/` | 152 | 153 |
+| 11 | `src/git/submodules/gitlinks/`, `src/git/*.ts` | 191 | 158 |
+| 12 | `src/git/worktrees/`, `src/git/commits/`, `src/commands/branches/` | 293 | 154 |
+| 13 | `src/worktree/*.ts` | 175 | 135 |
+| 14 | `src/github/`, `src/config/paths/` | 626 | 144 |
+| 15 | `src/git/submodules/*.ts`, `src/core/*.ts` | 110 | 110 |
 
-The modeled seconds of a shard are the largest dry run of its files plus the mutant time of each file. The shards hold 3872 mutants together, the total of a full run. More shards cannot go below about 190 s, because 3 files fill a shard alone. ADR-0015 holds the measured table of each file, the shard count rule, and the moved and split files. The 10 shards before ran for 154 to 404 s on `develop`, and the whole run for 441 s.
+The shards hold 3872 mutants together, the total of a full run. `src/core/proc/proc.ts` alone needs about 238 s, so it sets the floor of the wall clock, and more shards cannot go below it. A static mutant of a constant at the top of a module runs all related tests, so such constants cost the most. ADR-0015 holds the tables of each file, the moved and split files, and the history.
 
-To measure the files, a probe branch gives the `mutation` job one matrix entry for each source file, and CI runs it 2 times. The Stryker log of each job gives the dry run (`Initial test run succeeded`) and the full time (`Done in`), and the mutant time is the full time less the dry run.
+A first try measured each file in a CI job of its own. It gave an incorrect time for a file in a shard: `src/config/config.ts` got 24 s alone and 157 s in its shard. With that layout, run `50498993347` had shard jobs of 167 to 327 s, and a wall clock of 378 s. The 10 shards before ran for 154 to 404 s on `develop`, and the whole run for 441 s.
+
+To measure the files, download the `mutation-report-*` artifacts of a run on `develop`. For each file, add the `duration` of its mutants in `mutation.json`, and divide the sum by 2.6, because 4 Stryker workers run at the same time.
 
 To change the shard list in `.github/workflows/ci.yml`:
 
