@@ -1,20 +1,22 @@
 name: CI
 
 on:
+  pull_request:
+    branches: [develop]
   push:
-    branches: ["release/**", "hotfix/**", wiki-sync]
+    branches: [develop, "release/**", "hotfix/**", wiki-sync]
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
   ci:
-    if: ${{ github.ref != 'refs/heads/wiki-sync' }}
+    if: ${{ github.event_name == 'pull_request' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -54,26 +56,91 @@ jobs:
         run: node --experimental-strip-types scripts/ci-summary.ts coverage
 
   mutation:
+    name: Mutation shard (${{ matrix.shard }})
+    if: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync') }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - shard: 1
+            mutate: "src/git/*.ts"
+          - shard: 2
+            mutate: "src/core/**/*.ts"
+          - shard: 3
+            mutate: "src/commands/create/**/*.ts"
+          - shard: 4
+            mutate: "src/worktree/**/*.ts,src/cli/**/*.ts"
+          - shard: 5
+            mutate: "src/config/**/*.ts,src/tern/**/*.ts"
+          - shard: 6
+            mutate: "src/ovnfs/**/*.ts,src/github/**/*.ts"
+          - shard: 7
+            mutate: "src/commands/remove/**/*.ts,src/omp/**/*.ts"
+          - shard: 8
+            mutate: "src/commands/branches/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/list/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/repos/**/*.ts,src/commands/resolve/**/*.ts,src/commands/setup/**/*.ts,src/git/commits/**/*.ts"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./.github/actions/setup
+
+      - name: Select shard mutate files
+        env:
+          MUTATE: ${{ matrix.mutate }}
+        run: node -e "const fs = require('fs'); const config = JSON.parse(fs.readFileSync('stryker.config.json', 'utf8')); config.mutate = [...process.env.MUTATE.split(','), '!src/**/test/**']; fs.writeFileSync('stryker.config.json', JSON.stringify(config, null, 2) + '\n');"
+
+      - id: stryker
+        name: Mutation score gate
+        run: vp exec stryker run
+
+      - name: Upload mutation report
+        if: ${{ !cancelled() && steps.stryker.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: mutation-report-${{ matrix.shard }}
+          path: reports/mutation
+          retention-days: 30
+
+  mutation-gate:
     name: Mutation testing
-    if: ${{ github.ref != 'refs/heads/wiki-sync' }}
+    needs: mutation
+    if: ${{ always() && ((github.event_name == 'push' && github.ref == 'refs/heads/develop') || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync')) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/setup
 
-      - id: stryker
-        name: Mutation score gate
-        run: vp exec stryker run
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-report-*
+          path: mutation
 
       - name: Mutation summary
-        if: ${{ !cancelled() && steps.stryker.outcome != 'skipped' }}
-        run: node --experimental-strip-types scripts/ci-summary.ts mutation
+        run: |
+          reports=$(find mutation -name mutation.json | sort | paste -sd, -)
+          [ -z "$reports" ] || node --experimental-strip-types scripts/ci-summary.ts mutation --report "$reports"
 
-      - name: Upload mutation report
-        if: ${{ !cancelled() && steps.stryker.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+      - name: All shards passed
+        env:
+          RESULT: ${{ needs.mutation.result }}
+        run: test "$RESULT" = success
+
+  release-gate:
+    name: Release gate
+    if: ${{ github.event_name == 'push' && (startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/')) }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
         with:
-          name: mutation-report
-          path: reports/mutation
-          retention-days: 30
+          fetch-depth: 0
+
+      - name: Mutation run of the develop commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release-gate.sh "$(git merge-base HEAD origin/develop)" "$GITHUB_REPOSITORY"

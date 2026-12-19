@@ -3,21 +3,21 @@ import path from "node:path";
 
 import type { WorktreeKind } from "@/config/paths.ts";
 import { CliError } from "@/core/proc.ts";
-import { filesIn } from "@/git/folder-files.ts";
-import { dirtyFiles, fetchOrigin, ignoredEntries } from "@/git/git.ts";
 import {
   commitsOffRemotes,
   heldCommits,
   remoteTips,
   stashCommits,
   unpushedCommits,
-} from "@/git/history.ts";
-import type { CommitId } from "@/git/history.ts";
+} from "@/git/commits/history.ts";
+import type { CommitId } from "@/git/commits/history.ts";
 import {
   gitlinks,
   recordedSubmoduleCommit,
   submodules,
-} from "@/git/submodules.ts";
+} from "@/git/commits/submodules.ts";
+import { filesIn } from "@/git/folder-files.ts";
+import { dirtyFiles, fetchOrigin, ignoredEntries } from "@/git/git.ts";
 
 /** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
 export type Guarded = "recreating" | { removing: WorktreeKind };

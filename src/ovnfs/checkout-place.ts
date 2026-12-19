@@ -14,6 +14,7 @@ import path from "node:path";
 
 import { ternWtHome } from "@/config/paths.ts";
 import { CliError, run } from "@/core/proc.ts";
+import { heldCommits } from "@/git/commits/history.ts";
 import {
   commitOf,
   gitMust,
@@ -22,7 +23,6 @@ import {
   isAncestor,
   originFetches,
 } from "@/git/git.ts";
-import { heldCommits } from "@/git/history.ts";
 import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
