@@ -339,12 +339,19 @@ export const chooseIssueBranch = async (
     config.issueBranch.fixLabels
   );
 
-  let branch = base;
-  let suffix = 2;
+  const suffixed = Array.from(
+    { length: folders.size },
+    (_, index) => `${base}-${index + 2}`
+  );
 
-  while (folders.has(branch)) {
-    branch = `${base}-${suffix}`;
-    suffix += 1;
+  let branch = base;
+
+  for (const next of suffixed) {
+    if (!folders.has(branch)) {
+      break;
+    }
+
+    branch = next;
   }
 
   return { branch, isNew: true };

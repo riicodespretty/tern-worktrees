@@ -189,11 +189,13 @@ export const sourceDirOf = (all: readonly OvnfsCheckout[], dir: string) => {
   const seen = new Set<string>();
   let source = dir;
 
-  for (
-    let checkout = checkoutContaining(all, source);
-    checkout !== null && !seen.has(checkout.path);
-    checkout = checkoutContaining(all, source)
-  ) {
+  for (const _step of all) {
+    const checkout = checkoutContaining(all, source);
+
+    if (checkout === null || seen.has(checkout.path)) {
+      return source;
+    }
+
     seen.add(checkout.path);
     ({ source } = checkout);
   }

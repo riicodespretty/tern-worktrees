@@ -1,23 +1,9 @@
-import { closeSync, lstatSync, openSync, readSync } from "node:fs";
+import { closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 
 import { filesIn } from "@/git/folder-files.ts";
 
 const COMPARE_CHUNK = 64 * 1024;
-
-const readChunk = (fd: number, buffer: Buffer) => {
-  let filled = 0;
-
-  for (;;) {
-    const count = readSync(fd, buffer, filled, buffer.length - filled, null);
-
-    if (count === 0) {
-      return filled;
-    }
-
-    filled += count;
-  }
-};
 
 const notRegularFile = (file: string) => {
   try {
@@ -28,8 +14,8 @@ const notRegularFile = (file: string) => {
 };
 
 /**
- * Tells if two regular files have the same bytes. It reads them chunk by chunk and stops at the first difference. A path that is missing,
- * or that is not a regular file, is not the same.
+ * Tells if two regular files have the same bytes. Files of different sizes are not the same. For files of one size, it reads them chunk by chunk
+ * and stops at the first difference. A path that is missing, or that is not a regular file, is not the same.
  *
  * @param left - The path of the first file.
  * @param right - The path of the second file.
@@ -46,27 +32,34 @@ export const sameFile = (left: string, right: string) => {
     const rightFd = openSync(right, "r");
 
     try {
+      const { size } = fstatSync(leftFd);
+
+      if (fstatSync(rightFd).size !== size) {
+        return false;
+      }
+
       const [leftChunk, rightChunk] = [
         Buffer.alloc(COMPARE_CHUNK),
         Buffer.alloc(COMPARE_CHUNK),
       ];
 
-      for (;;) {
-        const leftCount = readChunk(leftFd, leftChunk);
-        const rightCount = readChunk(rightFd, rightChunk);
+      const chunks = Array.from({ length: Math.ceil(size / COMPARE_CHUNK) });
 
-        if (
-          !leftChunk
-            .subarray(0, leftCount)
-            .equals(rightChunk.subarray(0, rightCount))
-        ) {
-          return false;
-        }
+      return chunks.every(() => {
+        const leftCount = readSync(leftFd, leftChunk, 0, COMPARE_CHUNK, null);
 
-        if (leftCount < COMPARE_CHUNK) {
-          return true;
-        }
-      }
+        const rightCount = readSync(
+          rightFd,
+          rightChunk,
+          0,
+          COMPARE_CHUNK,
+          null
+        );
+
+        return leftChunk
+          .subarray(0, leftCount)
+          .equals(rightChunk.subarray(0, rightCount));
+      });
     } finally {
       closeSync(rightFd);
     }
