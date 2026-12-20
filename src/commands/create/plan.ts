@@ -113,7 +113,8 @@ export type CreatePlan =
       placed: Placed;
     };
 
-const placedOn = (
+/** The worktree of the branch `name` at `dir`, of the type `type` and the owner `who`, which `create` got as `how`, with nothing carried. */
+export const placedOn = (
   name: string,
   type: WorktreeKind | null,
   who: Owner,

@@ -8,6 +8,7 @@ import {
   addArgs,
   branchStep,
   gitStep,
+  placedOn,
   planCheckout,
   planCreate,
   startCommit,
@@ -16,7 +17,6 @@ import type {
   AddSpec,
   CreatePlan,
   CreateResult,
-  Placed,
 } from "@/commands/create/plan.ts";
 import { setupLine, tryOpenTab, typeSetup } from "@/commands/create/tab.ts";
 import { loadConfig, rebuildableSegments } from "@/config/config.ts";
@@ -155,16 +155,6 @@ const placeCheckout = async (
 ) => {
   const { root, target } = facts;
 
-  const placed = (dir: string) =>
-    ({
-      branch: target.branch,
-      carried: [],
-      kind: "checkout",
-      owner: "tern",
-      path: dir,
-      status: "created",
-    }) satisfies Placed;
-
   const relist = async () => {
     const checkouts = await listCheckouts(created.bin);
     const managed = await managedHeads(checkouts, root);
@@ -200,15 +190,15 @@ const placeCheckout = async (
 
       warnings.push(...(await finishLeft(root, left, place, step)));
 
-      return placed(left);
+      return placedOn(target.branch, "checkout", "tern", left, "created");
     }
 
     const commit =
       startCommit(facts, spec.start) ?? (await commitOf(root, spec.start));
 
-    return placed(
-      await openCheckoutThen(created.bin, root, name, commit, step)
-    );
+    const dir = await openCheckoutThen(created.bin, root, name, commit, step);
+
+    return placedOn(target.branch, "checkout", "tern", dir, "created");
   };
 
   return await holdCheckout(
