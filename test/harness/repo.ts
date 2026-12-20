@@ -8,7 +8,7 @@ import { afterEach, beforeEach, inject, vi } from "vite-plus/test";
 import { main } from "@/cli/cli.ts";
 
 import { gitRunner, LEAKY_ENV } from "./global-setup.ts";
-import type { FakeName, TemplateName } from "./global-setup.ts";
+import type { TemplateName } from "./global-setup.ts";
 import { harnessState } from "./tools.ts";
 
 /** A JSON value. */
@@ -38,14 +38,16 @@ export interface Repo {
   git: (...args: string[]) => Promise<string>;
   /** Runs the CLI in this process with an empty standard input. */
   cli: (...argv: string[]) => Promise<CliRun>;
+  /** Runs the CLI in this process with `input` on its standard input. */
+  cliWith: (input: string, ...argv: string[]) => Promise<CliRun>;
   /** Writes `value` as the options file of the test. */
   config: (value: Record<string, Json>) => void;
 }
 
-const TOOL_ENV: Partial<Record<FakeName, string>> = {
-  omp: "TERN_WT_OMP",
-  ovnfs: "TERN_WT_OVNFS",
-};
+const TOOL_ENV = new Map([
+  ["omp", "TERN_WT_OMP"],
+  ["ovnfs", "TERN_WT_OVNFS"],
+]);
 
 const git = gitRunner("git", () => process.env);
 const pathFiles = new Map<TemplateName, string[]>();
@@ -57,6 +59,12 @@ const parseJson = (text: string) => {
   } catch {
     return null;
   }
+};
+
+const cliWith = async (input: string, ...argv: string[]) => {
+  const { code, stderr, stdout } = await main(argv, () => input);
+
+  return { json: parseJson(stdout), code, stderr, stdout };
 };
 
 const filesToRewrite = (templates: string, template: TemplateName) => {
@@ -75,23 +83,69 @@ const filesToRewrite = (templates: string, template: TemplateName) => {
 };
 
 /**
- * Gives each test of the file its own copy of the template `template`, made in `beforeEach` and deleted in `afterEach`. While the copy is in
- * use, a process of `gh`, `omp`, `ovnfs`, `tern`, `ps` or `pgrep` with no fake exits 127, and omp and ovnfs are not found until a test fakes them.
+ * Copies the template `template` to a new folder and rewrites its absolute paths. It changes no env var, so `it.concurrent` rows can use it.
+ * The global setup deletes the copy at the end of the run.
+ *
+ * @param template - The template to copy.
+ * @returns The folder of the copy, its main checkout, its `HOME`, and the env vars of a test in it. A key with the value undefined is unset.
+ */
+export const copyTemplate = async (template: TemplateName) => {
+  const templates = inject("templates");
+  const source = path.join(templates, template);
+  const dir = await mkdtemp(path.join(templates, "t-"));
+  await cp(source, dir, {
+    mode: constants.COPYFILE_FICLONE,
+    recursive: true,
+    verbatimSymlinks: true,
+  });
+  await Promise.all(
+    filesToRewrite(templates, template).map(async (file) => {
+      const text = await readFile(path.join(dir, file), "utf-8");
+      await writeFile(path.join(dir, file), text.replaceAll(source, dir));
+    })
+  );
+  const home = path.join(dir, "home");
+  const leaky = Object.keys(process.env).filter((name) => LEAKY_ENV.test(name));
+
+  const env = {
+    ...Object.fromEntries(leaky.map((name) => [name, undefined])),
+    GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
+    GIT_CONFIG_NOSYSTEM: "1",
+    HOME: home,
+    PATH: [
+      path.join(templates, "bin"),
+      path.join(templates, "stubs"),
+      process.env.PATH,
+    ].join(path.delimiter),
+    TERN_BIN: path.join(templates, "stubs", "tern"),
+    TERN_CONFIG_DIR: path.join(home, "tern-config"),
+    TERN_EXE: "",
+    TERN_PANE: "",
+    TERN_PLUGIN_DATA: path.join(home, "plugin-data"),
+    TERN_WT_HOME: path.join(home, "tern-wt"),
+    TERN_WT_OMP: path.join(home, "no-omp"),
+    TERN_WT_OVNFS: path.join(home, "no-ovnfs"),
+    XDG_STATE_HOME: path.join(home, ".local", "state"),
+  };
+
+  return { dir, env, home, root: path.join(dir, "repo") };
+};
+
+/**
+ * Gives each test of the file its own copy of the template `template`, made in `beforeEach` and deleted in `afterEach`, with the env of
+ * {@link copyTemplate}. While the copy is in use, a process of `gh`, `omp`, `ovnfs`, `tern`, `ps` or `pgrep` with no fake exits 127, and omp
+ * and ovnfs are not found until a test fakes them.
  *
  * @param template - The template to copy.
  * @returns The repo of the current test. Read its fields in a test or a hook.
  */
 export const useRepo = (template: TemplateName) => {
-  const templates = inject("templates");
-  const source = path.join(templates, template);
-  let dest = "";
+  const stubs = path.join(inject("templates"), "stubs");
+  let dir = "";
 
   const repo: Repo = {
-    cli: async (...argv) => {
-      const { code, stderr, stdout } = await main(argv, () => "");
-
-      return { json: parseJson(stdout), code, stderr, stdout };
-    },
+    cliWith,
+    cli: async (...argv) => await cliWith("", ...argv),
     config: (value) => {
       writeFileSync(
         path.join(repo.home, "plugin-data", "config.json"),
@@ -103,68 +157,33 @@ export const useRepo = (template: TemplateName) => {
     root: "",
   };
 
-  const toolPath = (name: FakeName) =>
-    harnessState.fakes.has(name)
-      ? path.join(templates, "stubs", name)
-      : path.join(repo.home, `no-${name}`);
-
   beforeEach(async () => {
-    dest = await mkdtemp(path.join(templates, "t-"));
-    await cp(source, dest, {
-      mode: constants.COPYFILE_FICLONE,
-      recursive: true,
-      verbatimSymlinks: true,
-    });
-    await Promise.all(
-      filesToRewrite(templates, template).map(async (file) => {
-        const text = await readFile(path.join(dest, file), "utf-8");
-        await writeFile(path.join(dest, file), text.replaceAll(source, dest));
-      })
-    );
-    repo.root = path.join(dest, "repo");
-    repo.home = path.join(dest, "home");
+    const copy = await copyTemplate(template);
+    ({ dir, home: repo.home, root: repo.root } = copy);
 
-    const env = {
-      GIT_CONFIG_GLOBAL: path.join(repo.home, ".gitconfig"),
-      GIT_CONFIG_NOSYSTEM: "1",
-      HOME: repo.home,
-      PATH: `${path.join(templates, "bin")}${path.delimiter}${process.env.PATH ?? ""}`,
-      TERN_BIN: path.join(templates, "stubs", "tern"),
-      TERN_CONFIG_DIR: path.join(repo.home, "tern-config"),
-      TERN_EXE: "",
-      TERN_PANE: "",
-      TERN_PLUGIN_DATA: path.join(repo.home, "plugin-data"),
-      TERN_WT_HOME: path.join(repo.home, "tern-wt"),
-      TERN_WT_OMP: toolPath("omp"),
-      TERN_WT_OVNFS: toolPath("ovnfs"),
-      XDG_STATE_HOME: path.join(repo.home, ".local", "state"),
-    };
-
-    for (const name of Object.keys(process.env)) {
-      if (LEAKY_ENV.test(name)) {
-        vi.stubEnv(name, undefined);
-      }
-    }
-
-    for (const [name, value] of Object.entries(env)) {
+    for (const [name, value] of Object.entries(copy.env)) {
       vi.stubEnv(name, value);
     }
 
     harnessState.active = true;
     harnessState.onFake = (name) => {
-      const variable = TOOL_ENV[name];
+      const variable = TOOL_ENV.get(name);
 
       if (variable !== undefined) {
-        vi.stubEnv(variable, toolPath(name));
+        vi.stubEnv(variable, path.join(stubs, name));
       }
     };
+
+    for (const name of harnessState.fakes.keys()) {
+      harnessState.onFake(name);
+    }
   });
 
   afterEach(async () => {
     harnessState.active = false;
     harnessState.onFake = null;
     vi.unstubAllEnvs();
-    await rm(dest, { force: true, recursive: true });
+    await rm(dir, { force: true, recursive: true });
   });
 
   return repo;

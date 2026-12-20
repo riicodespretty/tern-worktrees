@@ -1,4 +1,6 @@
+import { spawn } from "node:child_process";
 import type * as ChildProcessModule from "node:child_process";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -13,6 +15,7 @@ const state = vi.hoisted(() => {
   const initial: HarnessState = {
     active: false,
     fakes: new Map(),
+    background: [],
     gitFails: [],
     onFake: null,
     spawned: [],
@@ -39,14 +42,16 @@ export type Handler = (
 export interface HarnessState {
   /** True while `useRepo` holds a copy: a fake tool with no handler then exits 127. */
   active: boolean;
-  /** The handler and the calls of each faked tool. */
-  fakes: Map<string, { handler: Handler; calls: string[][] }>;
+  /** The handler, the arguments and the folder of each call of each faked tool. */
+  fakes: Map<string, { handler: Handler; calls: string[][]; cwds: string[] }>;
+  /** The command and arguments of each detached process that started while `useRepo` holds a copy. They run only in {@link settle}. */
+  background: string[][];
   /** The git calls that fail on purpose. */
   gitFails: { match: (args: string[]) => boolean; stderr: string }[];
   /** The base name and arguments of each process that started in the test. */
   spawned: string[][];
   /** Runs when a test fakes a tool, so `useRepo` can point `TERN_WT_OMP` or `TERN_WT_OVNFS` at the stub. */
-  onFake: ((name: FakeName) => void) | null;
+  onFake: ((name: string) => void) | null;
 }
 
 /** The state of the spawn wrapper, which `useRepo` also sets. */
@@ -54,11 +59,12 @@ export const harnessState = state;
 
 const FAKE_NAMES: ReadonlySet<string> = new Set(FAKES);
 
-const handlerOf = (program: string, args: string[]) => {
+const handlerOf = (program: string, args: string[], cwd: string) => {
   const fake = harnessState.fakes.get(program);
 
   if (fake) {
     fake.calls.push(args);
+    fake.cwds.push(cwd);
 
     return fake.handler;
   }
@@ -116,20 +122,27 @@ const fakeChild = (
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof ChildProcessModule>();
 
-  const spawn = (
+  const fakeSpawn = (
     command: string,
     args: readonly string[] = [],
     options: ChildProcessModule.SpawnOptions = {}
   ) => {
     const program = path.basename(command);
+    const cwd = String(options.cwd ?? process.cwd());
+    const held = harnessState.active && options.detached === true;
     harnessState.spawned.push([program, ...args]);
-    const handler = handlerOf(program, [...args]);
+
+    if (held) {
+      harnessState.background.push([command, ...args]);
+    }
+
+    const handler: Handler | null = held
+      ? () => ({})
+      : handlerOf(program, [...args], cwd);
 
     if (!handler) {
       return actual.spawn(command, args, options);
     }
-
-    const cwd = String(options.cwd ?? process.cwd());
 
     const child = fakeChild(
       new actual.ChildProcess(),
@@ -143,14 +156,34 @@ vi.mock("node:child_process", async (importOriginal) => {
     return child;
   };
 
-  return { ...actual, default: { ...actual, spawn }, spawn };
+  return {
+    ...actual,
+    default: { ...actual, spawn: fakeSpawn },
+    spawn: fakeSpawn,
+  };
 });
 
 afterEach(() => {
   harnessState.fakes.clear();
   harnessState.gitFails.length = 0;
   harnessState.spawned.length = 0;
+  harnessState.background.length = 0;
 });
+
+/**
+ * The command and arguments of each detached process that started while `useRepo` holds a copy. They run only in {@link settle}.
+ *
+ * @returns The live list of the test.
+ */
+export const background = () => harnessState.background;
+
+/** Runs each detached process of the test for real with the env of the test, one at a time, and waits for each to exit. */
+export const settle = async () => {
+  for (const [command, ...args] of harnessState.background.splice(0)) {
+    // oxlint-disable-next-line no-await-in-loop -- A background run can depend on the one before it, as in production.
+    await once(spawn(command, args, { stdio: "ignore" }), "close");
+  }
+};
 
 /**
  * Fakes the tool `name` until the end of the test: each process with that base name answers with `handler`, and the call goes to `calls`.
@@ -160,11 +193,11 @@ afterEach(() => {
  * @returns The arguments of each call, in order.
  */
 export const fakeTool = (name: FakeName, handler: Handler) => {
-  const fake = { calls: [], handler };
+  const fake = { calls: [], cwds: [], handler };
   harnessState.fakes.set(name, fake);
   harnessState.onFake?.(name);
 
-  return { calls: fake.calls };
+  return { calls: fake.calls, cwds: fake.cwds };
 };
 
 /**
@@ -214,10 +247,15 @@ const readRecords = async (dir: string) => {
  * the arguments that `src/ovnfs/ovnfs.ts` sends: `new <dir> --name <n> --rev <commit>`, `ls --json`, `status --json` and `rm --force <n>`.
  *
  * @param repo - The repo of the test. Its `home` is adjacent to the folder `ovnfs`.
+ * @param failing - A verb that exits 1, as `ovnfs_failed` tests need.
  * @returns The arguments of each call, in order.
  */
-export const fakeOvnfs = (repo: { home: string }) =>
+export const fakeOvnfs = (repo: { home: string }, failing?: string) =>
   fakeTool("ovnfs", async (args) => {
+    if (args[0] === failing) {
+      return { status: 1, stderr: `fake ovnfs: ${failing} failed` };
+    }
+
     const dir = path.join(path.dirname(repo.home), "ovnfs");
     const mount = path.join(dir, "mount");
     const checkouts = await readRecords(dir);

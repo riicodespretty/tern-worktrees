@@ -38,7 +38,7 @@ export type FakeName = (typeof FAKES)[number];
 export type Git = (cwd: string, ...args: string[]) => Promise<string>;
 
 /** The env vars that can point git or omp away from the folders of a test, for example `GIT_DIR` in a git hook. Builds and tests run without them. */
-export const LEAKY_ENV = /^(?:GIT_|OMP_|PI_|XDG_DATA_HOME$)/u;
+export const LEAKY_ENV = /^(?:GIT_|OMP_|PI_|XDG_DATA_HOME$|XDG_CONFIG_HOME$)/u;
 
 // oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile. The spawn of a test is mocked.
 const execFileAsync = promisify(execFile);
@@ -223,6 +223,10 @@ const build = async () => {
   await mkdir(path.join(dir, "bin"));
   await mkdir(path.join(dir, "stubs"));
   await symlink(realGit, path.join(dir, "bin", "git"));
+  await symlink(
+    path.resolve(import.meta.dirname, "../../bin/tern-wt"),
+    path.join(dir, "bin", "tern-wt")
+  );
   await Promise.all(
     FAKES.map(async (name) => {
       const stub = path.join(dir, "stubs", name);
@@ -242,6 +246,7 @@ const build = async () => {
     GIT_CONFIG_KEY_0: "init.templateDir",
     GIT_CONFIG_NOSYSTEM: "1",
     GIT_CONFIG_VALUE_0: "",
+    HOME: dir,
   };
 
   const git = gitRunner(realGit, () => env);

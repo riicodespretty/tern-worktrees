@@ -1,13 +1,24 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
+import { promisify } from "node:util";
 
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { useRepo } from "./repo.ts";
-import { failGit, fakeOvnfs, fakeTool, spawned } from "./tools.ts";
+import { copyTemplate, useRepo } from "./repo.ts";
+import {
+  background,
+  failGit,
+  fakeOvnfs,
+  fakeTool,
+  settle,
+  spawned,
+} from "./tools.ts";
+
+// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile.
+const execFileAsync = promisify(execFile);
 
 const NEW_ARGS = ["--name", "repo-x", "--rev", "HEAD"];
 
@@ -46,7 +57,7 @@ describe(useRepo, () => {
     expect(stdout).toContain("create");
   });
 
-  it("records the argv of a faked gh", async () => {
+  it("records the arguments and folder of a faked gh", async () => {
     const gh = fakeTool("gh", () => ({ stdout: "ok\n" }));
 
     await expect(run(["gh", "pr", "list"])).resolves.toStrictEqual({
@@ -54,6 +65,31 @@ describe(useRepo, () => {
       stdout: "ok\n",
     });
     expect(gh.calls).toStrictEqual([["pr", "list"]]);
+    expect(gh.cwds).toStrictEqual([process.cwd()]);
+  });
+
+  it("gives the CLI a standard input", async () => {
+    const { json } = await repo.cliWith("#12\n", "issue-ref", "--stdin");
+
+    expect(json).toStrictEqual({
+      ref: { kind: "issue", number: "12", repo: null },
+    });
+  });
+
+  it("holds a detached process until settle runs it with stubs on PATH", async () => {
+    const out = path.join(repo.home, "out.txt");
+    const script = `tern-wt help > ${out}; gh 2>/dev/null; echo $? >> ${out}`;
+    spawn("/bin/sh", ["-c", script], {
+      detached: true,
+      stdio: "ignore",
+    }).unref();
+
+    expect(background()).toStrictEqual([["/bin/sh", "-c", script]]);
+    expect(existsSync(out)).toBeFalsy();
+
+    await settle();
+
+    expect(readFileSync(out, "utf-8")).toMatch(/create[\s\S]*\n127\n$/u);
   });
 
   it("ends a tool with no fake with status 127", async () => {
@@ -94,6 +130,30 @@ describe(fakeOvnfs, () => {
     const made = await run([ovnfs, "new", repo.root, ...NEW_ARGS]);
 
     expect(existsSync(path.join(made.stdout.trim(), "README.md"))).toBeTruthy();
+  });
+});
+
+describe(copyTemplate, () => {
+  it.concurrent.each([1, 2])(
+    "gives row %i an env for bin/tern-wt",
+    async () => {
+      const copy = await copyTemplate("origin");
+      const env = { ...process.env, ...copy.env };
+      const { stdout } = await execFileAsync("tern-wt", ["help"], { env });
+
+      expect(stdout).toContain("create");
+      expect(env.HOME).toBe(copy.home);
+    }
+  );
+
+  it("unsets the env vars that can leak the user's config", async () => {
+    vi.stubEnv("XDG_CONFIG_HOME", "/elsewhere");
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
+    const { env } = await copyTemplate("plain");
+
+    expect(Object.entries(env)).toContainEqual(["XDG_CONFIG_HOME", undefined]);
   });
 });
 
