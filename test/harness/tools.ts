@@ -193,7 +193,9 @@ export const settle = async () => {
  * @returns The arguments of each call, in order.
  */
 export const fakeTool = (name: FakeName, handler: Handler) => {
-  const fake = { calls: [], cwds: [], handler };
+  const calls: string[][] = [];
+  const cwds: string[] = [];
+  const fake = { calls, cwds, handler };
   harnessState.fakes.set(name, fake);
   harnessState.onFake?.(name);
 

@@ -223,6 +223,7 @@ const build = async () => {
   await mkdir(path.join(dir, "bin"));
   await mkdir(path.join(dir, "stubs"));
   await symlink(realGit, path.join(dir, "bin", "git"));
+  await symlink(execPath.trim(), path.join(dir, "git-core"));
   await symlink(
     path.resolve(import.meta.dirname, "../../bin/tern-wt"),
     path.join(dir, "bin", "tern-wt")

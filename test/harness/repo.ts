@@ -51,6 +51,18 @@ const TOOL_ENV = new Map([
 const git = gitRunner("git", () => process.env);
 const pathFiles = new Map<TemplateName, string[]>();
 
+const FIXTURES = path.resolve(import.meta.dirname, "../fixtures/contract");
+
+/** The contract fixture `test/fixtures/contract/<name>.json` with each `{{key}}` replaced by `vars[key]`. */
+export const contract = (name: string, vars: Record<string, string>) => {
+  const text = readFileSync(path.join(FIXTURES, `${name}.json`), "utf-8");
+
+  // SAFETY: each contract fixture is a JSON document, and each placeholder is in a JSON string.
+  return JSON.parse(
+    text.replaceAll(/\{\{(?<key>\w+)\}\}/gu, (_match, key: string) => vars[key])
+  ) as Json;
+};
+
 const parseJson = (text: string) => {
   try {
     // SAFETY: JSON.parse returns only JSON values.
@@ -109,6 +121,7 @@ export const copyTemplate = async (template: TemplateName) => {
   const env = {
     ...Object.fromEntries(leaky.map((name) => [name, undefined])),
     GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
+    GIT_EXEC_PATH: path.join(templates, "git-core"),
     GIT_CONFIG_NOSYSTEM: "1",
     HOME: home,
     PATH: [
