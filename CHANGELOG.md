@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.3](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.3 "2026-12-20")
+
+### Fix
+
+- Give `path_conflict` when `create` tried to remove a stale checkout lock and that lock is there again. Before, `create` removed that lock again
+- Compare the sizes of two files first when a teardown compares the files of a worktree
+
+### Config
+
+- Run the mutation tests in CI as 15 shard jobs, balanced by the mean time of 3 or more runs. A run ends after 5 to 6 minutes, against 7 to 8 minutes before
+- Make a test kill each mutant. Data sets a limit for each loop that a mutant made endless, so no mutant ends by the timeout of Stryker
+- Pin StyLua 2.7.0 and luau-lsp 1.71.0 in CI
+- Check that a release branch changes only `*.md` files and `plugin.toml`, and give the gate job the name `Pull request gate` on a pull request
+- Do not block a black-box test on `bin/tern-wt`, so the test limit stops a process that does not end
+
 ## [0.4.2](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.2 "2026-12-19")
 
 No command and no plugin behavior changes in this version.
