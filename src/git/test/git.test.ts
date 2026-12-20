@@ -27,6 +27,7 @@ import {
 import {
   checkoutAt,
   linkedMainOf,
+  linkedOf,
   mainCheckoutOf,
   parseLayout,
   readLayout,
@@ -104,6 +105,11 @@ describe(mainCheckoutOf, () => {
       ["/r/.git/modules/s", "/r/.git/modules/s", "false", "/f", "/r/s", "/r"],
       null,
     ],
+    [
+      "a submodule with its own .git folder",
+      ["/r/s/.git", "/r/s/.git", "false", "/f", "/r/s", "/r"],
+      "/r/s",
+    ],
   ])("gives for %s: %s", (_name, fields, expected) => {
     expect(mainCheckoutOf(layoutOf(fields))).toBe(expected);
   });
@@ -178,6 +184,10 @@ describe("the layout of a folder", () => {
     );
 
     expect(found).toStrictEqual(rows);
+    expect([linkedOf(sep), linkedOf(at("sep-linked"))]).toStrictEqual([
+      null,
+      null,
+    ]);
     await expect(requireRepoRoot(at("linked"))).resolves.toBe(repo.root);
     await expect(requireCheckoutAt(repo.root)).resolves.toStrictEqual(main);
   });

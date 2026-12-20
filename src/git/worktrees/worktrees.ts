@@ -19,10 +19,9 @@ export interface Worktree {
 export const hasSegmentIn = (entry: string, segments: readonly string[]) =>
   entry.split("/").some((segment) => segments.includes(segment));
 
-const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
-
 /** Tells if `name` is the name of a folder of the trash folder of `remove`: a random UUID. */
-export const isTrashName = (name: string) => UUID.test(name);
+export const isTrashName = (name: string) =>
+  /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(name);
 
 const parseWorktree = (record: string, index: number, root: string) => {
   const [first, ...fields] = record.split("\0");

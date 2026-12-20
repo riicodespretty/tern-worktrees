@@ -170,6 +170,9 @@ describe(parseWorktrees, () => {
       "worktree /wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD eee\0detached\0",
       "worktree /x/.pool/r\0HEAD fff\0detached\0",
       "worktree /wt/.trash/slug\0HEAD ggg\0detached\0",
+      "worktree /wt/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD hhh\0detached\0",
+      "worktree /wt/.trash/x0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD iii\0detached\0",
+      "worktree /wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2cx\0HEAD jjj\0detached\0",
       "",
     ];
 
@@ -214,6 +217,30 @@ describe(parseWorktrees, () => {
         locked: null,
         main: false,
         path: "/wt/.trash/slug",
+        prunable: false,
+      },
+      {
+        branch: null,
+        head: "hhh",
+        locked: null,
+        main: false,
+        path: "/wt/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c",
+        prunable: false,
+      },
+      {
+        branch: null,
+        head: "iii",
+        locked: null,
+        main: false,
+        path: "/wt/.trash/x0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c",
+        prunable: false,
+      },
+      {
+        branch: null,
+        head: "jjj",
+        locked: null,
+        main: false,
+        path: "/wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2cx",
         prunable: false,
       },
     ]);
