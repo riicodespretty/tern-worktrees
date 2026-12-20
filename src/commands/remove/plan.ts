@@ -36,10 +36,17 @@ export type BranchStep =
   | { kind: "delete"; at: string | null }
   | { kind: "ask-remote"; at: string | null; test: string };
 
-/** The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal. */
+/**
+ * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal.
+ * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry`, and when it finds
+ * some, runs `back` (the move back and the branch back on `HEAD`), then `refuse` (the fallback, where git refuses changes) when it found
+ * changes. `sweep` removes the folders of the trash folder in the background once the removal is done.
+ */
 export interface RemovePlan {
   plan: Plan<RemoveResult>;
   branch: BranchStep;
+  check: { entry: string; back: Step[]; refuse: Step[] } | null;
+  sweep: BackgroundStep[];
 }
 
 const SUBMODULE_REFUSAL =
@@ -97,6 +104,7 @@ const git = (args: string[]) =>
 
 const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
   const { branch, located, target, tip, trash } = facts;
+  const none = { background: [], check: null, sweep: [] };
 
   if (located.kind === "checkout") {
     const rm: Step = {
@@ -105,19 +113,19 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
       tool: "ovnfs",
     };
 
-    return { background: [], fallback: null, steps: [rm] };
+    return { ...none, fallback: null, steps: [rm] };
   }
 
   if (args.force) {
-    return { background: [], fallback: null, steps: [] };
+    return { ...none, fallback: null, steps: [] };
   }
 
   const { root } = located;
 
+  const movable = facts.locked === null && facts.work?.links.length === 0;
+
   const trashable =
-    !facts.locked &&
-    facts.work?.links.length === 0 &&
-    (branch === null || tip !== null);
+    trash !== null && movable && (branch === null || tip !== null);
 
   const remove: Step = {
     ...git([
@@ -159,41 +167,57 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
           },
         ];
 
-  const entries = trashable ? [...trash.entries, trash.next] : trash.entries;
+  const entries = trashable
+    ? [...trash.entries, trash.next]
+    : (trash?.entries ?? []);
 
-  const background = entries.map(
+  const sweep = entries.map(
     (entry) =>
       ({
         args: [
           "--git-dir",
           path.join(entry, ".git"),
+          "-c",
+          "status.showUntrackedFiles=all",
           "worktree",
           "remove",
-          "--force",
-          "--force",
           entry,
         ],
-        cwd: trash.dir,
+        cwd: path.dirname(entry),
         tool: "git",
       }) satisfies BackgroundStep
   );
 
-  const move = git(["-C", root, "worktree", "move", target, trash.next]);
+  if (!trashable) {
+    return { ...none, fallback: null, steps: [remove], sweep };
+  }
 
-  return trashable
-    ? { background, fallback: [remove], steps: [...detach, move] }
-    : { background, fallback: null, steps: [remove] };
+  const back = [
+    git(["-C", root, "worktree", "move", trash.next, target]),
+    ...detach.map((step) => step.undo),
+  ];
+
+  return {
+    background: [],
+    check: { back, entry: trash.next, refuse: [remove] },
+    fallback: [remove],
+    steps: [
+      ...detach,
+      git(["-C", root, "worktree", "move", target, trash.next]),
+    ],
+    sweep,
+  };
 };
 
 /**
  * The plan of `remove` for `facts`, with no process and no file read. It throws `busy_tabs` for a busy block, then `dirty_worktree` for
- * work to lose (not with `--force`).
+ * work to lose (not with `--force`), then, in a dry run without `--force`, `git_failed` for a locked worktree, which git refuses to remove.
  *
  * A linked worktree goes to `<worktree root>/.trash/<uuid>` with `git worktree move`, after its `HEAD` is detached at its tip so that its
- * branch can be deleted. The background then runs `git worktree remove --force --force` on each folder of the trash folder, which also clears
- * what a stopped run left. A locked worktree, a worktree with submodule entries, and an unborn branch skip the trash. A refused move (for
- * example to a different file system) puts `HEAD` back and falls back to `git worktree remove`, as does each of them. A checkout runs
- * `ovnfs rm --force <name>`.
+ * branch can be deleted. The sweep then runs `git worktree remove` without `--force` on each folder of the trash folder, which also clears
+ * what a stopped run left: git keeps a folder with changes. A locked worktree, a worktree with submodule entries, an unborn branch, and a
+ * trash folder that is not a plain folder skip the trash. A refused move (for example to a different file system) puts `HEAD` back and
+ * falls back to `git worktree remove`, as does each of them. A checkout runs `ovnfs rm --force <name>`.
  *
  * The branch step: a detached `HEAD`, and a checkout branch that only the checkout has, keep nothing. The policy `worktree` keeps the
  * branch. For a checkout, a branch of the main checkout with commits that the checkout does not hold is `not_deleted` with a warning.
@@ -220,6 +244,15 @@ export const planRemove = (
     throw lost;
   }
 
+  if (args["dry-run"] && !args.force && facts.locked !== null) {
+    const reason = facts.locked.trim() && `: ${facts.locked.trim()}`;
+
+    throw new CliError(
+      "git_failed",
+      `${facts.target} is locked${reason}. git worktree remove refuses a locked worktree without --force`
+    );
+  }
+
   const { located } = facts;
   const warnings = [...facts.tabs.warnings];
   const branch = branchStep(config, facts, warnings);
@@ -235,9 +268,13 @@ export const planRemove = (
     warnings,
   };
 
+  const { check, sweep, ...steps } = stepsOf(args, facts);
+
   const planned: RemovePlan = {
     branch,
-    plan: { ...stepsOf(args, facts), result },
+    check,
+    sweep,
+    plan: { ...steps, result },
   };
 
   return planned;

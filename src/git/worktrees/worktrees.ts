@@ -18,7 +18,10 @@ export interface Worktree {
 export const hasSegmentIn = (entry: string, segments: readonly string[]) =>
   entry.split("/").some((segment) => segments.includes(segment));
 
-const HIDDEN_FOLDERS = [".pool", ".trash"];
+const UUID = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u;
+
+/** Tells if `name` is the name of a folder of the trash folder of `remove`: a random UUID. */
+export const isTrashName = (name: string) => UUID.test(name);
 
 const parseWorktree = (record: string, index: number, root: string) => {
   const [first, ...fields] = record.split("\0");
@@ -53,8 +56,8 @@ const parseWorktree = (record: string, index: number, root: string) => {
 
 /**
  * Reads the output of `git worktree list --porcelain -z` of the main checkout `root`, main checkout first. The main checkout has the path
- * `root`, because git gives the git folder for a main checkout that keeps it elsewhere. It drops each worktree in the folder `.pool` or
- * `.trash` of the worktree root `wtDir`.
+ * `root`, because git gives the git folder for a main checkout that keeps it elsewhere. It drops each worktree in the folder `.pool` of the
+ * worktree root `wtDir`, and each folder with a random UUID name in its folder `.trash`.
  */
 export const parseWorktrees = (output: string, root: string, wtDir: string) =>
   output
@@ -62,10 +65,12 @@ export const parseWorktrees = (output: string, root: string, wtDir: string) =>
     .filter((record) => record !== "")
     .map((record, index) => parseWorktree(record, index, root))
     .filter(
-      (worktree) =>
-        worktree.main ||
-        !HIDDEN_FOLDERS.some((name) =>
-          isUnder(worktree.path, path.join(wtDir, name))
+      ({ main, path: dir }) =>
+        main ||
+        !(
+          isUnder(dir, path.join(wtDir, ".pool")) ||
+          (path.dirname(dir) === path.join(wtDir, ".trash") &&
+            isTrashName(path.basename(dir)))
         )
     );
 

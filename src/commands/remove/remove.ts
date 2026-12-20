@@ -12,12 +12,14 @@ import type {
   RemoveResult,
 } from "@/commands/remove/plan.ts";
 import { closeTabs } from "@/commands/remove/tabs.ts";
-import { loadConfig } from "@/config/config.ts";
+import { loadConfig, rebuildableSegments } from "@/config/config.ts";
 import { runPlan } from "@/core/plan.ts";
+import type { BackgroundStep, Step } from "@/core/plan.ts";
 import { CliError, warnOnCliError } from "@/core/proc/proc.ts";
 import { commitIfAny, fetchOrigin, gitAt, isAncestor } from "@/git/git.ts";
 import { defaultBranch, listPullRequests } from "@/github/github.ts";
 import type { GhPullRequest } from "@/github/github.ts";
+import { lostWork, readWork } from "@/worktree/work-to-lose.ts";
 
 const parse = (args: string[]) => {
   const parsed = parseArgs({
@@ -191,10 +193,46 @@ const applyBranch = async (
   return kept;
 };
 
+const planOf = (steps: Step[], background: BackgroundStep[] = []) => ({
+  background,
+  steps,
+  fallback: null,
+  result: null,
+});
+
+const confirmClean = async (
+  facts: RemoveFacts,
+  { back, entry, refuse }: NonNullable<RemovePlan["check"]>,
+  rebuildable: readonly string[]
+) => {
+  const work = await readWork(
+    entry,
+    { removing: "linked" },
+    facts.located.root,
+    rebuildable,
+    false
+  );
+
+  const lost = lostWork(facts.target, "removing", work);
+
+  if (!lost) {
+    return;
+  }
+
+  await runPlan(planOf(back));
+
+  if (work.changes.length === 0) {
+    throw lost;
+  }
+
+  await runPlan(planOf(refuse));
+};
+
 const tearDown = async (
   facts: RemoveFacts,
-  { branch, plan }: RemovePlan,
-  force: boolean
+  { branch, check, plan, sweep }: RemovePlan,
+  force: boolean,
+  rebuildable: readonly string[]
 ) => {
   const { warnings } = plan.result;
   const { located } = facts;
@@ -217,11 +255,17 @@ const tearDown = async (
     if (located.kind === "linked" && force) {
       await forceRemove(located.root, facts.target);
     } else {
-      if (plan.fallback) {
-        mkdirSync(facts.trash.dir, { recursive: true });
+      if (check) {
+        mkdirSync(path.dirname(check.entry), { recursive: true });
       }
 
-      await runPlan(plan);
+      const { used } = await runPlan(plan);
+
+      if (check && used === "steps") {
+        await confirmClean(facts, check, rebuildable);
+      }
+
+      await runPlan(planOf([], sweep));
     }
 
     return await closeTabs(facts.tabs, warnings);
@@ -247,7 +291,9 @@ const tearDown = async (
  * no closed block and `dryRun: true`.
  *
  * A linked worktree moves to the trash folder of the worktree root, and a background `git worktree remove` deletes it, or
- * `git worktree remove` runs at once (see {@link planRemove}). `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
+ * `git worktree remove` runs at once (see {@link planRemove}). After the move, `remove` reads the work to lose of the moved folder again:
+ * work written after the first read moves the folder back with its branch on `HEAD`, and gives the refusal of `git worktree remove` for
+ * changes, or `dirty_worktree` for a hard-to-rebuild ignored file. Nothing starts in the background before that check passes. `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
  * record when git fails or keeps it. A checkout asks the network about its branch before `ovnfs rm --force <name>`, because the merge check
  * reads the checkout. Then `remove` closes the tabs, asks the network about the branch of a linked worktree, and deletes the branch when it
  * still points at the tip that the check tested.
@@ -273,5 +319,10 @@ export const run = async (args: string[]) => {
     };
   }
 
-  return await tearDown(facts, planned, options.force);
+  return await tearDown(
+    facts,
+    planned,
+    options.force,
+    rebuildableSegments(config, facts.origin.github)
+  );
 };

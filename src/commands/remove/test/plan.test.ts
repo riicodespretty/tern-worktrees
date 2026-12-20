@@ -7,6 +7,7 @@ import type { BackgroundStep, Step } from "@/core/plan.ts";
 import { CliError } from "@/core/proc/proc.ts";
 
 type Row = Partial<RemoveFacts> & {
+  dryRun?: boolean;
   force?: boolean;
   teardown?: Teardown;
 };
@@ -19,20 +20,22 @@ const WORK = {
   links: [],
 };
 
+const TRASH = { dir: "/w/.trash", entries: [], next: "/w/.trash/n" };
+
 const BASE: RemoveFacts = {
   base: "main",
   branch: "b",
   fetch: { done: false, warning: null },
   held: false,
   located: { gitDir: "/r/.git/worktrees/b", kind: "linked", root: "/r" },
-  locked: false,
+  locked: null,
   mainTip: "c1",
   merged: null,
   origin: { github: null, present: true, url: "/o" },
   tabs: { busy: [], others: [], own: [], warnings: ["tabs not closed: x"] },
   target: "/w/r/b",
   tip: "c1",
-  trash: { dir: "/w/.trash", entries: [], next: "/w/.trash/n" },
+  trash: TRASH,
   work: WORK,
 };
 
@@ -59,13 +62,14 @@ const line = (step: Step) =>
   ].join(" | ");
 
 const outcome = ({
+  dryRun = false,
   force = false,
   teardown = "worktree+merged-branch",
   ...over
 }: Row) => {
   const args = {
     "close-busy-tabs": false,
-    "dry-run": false,
+    "dry-run": dryRun,
     "keep-tab": false,
     target: "/w/r/b",
     force,
@@ -83,7 +87,11 @@ const outcome = ({
   };
 
   try {
-    const { branch, plan } = planRemove(args, config, { ...BASE, ...over });
+    const { branch, check, plan, sweep } = planRemove(args, config, {
+      ...BASE,
+      ...over,
+    });
+
     const { result } = plan;
     const tested = branch.kind === "ask-remote" ? ` test ${branch.test}` : "";
 
@@ -91,6 +99,14 @@ const outcome = ({
       ...plan.steps.map((step) => `step ${line(step)}`),
       ...(plan.fallback ?? []).map((step) => `fallback ${line(step)}`),
       ...plan.background.map((step) => `background ${text(step)}`),
+      ...(check
+        ? [
+            `check ${check.entry}`,
+            ...check.back.map((step) => `back ${line(step)}`),
+            ...check.refuse.map((step) => `refuse ${line(step)}`),
+          ]
+        : []),
+      ...sweep.map((step) => `sweep ${text(step)}`),
       `branch ${branch.kind} ${"at" in branch ? branch.at : branch.kept}${tested}`,
       `result ${result.branch} deleted=${result.branchDeleted} kept=${result.branchKept} ${result.removed} ${result.repo} ${JSON.stringify(result.warnings)}`,
     ];
@@ -108,12 +124,25 @@ const DETACH =
 const MOVE = "step git -C /r worktree move /w/r/b /w/.trash/n";
 
 const sweep = (entry: string) =>
-  `background (/w/.trash) git --git-dir ${entry}/.git worktree remove --force --force ${entry}`;
+  `sweep (/w/.trash) git --git-dir ${entry}/.git -c status.showUntrackedFiles=all worktree remove ${entry}`;
+
+const CHECK = [
+  "check /w/.trash/n",
+  "back git -C /r worktree move /w/.trash/n /w/r/b",
+  "back git -C /w/r/b symbolic-ref HEAD refs/heads/b",
+  `refuse ${REMOVE}`,
+];
 
 const RESULT =
   'result b deleted=false kept=null /w/r/b /r ["tabs not closed: x"]';
 
-const TRASHED = [DETACH, MOVE, `fallback ${REMOVE}`, sweep("/w/.trash/n")];
+const TRASHED = [
+  DETACH,
+  MOVE,
+  `fallback ${REMOVE}`,
+  ...CHECK,
+  sweep("/w/.trash/n"),
+];
 
 const NOT_HELD =
   "branch b not deleted: the main checkout has commits on it that the checkout does not hold";
@@ -164,11 +193,12 @@ const ROWS: [string, Row, unknown][] = [
   ],
   [
     "a trash folder with entries",
-    { trash: { ...BASE.trash, entries: ["/w/.trash/o"] } },
+    { trash: { ...TRASH, entries: ["/w/.trash/o"] } },
     [
       DETACH,
       MOVE,
       `fallback ${REMOVE}`,
+      ...CHECK,
       sweep("/w/.trash/o"),
       sweep("/w/.trash/n"),
       "branch ask-remote c1 test c1",
@@ -176,14 +206,40 @@ const ROWS: [string, Row, unknown][] = [
     ],
   ],
   [
-    "a locked worktree",
-    { locked: true, trash: { ...BASE.trash, entries: ["/w/.trash/o"] } },
+    "a locked worktree, which git refuses",
+    { locked: "", trash: { ...TRASH, entries: ["/w/.trash/o"] } },
     [
       `step ${REMOVE}`,
       sweep("/w/.trash/o"),
       "branch ask-remote c1 test c1",
       RESULT,
     ],
+  ],
+  [
+    "a dry run of a locked worktree with a reason",
+    { dryRun: true, locked: "in use\n" },
+    new CliError(
+      "git_failed",
+      "/w/r/b is locked: in use. git worktree remove refuses a locked worktree without --force"
+    ),
+  ],
+  [
+    "a dry run of a locked worktree with no reason",
+    { dryRun: true, locked: "" },
+    new CliError(
+      "git_failed",
+      "/w/r/b is locked. git worktree remove refuses a locked worktree without --force"
+    ),
+  ],
+  [
+    "a dry run of a locked worktree with --force",
+    { dryRun: true, force: true, locked: "", work: null },
+    ["branch ask-remote c1 test c1", RESULT],
+  ],
+  [
+    "a trash folder that is not a plain folder",
+    { trash: null },
+    [`step ${REMOVE}`, "branch ask-remote c1 test c1", RESULT],
   ],
   [
     "submodule entries",
@@ -201,6 +257,9 @@ const ROWS: [string, Row, unknown][] = [
     [
       MOVE,
       `fallback ${REMOVE}`,
+      "check /w/.trash/n",
+      "back git -C /r worktree move /w/.trash/n /w/r/b",
+      `refuse ${REMOVE}`,
       sweep("/w/.trash/n"),
       "branch keep null",
       'result null deleted=false kept=null /w/r/b /r ["tabs not closed: x"]',

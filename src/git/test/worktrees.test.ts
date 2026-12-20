@@ -161,14 +161,15 @@ describe(configValues, () => {
 });
 
 describe(parseWorktrees, () => {
-  it("reads each field, keeps the main checkout at root and drops pool and trash worktrees", () => {
+  it("reads each field, keeps the main checkout at root and drops pool worktrees and trash folders with a UUID name", () => {
     const records = [
       "worktree /git\0HEAD aaa\0branch refs/heads/main\0",
       "worktree /wt/a\0HEAD bbb\0detached\0locked\0",
       "worktree /wt/b\0HEAD ccc\0branch refs/heads/feat/x\0locked why\0prunable gitdir file points to non-existent location\0",
       "worktree /wt/.pool/r\0HEAD ddd\0detached\0",
-      "worktree /wt/.trash/u\0HEAD eee\0detached\0",
+      "worktree /wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD eee\0detached\0",
       "worktree /x/.pool/r\0HEAD fff\0detached\0",
+      "worktree /wt/.trash/slug\0HEAD ggg\0detached\0",
       "",
     ];
 
@@ -205,6 +206,14 @@ describe(parseWorktrees, () => {
         locked: null,
         main: false,
         path: "/x/.pool/r",
+        prunable: false,
+      },
+      {
+        branch: null,
+        head: "ggg",
+        locked: null,
+        main: false,
+        path: "/wt/.trash/slug",
         prunable: false,
       },
     ]);
@@ -244,7 +253,7 @@ describe(parseStatus, () => {
 describe("worktree reads", () => {
   const repo = useRepo("plain");
 
-  it("lists the worktrees without those in .pool and .trash, and fails outside a repository", async () => {
+  it("lists the worktrees without the pool and trash folders, keeps those of a repository named .trash, and fails outside a repository", async () => {
     const base = path.join(path.dirname(repo.root), "wt");
     await repo.git("worktree", "add", "-q", "-b", "a", path.join(base, "a"));
     await repo.git(
@@ -259,13 +268,24 @@ describe("worktree reads", () => {
       "add",
       "-q",
       "--detach",
-      path.join(base, ".trash", "u")
+      path.join(base, ".trash", "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c")
+    );
+    await repo.git(
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "s",
+      path.join(base, ".trash", "s")
     );
     const listed = await worktrees(repo.root, base);
     expect(
-      listed.map((worktree) => [worktree.path, worktree.branch])
+      listed
+        .map((worktree) => [worktree.path, worktree.branch])
+        .toSorted(([a], [b]) => String(a).localeCompare(String(b)))
     ).toStrictEqual([
       [repo.root, "main"],
+      [path.join(base, ".trash", "s"), "s"],
       [path.join(base, "a"), "a"],
     ]);
     await expect(

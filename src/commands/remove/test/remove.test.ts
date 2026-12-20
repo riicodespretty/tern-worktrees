@@ -3,13 +3,11 @@ import {
   mkdirSync,
   readdirSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 
 import { useGithubOrigin, useRepo } from "@test/harness/repo.ts";
-import type { Repo } from "@test/harness/repo.ts";
 import {
   background,
   failGit,
@@ -19,67 +17,13 @@ import {
 } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-interface Override {
-  branchDeleted?: boolean;
-  branchKept?: string | null;
-  dryRun?: boolean;
-  warnings?: string[];
-}
-
-const BRANCH = "feature/x";
-const NOT_MERGED = `kept local branch ${BRANCH}: not merged`;
-
-const failed = (code: string, message: string, extra = {}) => ({
-  error: { code, message, ...extra },
-});
-
-const gitCalls = (word: string) =>
-  spawned().filter((call) => call[0] === "git" && call.includes(word));
-
-const useWorktrees = (repo: Repo) => {
-  const root = () => path.join(repo.home, "tern-wt", "worktrees");
-  const wt = (slug = "feature-x") => path.join(root(), "repo", slug);
-  const trash = () => path.join(root(), ".trash");
-
-  const add = async (...from: string[]) => {
-    await repo.git("worktree", "add", "-q", "-b", BRANCH, wt(), ...from);
-
-    return wt();
-  };
-
-  const commitIn = async (dir: string, message = "work") => {
-    await repo.git("-C", dir, "commit", "-q", "--allow-empty", "-m", message);
-
-    const head = await repo.git("-C", dir, "rev-parse", "HEAD");
-
-    return head.trim();
-  };
-
-  const listed = async () => {
-    const porcelain = await repo.git("worktree", "list", "--porcelain");
-
-    return porcelain.split("\n").filter((line) => line.startsWith("worktree "));
-  };
-
-  const hasBranch = async () => {
-    const branches = await repo.git("branch", "--list", BRANCH);
-
-    return branches.trim() !== "";
-  };
-
-  const removed = (over: Override = {}) => ({
-    branch: BRANCH,
-    branchDeleted: true,
-    branchKept: null,
-    closedBlocks: [],
-    removed: wt(),
-    repo: repo.root,
-    warnings: [],
-    ...over,
-  });
-
-  return { add, commitIn, hasBranch, listed, removed, root, trash, wt };
-};
+import {
+  BRANCH,
+  NOT_MERGED,
+  failed,
+  gitCalls,
+  useWorktrees,
+} from "@/commands/remove/test/linked.fixture.ts";
 
 describe("remove of a linked worktree", () => {
   const repo = useRepo("origin");
@@ -364,53 +308,6 @@ describe("remove of a linked worktree", () => {
     expect({ background: background(), listed: await listed() }).toStrictEqual({
       background: [],
       listed: before,
-    });
-  });
-
-  it("clears in the background what a stopped run left in the trash, also of a different repository, and follows no link there", async () => {
-    const other = path.join(path.dirname(repo.root), "other");
-    await repo.git("init", "-q", other);
-    await repo.git("-C", other, "commit", "-q", "--allow-empty", "-m", "i");
-    mkdirSync(trash(), { recursive: true });
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "--detach",
-      path.join(trash(), "left")
-    );
-    await repo.git(
-      "-C",
-      other,
-      "worktree",
-      "add",
-      "-q",
-      "--detach",
-      path.join(trash(), "theirs")
-    );
-    const live = path.join(root(), "repo", "live");
-    await repo.git("worktree", "add", "-q", "--detach", live);
-    symlinkSync(live, path.join(trash(), "link"));
-    writeFileSync(path.join(trash(), "file"), "x");
-
-    await remove(await add());
-    await settle();
-
-    const [others, worktrees] = await Promise.all([
-      repo.git("-C", other, "worktree", "list"),
-      listed(),
-    ]);
-
-    expect({
-      live: existsSync(live),
-      other: others.trim().split("\n").length,
-      trash: readdirSync(trash()).toSorted(),
-      worktrees: worktrees.length,
-    }).toStrictEqual({
-      live: true,
-      other: 1,
-      trash: ["file", "link"],
-      worktrees: 2,
     });
   });
 

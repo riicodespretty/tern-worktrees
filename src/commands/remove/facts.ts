@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import { readTabs } from "@/commands/remove/tabs.ts";
@@ -21,6 +21,7 @@ import {
   linkedMainOf,
   requireCheckoutAt,
 } from "@/git/layout/layout.ts";
+import { isTrashName } from "@/git/worktrees/worktrees.ts";
 import { readOrigin } from "@/github/github.ts";
 import type { Origin } from "@/github/github.ts";
 import {
@@ -52,8 +53,7 @@ export type Located =
  * step deletes: the tip for a linked worktree, and the local branch of the same name in the main checkout for a checkout. `held` tells if
  * `HEAD` of a checkout holds `mainTip`. `base` is the default branch when local data gives it, and `merged` tells if `origin/<base>` holds the
  * tip of a checkout after the `fetch` of its own commits. It is null for a linked worktree: the runner of a linked worktree reads it during the removal.
- * `work` is null with `--force`. `trash` is the trash
- * folder of the worktree root, its folders, and the name of the next one.
+ * `work` is null with `--force`. `locked` is the lock text of a locked linked worktree, else null.
  */
 export interface RemoveFacts {
   located: Located;
@@ -66,11 +66,17 @@ export interface RemoveFacts {
   base: string | null;
   merged: boolean | null;
   fetch: { done: boolean; warning: string | null };
-  locked: boolean;
+  locked: string | null;
   work: Work | null;
   tabs: Tabs;
-  trash: { dir: string; entries: string[]; next: string };
+  trash: Trash;
 }
+
+/**
+ * The trash folder `<worktree root>/.trash`, its folders with a random UUID name, and the name of the next one. It is null when the trash
+ * folder is a symbolic link, is not a folder, or cannot be read: `remove` then does not move a worktree there and does not clear it.
+ */
+export type Trash = { dir: string; entries: string[]; next: string } | null;
 
 const locateLinked = async (wtRoot: WorktreeRoot, target: string) => {
   const root = linkedMainOf(target);
@@ -193,15 +199,33 @@ const localBase = async (root: Promise<string>, origin: Promise<Origin>) => {
 };
 
 const trashOf = (wtRoot: WorktreeRoot) => {
-  const dir = realpathOfExistingPart(path.join(wtRoot.dir, ".trash"));
+  const dir = path.join(realpathOfExistingPart(wtRoot.dir), ".trash");
+  const stat = lstatSync(dir, { throwIfNoEntry: false });
+  const trash: Trash = { dir, entries: [], next: path.join(dir, randomUUID()) };
 
-  const entries = existsSync(dir)
-    ? readdirSync(dir, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => path.join(dir, entry.name))
-    : [];
+  if (!stat) {
+    return trash;
+  }
 
-  return { dir, entries, next: path.join(dir, randomUUID()) };
+  try {
+    trash.entries = readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && isTrashName(entry.name))
+      .map((entry) => path.join(dir, entry.name));
+  } catch {
+    return null;
+  }
+
+  return stat.isDirectory() ? trash : null;
+};
+
+const lockOf = (gitDir: string | null) => {
+  try {
+    return gitDir === null
+      ? null
+      : readFileSync(path.join(gitDir, "locked"), "utf-8");
+  } catch {
+    return null;
+  }
 };
 
 const settled = <T>(result: PromiseSettledResult<T>) => {
@@ -293,8 +317,6 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
     worked,
   ] = settled(rest);
 
-  const lockDir = located.kind === "linked" ? located.gitDir : null;
-
   const facts: RemoveFacts = {
     located,
     target,
@@ -302,7 +324,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
     branch: branchName,
     fetch: { done: fetched, warning: worked?.fetchWarning ?? null },
     held: holds,
-    locked: lockDir !== null && existsSync(path.join(lockDir, "locked")),
+    locked: lockOf(located.kind === "linked" ? located.gitDir : null),
     mainTip: mainCommit,
     merged: inBase,
     origin: found,
