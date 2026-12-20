@@ -68,8 +68,16 @@ export interface RemovePlan {
 const SUBMODULE_REFUSAL =
   "working trees containing submodules cannot be moved or removed";
 
-const keep = (kept: BranchKept | null) => {
+/** The branch step that keeps the branch with `kept`. */
+export const keep = (kept: BranchKept | null) => {
   const step: BranchStep = { kept, kind: "keep" };
+
+  return step;
+};
+
+/** The branch step that deletes the branch while it points at `at`. */
+export const deleteAt = (at: string | null) => {
+  const step: BranchStep = { at, kind: "delete" };
 
   return step;
 };
@@ -101,9 +109,7 @@ const branchStep = (config: Config, facts: RemoveFacts, warnings: string[]) => {
   }
 
   if (config.teardown === "worktree+branch" || facts.merged) {
-    const step: BranchStep = { at: mainTip, kind: "delete" };
-
-    return step;
+    return deleteAt(mainTip);
   }
 
   const step: BranchStep = {

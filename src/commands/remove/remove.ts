@@ -10,7 +10,7 @@ import { parseArgs } from "node:util";
 
 import { gatherRemove } from "@/commands/remove/facts.ts";
 import type { RemoveFacts } from "@/commands/remove/facts.ts";
-import { planRemove } from "@/commands/remove/plan.ts";
+import { deleteAt, keep, planRemove } from "@/commands/remove/plan.ts";
 import type {
   BranchKept,
   BranchStep,
@@ -24,7 +24,6 @@ import type { BackgroundStep, Step } from "@/core/plan.ts";
 import { CliError, warnOnCliError } from "@/core/proc/proc.ts";
 import { commitIfAny, fetchOrigin, gitAt, isAncestor } from "@/git/git.ts";
 import { defaultBranch, listPullRequests } from "@/github/github.ts";
-import type { GhPullRequest } from "@/github/github.ts";
 import { lostWork, readWork } from "@/worktree/work-to-lose.ts";
 
 const parse = (args: string[]) => {
@@ -54,46 +53,17 @@ const parse = (args: string[]) => {
 };
 
 const forceRemove = async (root: string, target: string) => {
-  const removal = await gitAt(root).run([
-    "worktree",
-    "remove",
-    "--force",
-    "--force",
-    target,
-  ]);
+  await gitAt(root).run(["worktree", "remove", "--force", "--force", target]);
 
-  if (removal.status !== 0 || existsSync(target)) {
-    rmSync(target, { force: true, recursive: true });
+  if (existsSync(target)) {
+    rmSync(target, { recursive: true });
     await gitAt(root).run(["worktree", "prune"]);
   }
-};
-
-interface Asked {
-  merged: boolean;
-  warnings: string[];
-}
-
-const inPullRequest = async (
-  pulls: { error: string | null; prs: Pick<GhPullRequest, "headRefOid">[] },
-  site: string,
-  commit: string,
-  asked: Asked
-) => {
-  if (pulls.error !== null) {
-    asked.warnings.push(`merged PR check failed: ${pulls.error}`);
-  }
-
-  const held = await Promise.all(
-    pulls.prs.map(async (pr) => await isAncestor(site, commit, pr.headRefOid))
-  );
-
-  return held.includes(true);
 };
 
 const mergedRemotely = async (facts: RemoveFacts, commit: string) => {
   const { branch, fetch, located, origin } = facts;
   const site = located.kind === "linked" ? located.root : facts.target;
-  const asked: Asked = { merged: false, warnings: [] };
 
   const [fetchWarning, pulls] = await Promise.all([
     fetch.done ? null : fetchOrigin(site, false),
@@ -105,11 +75,11 @@ const mergedRemotely = async (facts: RemoveFacts, commit: string) => {
       ),
   ]);
 
-  asked.warnings.push(...[fetchWarning ?? []].flat());
+  const warnings = [fetchWarning ?? []].flat();
   const refsMoved = !fetch.done && fetchWarning === null;
 
   const byRef = await warnOnCliError(
-    asked.warnings,
+    warnings,
     "merge check failed",
     null,
     async () =>
@@ -121,13 +91,19 @@ const mergedRemotely = async (facts: RemoveFacts, commit: string) => {
       ))
   );
 
-  asked.merged =
-    byRef === true ||
-    (byRef === false &&
-      pulls !== null &&
-      (await inPullRequest(pulls, site, commit, asked)));
+  if (byRef !== false || pulls === null) {
+    return { merged: byRef === true, warnings };
+  }
 
-  return asked;
+  if (pulls.error !== null) {
+    warnings.push(`merged PR check failed: ${pulls.error}`);
+  }
+
+  const held = await Promise.all(
+    pulls.prs.map(async (pr) => await isAncestor(site, commit, pr.headRefOid))
+  );
+
+  return { merged: held.includes(true), warnings };
 };
 
 interface Settled {
@@ -143,10 +119,10 @@ const settle = async (
   const { merged, warnings } = await mergedRemotely(facts, test);
 
   return merged
-    ? ({ lead: [], step: { at, kind: "delete" }, warnings } satisfies Settled)
+    ? ({ lead: [], step: deleteAt(at), warnings } satisfies Settled)
     : ({
         lead: [`kept local branch ${facts.branch}: not merged`],
-        step: { kept: "not_merged", kind: "keep" },
+        step: keep("not_merged"),
         warnings,
       } satisfies Settled);
 };
@@ -161,9 +137,7 @@ const applyBranch = async (
     return step.kept;
   }
 
-  const moved =
-    (await (tipRead ?? commitIfAny(located.root, `refs/heads/${branch}`))) !==
-    step.at;
+  const moved = (await tipRead) !== step.at;
 
   const deletion = moved
     ? null
@@ -202,7 +176,7 @@ const confirmClean = async (
 ) => {
   const work = await readWork(
     entry,
-    { removing: "linked" },
+    located.kind,
     located.root,
     rebuildable,
     "top"
@@ -250,14 +224,11 @@ const tearDown = async (
 
   const early = located.kind === "checkout" ? record(await settling) : null;
 
-  const removeAndClose = async () => {
+  const removeIt = async () => {
     if (located.kind === "linked" && force) {
       await forceRemove(located.root, facts.target);
 
-      return {
-        closedBlocks: await closeTabs(facts.tabs, warnings),
-        tipRead: null,
-      };
+      return null;
     }
 
     if (check) {
@@ -266,15 +237,20 @@ const tearDown = async (
 
     const { used } = await runPlan(plan);
 
-    const tipRead =
-      branch.kind === "delete"
-        ? commitIfAny(located.root, `refs/heads/${facts.branch}`)
-        : null;
+    return used === "steps" ? check : null;
+  };
 
-    const adopted =
-      check && used === "steps"
-        ? await confirmClean(facts, check, rebuildable)
-        : null;
+  const removeAndClose = async () => {
+    const checking = await removeIt();
+
+    const tipRead =
+      branch.kind === "keep"
+        ? null
+        : commitIfAny(located.root, `refs/heads/${facts.branch}`);
+
+    const adopted = checking
+      ? await confirmClean(facts, checking, rebuildable)
+      : null;
 
     await runPlan(planOf([], sweep));
 

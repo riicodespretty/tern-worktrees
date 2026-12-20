@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import type { Answer } from "@test/harness/tools.ts";
-import { fakeTool } from "@test/harness/tools.ts";
+import { failGit, fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 interface Proc {
@@ -135,6 +135,24 @@ describe("remove: tabs", () => {
       expect(existsSync(dir())).toBeTruthy();
     }
   );
+
+  it("puts the warnings of the network merge check of a linked worktree after the warnings of the tab close", async () => {
+    vi.stubEnv("TERN_PANE", "5");
+    useTern({});
+    await repo.git("worktree", "add", "-q", "-b", "b", dir());
+    await repo.git("-C", dir(), "commit", "-q", "--allow-empty", "-m", "b");
+    failGit((args) => args.includes("fetch"), "fatal: offline\n");
+
+    const { json } = await repo.cli("remove", dir());
+
+    expect(json).toMatchObject({
+      warnings: [
+        "kept local branch b: not merged",
+        "block 5 not closed: it runs this tern-wt remove",
+        "fetch failed: fatal: offline",
+      ],
+    });
+  });
 
   it("closes idle shells and a browser block, keeps the pane of this remove open, and names the job of a shell", async () => {
     vi.stubEnv("TERN_PANE", "5");

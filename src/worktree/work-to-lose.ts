@@ -13,8 +13,8 @@ import {
 } from "@/worktree/own-commits/own-commits.ts";
 import { sameFile } from "@/worktree/own-commits/same-file.ts";
 
-/** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
-export type Guarded = "recreating" | { removing: WorktreeKind };
+/** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or the type of the worktree that teardown removes. */
+export type Guarded = "recreating" | WorktreeKind;
 
 /**
  * What {@link readWork} does not read: `offline` does not fetch `origin` in a checkout first, and `top` also skips the submodules, for a
@@ -143,7 +143,7 @@ export const readWork = async (
   rebuildable: readonly string[] | Promise<readonly string[]>,
   scope?: Scope
 ) => {
-  const kind = operation === "recreating" ? null : operation.removing;
+  const kind = operation === "recreating" ? null : operation;
   const root = Promise.resolve(main);
 
   const segments = Promise.resolve(rebuildable).then((more) => [

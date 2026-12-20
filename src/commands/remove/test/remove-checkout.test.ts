@@ -87,15 +87,19 @@ describe("remove of a checkout", () => {
     }
   );
 
-  it("asks the network about the branch of the main checkout with --force, which skips the fetch of its own commits", async () => {
+  it("with --force, fetches origin in the checkout before ovnfs rm and deletes the branch that the fetch shows merged", async () => {
     await repo.git("branch", "feature");
-    fakeOvnfs(repo);
-    await expect(remove(checkout(), "--force")).resolves.toMatchObject({
-      branchKept: "not_merged",
-      warnings: [
-        "kept local branch feature: not merged",
-        expect.stringMatching(/^fetch failed: fatal: 'origin' /u),
-      ],
+    await repo.git("-C", checkout(), "remote", "add", "origin", repo.root);
+    const ovnfs = fakeOvnfs(repo);
+    await expect(remove(checkout(), "--force")).resolves.toStrictEqual(
+      result()
+    );
+    expect({
+      fetches: fetches().map((call) => call[2]),
+      rm: ovnfs.calls.filter(([verb]) => verb === "rm"),
+    }).toStrictEqual({
+      fetches: [checkout()],
+      rm: [["rm", "--force", NAME]],
     });
   });
 
@@ -104,8 +108,13 @@ describe("remove of a checkout", () => {
     fakeOvnfs(repo);
     const kept = await remove(checkout());
 
-    expect({ fetches: fetches().length, kept }).toStrictEqual({
+    expect({
+      fetches: fetches().length,
+      mergeChecks: ancestors().length,
+      kept,
+    }).toStrictEqual({
       fetches: 1,
+      mergeChecks: 2,
       kept: result({
         branchDeleted: false,
         branchKept: "not_merged",

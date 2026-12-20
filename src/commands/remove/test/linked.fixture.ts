@@ -5,6 +5,7 @@ import { spawned } from "@test/harness/tools.ts";
 
 /** The fields of a `remove` result that a test changes. */
 export interface Override {
+  branch?: string | null;
   branchDeleted?: boolean;
   branchKept?: string | null;
   dryRun?: boolean;

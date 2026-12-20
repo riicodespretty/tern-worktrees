@@ -26,6 +26,8 @@ import {
   useWorktrees,
 } from "@/commands/remove/test/linked.fixture.ts";
 
+const leave = async () => await Promise.resolve("");
+
 describe("remove of a linked worktree", () => {
   const repo = useRepo("origin");
 
@@ -91,6 +93,7 @@ describe("remove of a linked worktree", () => {
     const old = await repo.git("rev-parse", "origin/main");
     await repo.git("push", "-q", "origin", `${tip}:refs/heads/main`);
     await repo.git("update-ref", "refs/remotes/origin/main", old.trim());
+    await repo.git("update-ref", "refs/remotes/origin/stale", old.trim());
     await expect(remove(dir)).resolves.toMatchObject(removed());
     expect(gitCalls("fetch")).toHaveLength(1);
 
@@ -104,6 +107,33 @@ describe("remove of a linked worktree", () => {
       })
     );
     await expect(hasBranch()).resolves.toBeTruthy();
+    await expect(
+      repo.git("rev-parse", "--verify", "-q", "refs/remotes/origin/stale")
+    ).resolves.toBe(`${old.trim()}\n`);
+  });
+
+  it("keeps the local merge check when the fetch fails, with its warning", async () => {
+    const dir = await add();
+    await commitIn(dir);
+    failGit((args) => args.includes("fetch"), "fatal: offline\n");
+    await expect(remove(dir)).resolves.toStrictEqual(
+      removed({
+        branchDeleted: false,
+        branchKept: "not_merged",
+        warnings: [NOT_MERGED, "fetch failed: fatal: offline"],
+      })
+    );
+    expect(gitCalls("merge-base")).toHaveLength(1);
+  });
+
+  it("moves a worktree with a detached HEAD to the trash, and keeps every branch", async () => {
+    await repo.git("worktree", "add", "-q", "--detach", wt());
+    const result = await remove(wt());
+
+    expect({ result, trash: readdirSync(trash()).length }).toStrictEqual({
+      result: removed({ branch: null, branchDeleted: false }),
+      trash: 1,
+    });
   });
 
   it.each([
@@ -175,21 +205,21 @@ describe("remove of a linked worktree", () => {
   });
 
   it.each([
-    ["worktree", { branchDeleted: false, branchKept: "policy" }, true],
-    ["worktree+branch", {}, false],
+    ["worktree", { branchDeleted: false, branchKept: "policy" }, true, []],
+    ["worktree+branch", {}, false, ["--verify"]],
   ])(
-    "applies the policy %s with no merge check",
-    async (teardown, over, kept) => {
+    "applies the policy %s with no merge check, and reads the branch tip only to delete it",
+    async (teardown, over, kept, reads) => {
       repo.config({ teardown });
       const dir = await add();
       await commitIn(dir);
       await expect(remove(dir)).resolves.toStrictEqual(removed(over));
       await expect(hasBranch()).resolves.toBe(kept);
       expect(
-        gitVerbs().filter((verb) =>
-          ["merge-base", "symbolic-ref"].includes(verb)
+        ["merge-base", "symbolic-ref", "--verify"].filter(
+          (word) => gitCalls(word).length > 0
         )
-      ).toStrictEqual([]);
+      ).toStrictEqual(reads);
     }
   );
 
@@ -291,20 +321,29 @@ describe("remove of a linked worktree", () => {
     await expect(remove(dir)).resolves.toMatchObject({ removed: dir });
   });
 
+  const lock = async (dir: string) => await repo.git("worktree", "lock", dir);
+
   it.each([
-    ["git removes it", "--no-such-flag", 1],
-    ["git fails", "--force", 1],
-    ["git leaves the folder", "--force", 0],
+    ["git removes it", leave, "--no-such-flag", 1, 0],
+    ["git removes a locked one", lock, "--no-such-flag", 1, 0],
+    ["git fails", leave, "--force", 1, 1],
+    ["git leaves the folder", leave, "--force", 0, 1],
   ])(
     "--force removes work to lose and leaves no folder and no record when %s",
-    async (_name, failing, status) => {
+    async (_name, arrange, failing, status, prunes) => {
       const dir = await add();
       writeFileSync(path.join(dir, "junk.txt"), "x");
+      await arrange(dir);
       failGit((args) => args.includes(failing), "error: busy\n", status);
       await expect(remove(dir, "--force")).resolves.toStrictEqual(removed());
-      expect({ gone: existsSync(dir), listed: await listed() }).toStrictEqual({
+      expect({
+        gone: existsSync(dir),
+        listed: await listed(),
+        prunes: gitCalls("prune").length,
+      }).toStrictEqual({
         gone: false,
         listed: [`worktree ${repo.root}`],
+        prunes,
       });
     }
   );

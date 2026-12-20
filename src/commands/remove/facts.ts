@@ -258,7 +258,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
     ? null
     : readWork(
         target,
-        { removing: kind },
+        kind,
         root,
         origin.then(({ github }) => rebuildableSegments(config, github)),
         online ? undefined : "offline"
