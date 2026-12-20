@@ -142,6 +142,17 @@ local function repos_of_sessions(
 	return repos
 end
 
+-- The first known `cwd` of the entries of `list` that `match` accepts, or nil.
+local function first_known(list: { any }, match: (entry: any) -> boolean): string?
+	for _, entry in ipairs(list) do
+		local cwd = if match(entry) then State.known_cwd(entry.cwd) else nil
+		if cwd ~= nil then
+			return cwd
+		end
+	end
+	return nil
+end
+
 -- The working directory of the pane with the focus: its own, else the one of its agent, else the first known one of
 -- another pane in its tab. Nil when none is known.
 local function focused_cwd(cx: WindowCx): string?
@@ -150,30 +161,14 @@ local function focused_cwd(cx: WindowCx): string?
 		return nil
 	end
 	local pane = cx.session:pane(focused)
-	local cwd = if pane ~= nil then State.known_cwd(pane.cwd) else nil
-	if cwd ~= nil then
-		return cwd
-	end
-	for _, agent in ipairs(cx.agents:list()) do
-		if agent.pane == focused then
-			cwd = State.known_cwd(agent.cwd)
-			if cwd ~= nil then
-				return cwd
-			end
-		end
-	end
 	local tab = if pane ~= nil and pane.tab ~= nil then pane.tab else cx.session:tab_of(focused)
-	if tab ~= nil then
-		for _, other in ipairs(cx.session:panes()) do
-			if other.tab == tab then
-				cwd = State.known_cwd(other.cwd)
-				if cwd ~= nil then
-					return cwd
-				end
-			end
-		end
-	end
-	return nil
+	return (if pane ~= nil then State.known_cwd(pane.cwd) else nil)
+		or first_known(cx.agents:list(), function(agent)
+			return agent.pane == focused
+		end)
+		or first_known(cx.session:panes(), function(other)
+			return tab ~= nil and other.tab == tab
+		end)
 end
 
 -- The repository root that the branch picker opens for: the root of `cwd`, the result of `focused_cwd` at the press,
