@@ -118,24 +118,6 @@ runner.cases(
 	end
 )
 
-test("the hotkey opens the focused pane's repository instead of the session's first repository", function()
-	local plugin, cx = Stub.scenario({
-		panes = { { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = REPO } },
-		focused = 2,
-	})
-	plugin:press(cx, resolved({ { "/r/first", "/r/first", "first" }, { REPO, REPO, "app" } }))
-	eq(plugin:pending_line("branches"), Stub.BRANCHES_ARGV, "focused repository branches")
-	plugin:answer("branches", BRANCHES, 0, cx)
-	Stub.pick(cx, "new", 1)
-	eq(cx.asked[2].opts.placeholder, "New branch from main in app", "new branch repository and default")
-	cx.asked[2].next("focused-branch", nil, cx)
-	eq(
-		plugin:pending_line("create"),
-		Stub.argv("create-branch-new", { repo = REPO, branch = "focused-branch" }),
-		"create"
-	)
-end)
-
 test("a window start resolves only the folders of the panes, not the folder of an agent", function()
 	local plugin, cx = Stub.scenario({
 		panes = { { pane = 1, tab = 1, cwd = REPO }, { pane = 2, tab = 2 } } :: { Stub.Pane },

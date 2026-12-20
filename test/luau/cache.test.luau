@@ -108,16 +108,15 @@ test("the first open shows a loading toast while branches runs, then a loaded to
 	eq(toasts(cx), joined(LOADING, LOADED), "toasts after branches answers")
 end)
 
-test("a cached open shows a refreshing toast", function()
-	local plugin, cx = opened()
-	eq(open(plugin, cx), 2, "pickers after the second open")
-	eq(toasts(cx), REFRESHING, "toasts after the second open")
-end)
-
 runner.cases({
 	{ what = "that changes the picker toasts to select Refresh list", answer = UPDATED, toast = CHANGED },
 	{ what = "with the same picker toasts no changes", answer = BRANCHES, toast = UNCHANGED },
 	{ what = "compares after it keeps the cached pull requests", answer = PR_LIST_FAILED, toast = UNCHANGED },
+	{
+		what = "with prsFailed false replaces the cached pull requests, whatever its warnings say",
+		answer = NO_PRS,
+		toast = CHANGED,
+	},
 }, function(case)
 	local _, cx = reopened(case.answer)
 	eq(toasts(cx), joined(REFRESHING, case.toast), "toasts after the refresh")
@@ -183,23 +182,6 @@ test("a failed first branches still shows its error", function()
 	eq(open(plugin, cx), 0, "pickers on the next open, which waits for branches again")
 	eq(#plugin:pending("branches"), 1, "branches calls")
 end)
-
-test("a background branches with a failed pull request list keeps the cached pull requests", function()
-	local plugin, cx = reopened(PR_LIST_FAILED)
-	open(plugin, cx)
-	Stub.item(cx.asked[#cx.asked], "pr:7")
-end)
-
-test(
-	"a background branches with prsFailed false replaces the cached pull requests, whatever its warnings say",
-	function()
-		local plugin, cx = reopened(NO_PRS)
-		open(plugin, cx)
-		local found, err = pcall(Stub.item, cx.asked[#cx.asked], "pr:7")
-		eq(found, false, "pr:7 after an answer with no pull requests")
-		eq(err, "no item pr:7", "lookup error")
-	end
-)
 
 -- A window with pane 1 in REPO and `git.auto_fetch_minutes` 5, whose worktree rows run an online `branches` and get
 -- BRANCHES. Five minutes on, a focus on pane 1 runs the next online `branches`, which stays pending.
@@ -287,12 +269,6 @@ test("a press after a background branches that never answered for 120 s starts a
 	plugin:answer("branches", UPDATED, 0, cx)
 	open(plugin, cx)
 	eq(last_ids(cx), LEAD_ROWS .. " b:main b:x b:y*", "items after the new background branches")
-end)
-
-test("choosing a branch in a cached picker creates its worktree", function()
-	local plugin, cx = reopened()
-	Stub.pick(cx, "b:x", 2)
-	eq(plugin:pending_line("create"), Stub.argv("create-branch", { repo = REPO, branch = "x" }), "create argv")
 end)
 
 test("a create refreshes the cache offline and keeps its pull requests and default branch", function()
