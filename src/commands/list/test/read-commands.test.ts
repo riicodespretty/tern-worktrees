@@ -198,6 +198,7 @@ describe("branches", () => {
     );
     const run = await repo.cli("branches", "--repo", repo.root, "--offline");
     expect(run.json).toMatchObject({
+      branches: ["e", "main", "o", "t"],
       worktrees: [
         { kind: null, main: true, managed: false, owner: null },
         { branch: "e", kind: "linked", managed: false, owner: null },
@@ -274,6 +275,8 @@ describe("branches and list with ovnfs checkouts", () => {
     const first = await addCheckout("repo-aaa");
     const other = await addCheckout("other-x", path.join(base, "other"));
     await addCheckout("zzz", path.join(base, "third"));
+    const detached = await addCheckout("repo-bbb");
+    await repo.git("-C", detached, "switch", "-q", "--detach");
     await repo.git("-C", first, "switch", "-q", "main");
     await datedCommit(repo, first, "2031-01-01T00:00:00Z");
     await datedCommit(repo, checkout(), "2030-01-01T00:00:00Z");
@@ -284,6 +287,7 @@ describe("branches and list with ovnfs checkouts", () => {
       worktrees: [
         { main: true },
         { branch: "main", kind: "checkout", main: false, path: first },
+        { branch: null, kind: "checkout", path: detached },
         {
           branch: "feature",
           kind: "checkout",
@@ -296,14 +300,21 @@ describe("branches and list with ovnfs checkouts", () => {
     spawned().length = 0;
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: {
-        worktrees: [{ path: other }, { path: first }, { path: checkout() }],
+        worktrees: [
+          { path: other },
+          { path: first },
+          { path: detached },
+          { path: checkout() },
+        ],
       },
     });
     expect(
       gitCalls().filter((call) => call.includes(path.join(base, "third")))
     ).toStrictEqual([]);
     await expect(repo.cli("list", "--repo", repo.root)).resolves.toMatchObject({
-      json: { worktrees: [{ path: first }, { path: checkout() }] },
+      json: {
+        worktrees: [{ path: first }, { path: detached }, { path: checkout() }],
+      },
     });
   });
 
