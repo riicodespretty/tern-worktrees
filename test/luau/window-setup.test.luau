@@ -55,14 +55,14 @@ end, function(case)
 	return `loading the window half runs setup, and an answer with {case.what} toasts "{case.toasts}"`
 end)
 
-test("a failed setup at load toasts Setup failed with its message", function()
-	local message = "/home/u/.local/bin/tern-wt exists and is not a symbolic link"
-	local failed = `\{"error":\{"code":"path_conflict","message":"{message}"}}`
-	eq(toasts_after_setup(failed, 1), "error Setup failed: " .. message, "toasts")
-end)
-
 local FAILED = "error Setup failed: "
 runner.cases({
+	{
+		stdout = '{"error":{"code":"path_conflict","message":"/home/u/.local/bin/tern-wt is not a link"}}',
+		stderr = "",
+		status = 1,
+		toasts = FAILED .. "/home/u/.local/bin/tern-wt is not a link",
+	},
 	{ stdout = "{}", stderr = "", status = 1, toasts = FAILED .. "tern-wt failed" },
 	{ stdout = "{}", stderr = "boom\n", status = 1, toasts = FAILED .. "boom\n" },
 	{ stdout = "", stderr = "", status = -1, toasts = FAILED .. "tern-wt failed" },
@@ -88,12 +88,14 @@ end
 
 local OLD_LINK_TOAST = "info Old skill link at ~/.omp/agent/skills/tern-worktrees"
 
--- `load_with_old_link`, then the pick `id` in its picker and the answer `setup` to it, when set.
+-- `load_with_old_link`, then the pick `id` in its picker. When `setup` is set, checks the `setup` run of Remove and
+-- answers it with `setup`.
 local function picked(id: string?, setup: string?, status: number?): (Stub.Harness, any, { [string]: any })
 	local kv = {}
 	local plugin, cx = load_with_old_link(kv)
 	Stub.pick(cx, id, 1)
 	if setup ~= nil then
+		eq(plugin:pending_line("setup"), Stub.argv("setup-remove-old-skill-link", {}), "setup calls after Remove")
 		plugin:answer("setup", setup, status or 0, cx)
 	end
 	return plugin, cx, kv
@@ -110,18 +112,12 @@ test("a setup answer with the skill link of earlier versions toasts it and asks 
 	eq(table.concat(ids, "; "), "remove Remove the old skill link; keep Keep it", "items")
 end)
 
-test("Remove runs setup with --remove-old-skill-link and toasts the result", function()
-	local kv = {}
-	local plugin, cx = load_with_old_link(kv)
-	Stub.pick(cx, "remove", 1)
-	eq(plugin:pending_line("setup"), Stub.argv("setup-remove-old-skill-link", {}), "setup calls after Remove")
-	plugin:answer("setup", setup_answer("kept", "kept", "setup-old-skill-link-removed"), 0, cx)
-	eq(toast_lines(cx), OLD_LINK_TOAST .. "; info Removed the old skill link", "toasts")
-	eq(#cx.asked, 1, "pickers")
-	eq(kv.keptOldSkillLink, nil, "kept answer")
-end)
-
 runner.cases({
+	{
+		name = "Remove runs setup with --remove-old-skill-link and toasts the result",
+		setup = setup_answer("kept", "kept", "setup-old-skill-link-removed"),
+		toast = "info Removed the old skill link",
+	},
 	{
 		name = "Remove toasts that the link is already gone when setup found none",
 		setup = setup_answer("kept", "kept"),
@@ -134,8 +130,10 @@ runner.cases({
 		toast = "error /home/u/.omp cannot be used",
 	},
 }, function(case)
-	local _, cx = picked("remove", case.setup, case.status)
+	local _, cx, kv = picked("remove", case.setup, case.status)
 	eq(toast_lines(cx), OLD_LINK_TOAST .. "; " .. case.toast, "toasts")
+	eq(#cx.asked, 1, "pickers")
+	eq(kv.keptOldSkillLink, nil, "kept answer")
 end)
 
 test("Keep stores the answer, and a later load shows neither the toast nor the picker", function()
