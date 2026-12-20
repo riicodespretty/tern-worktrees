@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import { CliError } from "@/core/proc/proc.ts";
-import { gitMust, gitRun } from "@/git/git.ts";
+import { git } from "@/git/git.ts";
 
 /**
  * The paths of the submodule entries (mode `160000`) in the index of the worktree at `dir`, once each, relative to `dir`. Throws `git_failed`
@@ -11,7 +11,7 @@ import { gitMust, gitRun } from "@/git/git.ts";
  * @returns The paths of the submodule entries, relative to `dir`.
  */
 export const gitlinks = async (dir: string) => {
-  const output = await gitMust(dir, "ls-files", "-z", "--stage");
+  const output = await git.must(["-C", dir, "ls-files", "-z", "--stage"]);
 
   const links = output
     .split("\0")
@@ -42,26 +42,28 @@ export const recordedSubmoduleCommit = async (
   revision: string,
   sub: string
 ) => {
-  const result = await gitRun(
+  const result = await git.run([
+    "-C",
     dir,
     "ls-tree",
     "--format=%(objectname)",
     revision,
     "--",
-    sub
-  );
+    sub,
+  ]);
 
   const commit = result.stdout.trim();
 
-  const unreached = await gitRun(
+  const unreached = await git.run([
+    "-C",
     path.join(dir, sub),
     "rev-list",
     "-n",
     "1",
     commit,
     "--not",
-    "--all"
-  );
+    "--all",
+  ]);
 
   return unreached.status === 0 && unreached.stdout === "" ? commit : null;
 };

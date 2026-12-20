@@ -1,283 +1,290 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
-import type { Sandbox } from "@test/sandbox.test-utils.ts";
-import {
-  ghDefaultBranchFixture,
-  ghFixture,
-  ghLog,
-  git,
-  prepareRepos,
-  tempDir,
-  tmpRepo,
-  useSandbox,
-} from "@test/sandbox.test-utils.ts";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { useRepo } from "@test/harness/repo.ts";
+import { fakeTool } from "@test/harness/tools.ts";
+import { describe, expect, it } from "vite-plus/test";
 
+import { CliError } from "@/core/proc/proc.ts";
 import {
+  clonePath,
   cloneDestination,
+  cloneRepo,
   defaultBranch,
-  ghMust,
-  ghRun,
-  ghTry,
   listPullRequests,
+  parseNameWithOwner,
   readOrigin,
 } from "@/github/github.ts";
+import { issueBranchName } from "@/github/issue.ts";
 
-let sandbox: Sandbox;
+const FIX = ["bug", "fix", "regression", "hotfix"];
+const ME_APP = { name: "app", owner: "me" };
 
-describe("github helpers", () => {
-  beforeAll(prepareRepos);
+type NameRow = [string, string | null, string[], string[], string];
 
-  beforeEach(() => {
-    sandbox = useSandbox();
-  });
+const NAME_ROWS: NameRow[] = [
+  ["Crash", "Bug", [], FIX, "fix/12-crash"],
+  ...FIX.map(
+    (label) =>
+      [
+        "Crash",
+        "Feature",
+        [label.toUpperCase()],
+        FIX,
+        "fix/12-crash",
+      ] satisfies NameRow
+  ),
+  ["Crash", null, ["Urgent"], ["URGENT"], "fix/12-crash"],
+  ["Crash", null, ["bug"], ["urgent"], "feat/12-crash"],
+  ["Debug startup", "Feature", ["debug"], ["bug"], "feat/12-debug-startup"],
+  ["[UI] The café of the états (#342)", null, [], FIX, "feat/12-cafe-etats"],
+  ["la journée des données", null, [], FIX, "feat/12-la-journee-des-donnees"],
+  ["alpha [UI] beta", null, [], FIX, "feat/12-alpha-ui-beta"],
+  [" \t[UI] alpha", null, [], FIX, "feat/12-alpha"],
+  ["[UI]alpha", null, [], FIX, "feat/12-alpha"],
+  ["alpha(#12)beta", null, [], FIX, "feat/12-alphabeta"],
+  ["Fix the constructor crash", null, [], FIX, "feat/12-fix-constructor-crash"],
+  [`« L'IA » “can't” "stop" #12`, null, [], FIX, "feat/12-lia-cant-stop"],
+  [
+    "a an and for in of on the to dashboard",
+    null,
+    [],
+    FIX,
+    "feat/12-dashboard",
+  ],
+  [
+    "one two three four five six seven",
+    null,
+    [],
+    FIX,
+    "feat/12-one-two-three-four-five",
+  ],
+  [
+    "abcdefghij klmnopqrst uvwxyzabcd efghijk z",
+    null,
+    [],
+    FIX,
+    "feat/12-abcdefghij-klmnopqrst-uvwxyzabcd-efghijk",
+  ],
+  [
+    "abcdefghij klmnopqrst uvwxyzabcd efghijkl z",
+    null,
+    [],
+    FIX,
+    "feat/12-abcdefghij-klmnopqrst-uvwxyzabcd",
+  ],
+  [
+    "... crash@{startup} / then..retry.lock ---",
+    null,
+    [],
+    FIX,
+    "feat/12-crash-startup-then-retry-lock",
+  ],
+  ["Journée cafe\u0301 v2 #34", null, [], [], "feat/12-journee-cafe-v2"],
+  ...[
+    "",
+    "[UI] (#12) #34",
+    "a the of",
+    "!!!",
+    "abcdefghijklmnopqrstuvwxyzabcdefghijklmno",
+  ].map((title) => [title, null, [], FIX, "feat/12"] satisfies NameRow),
+];
 
-  describe(readOrigin, () => {
-    it("gives the GitHub owner and name of a GitHub origin", async () => {
-      const repo = await tmpRepo();
-      await git(
-        repo.dir,
-        "remote",
-        "set-url",
-        "origin",
-        "git@github.com:owner/name.git"
+describe(issueBranchName, () => {
+  it.each(NAME_ROWS)(
+    "names %j with type %s and labels %j",
+    (title, type, labels, fixLabels, expected) => {
+      const issueType = type === null ? null : { name: type };
+      const named = labels.map((name) => ({ name }));
+      expect(issueBranchName(12, title, issueType, named, fixLabels)).toBe(
+        expected
       );
-      await expect(readOrigin(repo.dir)).resolves.toStrictEqual({
-        github: { name: "name", owner: "owner" },
-        present: true,
-      });
-    });
+    }
+  );
+});
 
-    it("gives a present origin without GitHub for a non-GitHub origin", async () => {
-      const repo = await tmpRepo();
-      await git(
-        repo.dir,
-        "remote",
-        "set-url",
-        "origin",
-        "https://gitlab.com/owner/name.git"
+describe(parseNameWithOwner, () => {
+  it.each([[[]], [["a", "b"]], [["nope"]]])(
+    "throws bad_args for %j",
+    (positionals) => {
+      expect(() => parseNameWithOwner("clone", positionals)).toThrow(
+        new CliError("bad_args", "clone needs one <owner/name>")
       );
-      await expect(readOrigin(repo.dir)).resolves.toStrictEqual({
-        github: null,
-        present: true,
-      });
-    });
+    }
+  );
 
-    it("gives present false and a null github without an origin remote", async () => {
-      const repo = await tmpRepo();
-      await git(repo.dir, "remote", "remove", "origin");
-      await expect(readOrigin(repo.dir)).resolves.toStrictEqual({
-        github: null,
-        present: false,
-      });
-    });
+  it("reads one owner and name", () => {
+    expect(parseNameWithOwner("clone", ["me/app"])).toStrictEqual(ME_APP);
+  });
+});
+
+describe("GitHub reads", () => {
+  const repo = useRepo("origin");
+
+  it.each([
+    [
+      "https://github.com/Me/App.git",
+      { github: { name: "App", owner: "Me" }, present: true },
+    ],
+    ["../elsewhere.git", { github: null, present: true }],
+  ])("reads the origin %s", async (url, origin) => {
+    await repo.git("remote", "set-url", "origin", url);
+    await expect(readOrigin(repo.root)).resolves.toStrictEqual(origin);
   });
 
-  describe(ghRun, () => {
-    it("gives the output of gh", async () => {
-      ghFixture(["api", "user"], "me\n");
-      await expect(ghRun("api", "user")).resolves.toStrictEqual({
-        status: 0,
-        stderr: "",
-        stdout: "me\n",
-      });
-      expect(ghLog()).toStrictEqual(["api user"]);
-    });
-
-    it("gives the status and error of gh when it fails", async () => {
-      await expect(ghRun("api", "user")).resolves.toMatchObject({
-        status: 1,
-        stderr: "fake gh: no fixture\n",
-      });
-    });
-  });
-
-  describe(ghTry, () => {
-    it("gives the output of gh and no error", async () => {
-      ghFixture(["api", "user"], "me\n");
-      await expect(ghTry("api", "user")).resolves.toStrictEqual({
-        error: null,
-        stdout: "me\n",
-      });
-      expect(ghLog()).toStrictEqual(["api user"]);
-    });
-
-    it("gives the error of gh, without the white space around it, when gh fails", async () => {
-      await expect(ghTry("api", "user")).resolves.toStrictEqual({
-        error: "fake gh: no fixture",
-        stdout: "",
-      });
-    });
-  });
-
-  describe(ghMust, () => {
-    it("gives the output of gh", async () => {
-      ghFixture(["api", "user"], "me\n");
-      await expect(ghMust("api", "user")).resolves.toBe("me\n");
-    });
-
-    it("raises gh_failed when gh fails", async () => {
-      await expect(ghMust("api", "user")).rejects.toMatchObject({
-        code: "gh_failed",
-        message: "fake gh: no fixture",
-      });
-    });
-  });
-
-  describe(listPullRequests, () => {
-    const repoRef = { name: "name", owner: "owner" };
-
-    it("lists the pull requests that the filters select, with the fields", async () => {
-      ghFixture(
-        [
-          "pr",
-          "list",
-          "--repo",
-          "owner/name",
-          "--state",
-          "open",
-          "--json",
-          "number,title",
-        ],
-        '[{"number":3,"title":"Fix"}]'
-      );
-      await expect(
-        listPullRequests(repoRef, ["--state", "open"], ["number", "title"])
-      ).resolves.toStrictEqual({
-        error: null,
-        prs: [{ number: 3, title: "Fix" }],
-      });
-    });
-
-    it("gives the error of gh and no pull requests when gh fails", async () => {
-      await expect(
-        listPullRequests(repoRef, ["--state", "open"], ["number"])
-      ).resolves.toStrictEqual({ error: "fake gh: no fixture", prs: [] });
+  it("reads no origin without the remote", async () => {
+    await repo.git("remote", "remove", "origin");
+    await expect(readOrigin(repo.root)).resolves.toStrictEqual({
+      github: null,
+      present: false,
     });
   });
 
-  describe(cloneDestination, () => {
-    const repoRef = { name: "x", owner: "me" };
-    let cloneRoot: string;
-    let dest: string;
+  it("gives origin/HEAD, else the GitHub answer, else the current branch", async () => {
+    const gh = fakeTool("gh", () => ({ stdout: "trunk\n" }));
+    await expect(defaultBranch(repo.root, ME_APP)).resolves.toBe("main");
+    await repo.git("remote", "set-head", "origin", "-d");
+    await repo.git("switch", "-q", "-c", "here");
+    await expect(defaultBranch(repo.root, ME_APP)).resolves.toBe("trunk");
+    await expect(defaultBranch(repo.root, null)).resolves.toBe("here");
+    expect(gh.calls).toStrictEqual([
+      [
+        "repo",
+        "view",
+        "me/app",
+        "--json",
+        "defaultBranchRef",
+        "--jq",
+        ".defaultBranchRef.name",
+      ],
+    ]);
+  });
 
-    beforeEach(() => {
-      cloneRoot = tempDir("clones");
-      dest = path.join(cloneRoot, "me", "x");
-      writeFileSync(
-        path.join(sandbox.pluginData, "config.json"),
-        JSON.stringify({ cloneRoot })
-      );
+  it("fails with gh_failed and git_failed when neither answers", async () => {
+    fakeTool("gh", () => ({ status: 1, stderr: "offline\n" }));
+    await repo.git("remote", "set-head", "origin", "-d");
+    await expect(defaultBranch(repo.root, ME_APP)).rejects.toStrictEqual(
+      new CliError("gh_failed", "offline")
+    );
+    await expect(
+      defaultBranch(path.dirname(repo.root), null)
+    ).rejects.toMatchObject({ code: "git_failed" });
+  });
+
+  it("lists the pull requests that the filters select, or gives the gh error", async () => {
+    const gh = fakeTool("gh", (args) =>
+      args.includes("open")
+        ? { stdout: '[{"number":7}]' }
+        : { status: 1, stderr: " down \n" }
+    );
+
+    await expect(
+      listPullRequests(ME_APP, ["--state", "open"], ["number"])
+    ).resolves.toStrictEqual({
+      error: null,
+      prs: [{ number: 7 }],
     });
+    await expect(
+      listPullRequests(ME_APP, [], ["number", "title"])
+    ).resolves.toStrictEqual({ error: "down", prs: [] });
+    expect(gh.calls).toStrictEqual([
+      ["pr", "list", "--repo", "me/app", "--state", "open", "--json", "number"],
+      ["pr", "list", "--repo", "me/app", "--json", "number,title"],
+    ]);
+  });
+});
 
-    it("gives the clone path and a null state when nothing is at the path", async () => {
-      await expect(cloneDestination(repoRef)).resolves.toStrictEqual({
-        root: dest,
-        state: null,
-      });
-    });
+describe("clone paths", () => {
+  const repo = useRepo("plain");
+  const cloneRoot = () => path.join(repo.home, "Developer");
+  const at = (...parts: string[]) => path.join(cloneRoot(), ...parts);
 
-    it("gives the clone path and the clone state when the path holds a clone of the repository", async () => {
-      mkdirSync(dest, { recursive: true });
-      await git(dest, "init", "--quiet");
-      await git(dest, "remote", "add", "origin", "git@github.com:me/x.git");
-      await expect(cloneDestination(repoRef)).resolves.toStrictEqual({
-        root: dest,
-        state: "clone",
-      });
-    });
+  const state = async (owner: string, name: string) => {
+    const found = await clonePath({ name, owner }, cloneRoot());
 
-    it("raises path_conflict when the path holds something else", async () => {
-      mkdirSync(dest, { recursive: true });
-      await expect(cloneDestination(repoRef)).rejects.toMatchObject({
-        code: "path_conflict",
-        extra: { path: dest },
-      });
-    });
+    return found.state;
+  };
 
-    it("raises path_conflict when the path holds a checkout without a GitHub origin", async () => {
-      mkdirSync(dest, { recursive: true });
-      await git(dest, "init", "--quiet");
-      await git(dest, "remote", "add", "origin", "https://gitlab.com/me/x.git");
-      await expect(cloneDestination(repoRef)).rejects.toMatchObject({
-        code: "path_conflict",
-        extra: { path: dest },
-      });
+  const makeClone = async (dir: string, url: string | null) => {
+    await repo.git("clone", "-q", repo.root, dir);
+
+    await (url === null
+      ? repo.git("-C", dir, "remote", "remove", "origin")
+      : repo.git("-C", dir, "remote", "set-url", "origin", url));
+  };
+
+  it("tells a clone of the repository from anything else at the path", async () => {
+    await makeClone(at("me", "app"), "git@github.com:ME/App.git");
+    await makeClone(at("me", "other"), "https://github.com/me/nope.git");
+    await makeClone(at("me", "bare"), null);
+    await makeClone(at("you"), "https://github.com/you/inner");
+    mkdirSync(at("you", "inner"));
+    mkdirSync(at("me", "plain"));
+
+    await expect(
+      Promise.all([
+        state("me", "app"),
+        state("me", "other"),
+        state("me", "bare"),
+        state("you", "inner"),
+        state("me", "plain"),
+        state("me", "gone"),
+      ])
+    ).resolves.toStrictEqual([
+      "clone",
+      "conflict",
+      "conflict",
+      "conflict",
+      "conflict",
+      null,
+    ]);
+  });
+
+  it("uses the clone root of the options file and throws path_conflict on a taken path", async () => {
+    repo.config({ cloneRoot: path.join(repo.home, "src") });
+    mkdirSync(path.join(repo.home, "src", "me", "app"), { recursive: true });
+    const root = path.join(repo.home, "src", "me", "app");
+    await expect(cloneDestination(ME_APP)).rejects.toStrictEqual(
+      new CliError(
+        "path_conflict",
+        `${root} exists and is not a clone of me/app`,
+        { path: root }
+      )
+    );
+    await expect(
+      cloneDestination({ name: "x", owner: "me" })
+    ).resolves.toStrictEqual({
+      root: path.join(repo.home, "src", "me", "x"),
+      state: null,
     });
   });
 
-  describe(defaultBranch, () => {
-    it("reads origin/HEAD", async () => {
-      const repo = await tmpRepo();
-      await repo.pushBranch("trunk/next");
-      await git(repo.dir, "remote", "set-head", "origin", "trunk/next");
-      await expect(
-        defaultBranch(repo.dir, { name: "name", owner: "owner" })
-      ).resolves.toBe("trunk/next");
-      expect(existsSync(sandbox.ghLog)).toBeFalsy();
+  it("reuses a clone, or clones into a new owner folder with gh", async () => {
+    const gh = fakeTool("gh", (args) => {
+      mkdirSync(args[3]);
+
+      return {};
     });
 
-    it("asks GitHub when origin/HEAD is unset", async () => {
-      const repo = await tmpRepo();
-      await git(repo.dir, "remote", "set-head", "origin", "--delete");
-      await git(
-        repo.dir,
-        "remote",
-        "set-url",
-        "origin",
-        "git@github.com:owner/name.git"
-      );
-      ghDefaultBranchFixture("owner/name", "develop");
-      await expect(
-        defaultBranch(repo.dir, { name: "name", owner: "owner" })
-      ).resolves.toBe("develop");
+    await expect(cloneRepo(ME_APP)).resolves.toStrictEqual({
+      cloned: true,
+      root: at("me", "app"),
     });
+    expect(gh.calls).toStrictEqual([
+      ["repo", "clone", "me/app", at("me", "app")],
+    ]);
+    await makeClone(at("me", "lib"), "https://github.com/me/lib");
+    await expect(
+      cloneRepo({ name: "lib", owner: "me" })
+    ).resolves.toStrictEqual({ cloned: false, root: at("me", "lib") });
+    expect(gh.calls).toHaveLength(1);
+  });
 
-    it("raises gh_failed when GitHub does not answer", async () => {
-      const repo = await tmpRepo();
-      await git(repo.dir, "remote", "set-head", "origin", "--delete");
-      await git(
-        repo.dir,
-        "remote",
-        "set-url",
-        "origin",
-        "git@github.com:owner/name.git"
-      );
-      await expect(
-        defaultBranch(repo.dir, { name: "name", owner: "owner" })
-      ).rejects.toMatchObject({
-        code: "gh_failed",
-        message: "fake gh: no fixture",
-      });
-    });
-
-    it("skips GitHub when github is null", async () => {
-      const repo = await tmpRepo();
-      await git(repo.dir, "remote", "set-head", "origin", "--delete");
-      await git(
-        repo.dir,
-        "remote",
-        "set-url",
-        "origin",
-        "git@github.com:owner/name.git"
-      );
-      ghDefaultBranchFixture("owner/name", "develop");
-      await git(repo.dir, "switch", "--quiet", "-c", "work");
-      await expect(defaultBranch(repo.dir, null)).resolves.toBe("work");
-      expect(existsSync(sandbox.ghLog)).toBeFalsy();
-    });
-
-    it("reads origin/HEAD offline", async () => {
-      const repo = await tmpRepo();
-      await git(repo.dir, "switch", "--quiet", "-c", "work");
-      await expect(defaultBranch(repo.dir, null)).resolves.toBe("main");
-    });
-
-    it("raises git_failed outside a repo", async () => {
-      await expect(defaultBranch(tempDir("plain"), null)).rejects.toMatchObject(
-        { code: "git_failed" }
-      );
-    });
+  it("fails with gh_failed when the clone fails", async () => {
+    fakeTool("gh", () => ({ status: 1, stderr: "denied" }));
+    await expect(cloneRepo(ME_APP)).rejects.toStrictEqual(
+      new CliError("gh_failed", "denied")
+    );
+    expect(existsSync(at("me"))).toBeTruthy();
   });
 });

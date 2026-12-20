@@ -24,7 +24,7 @@ import {
 } from "@/config/paths/paths.ts";
 import type { WorktreeRoot } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { currentBranch, gitMust, gitRun } from "@/git/git.ts";
+import { currentBranch, git } from "@/git/git.ts";
 import { checkoutAt, requireCheckoutAt } from "@/git/layout/layout.ts";
 import { readOrigin } from "@/github/github.ts";
 import {
@@ -75,18 +75,19 @@ const removeWorktree = async (
   rebuildable: readonly string[]
 ) => {
   if (force) {
-    const forcedRemoval = await gitRun(
+    const forcedRemoval = await git.run([
+      "-C",
       ctx.root,
       "worktree",
       "remove",
       "--force",
       "--force",
-      ctx.target
-    );
+      ctx.target,
+    ]);
 
     if (forcedRemoval.status !== 0 || existsSync(ctx.target)) {
       rmSync(ctx.target, { force: true, recursive: true });
-      await gitRun(ctx.root, "worktree", "prune");
+      await git.run(["-C", ctx.root, "worktree", "prune"]);
     }
 
     return;
@@ -99,14 +100,15 @@ const removeWorktree = async (
     rebuildable
   );
 
-  const removal = await gitRun(
+  const removal = await git.run([
+    "-C",
     ctx.root,
     "-c",
     "status.showUntrackedFiles=all",
     "worktree",
     "remove",
-    ctx.target
-  );
+    ctx.target,
+  ]);
 
   if (removal.status === 0) {
     return;
@@ -120,7 +122,7 @@ const removeWorktree = async (
     throw new CliError("git_failed", removal.stderr.trim());
   }
 
-  await gitMust(ctx.root, "worktree", "remove", "--force", ctx.target);
+  await git.must(["-C", ctx.root, "worktree", "remove", "--force", ctx.target]);
 };
 
 const resultOf = (

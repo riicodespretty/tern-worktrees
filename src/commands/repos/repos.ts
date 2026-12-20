@@ -2,7 +2,8 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
 import { parseRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { clonePath, ghMust, ghTry } from "@/github/github.ts";
+import { errorOf, lines } from "@/git/git.ts";
+import { clonePath, gh } from "@/github/github.ts";
 
 /** A GitHub repository. `local` is its clone in the clone root, or null when the clone path has no clone of this repository. */
 export interface GithubRepo {
@@ -19,82 +20,60 @@ export interface ReposResult {
   warnings: string[];
 }
 
-interface GhRepo {
-  nameWithOwner: string;
-  isPrivate: boolean;
-  description: string;
-}
-
-interface OwnerRepos {
-  owner: string;
-  repos: GhRepo[];
-}
-
-const listOrgs = async (warnings: string[]) => {
-  const { error, stdout } = await ghTry("org", "list");
-
-  if (error !== null) {
-    warnings.push(`org list failed: ${error}`);
-
-    return [];
-  }
-
-  return stdout.split("\n").filter((org) => org !== "");
-};
-
-const listRepos = async (owner: string, warnings: string[]) => {
-  const { error, stdout } = await ghTry(
-    "repo",
-    "list",
-    owner,
-    "--limit",
-    "200",
-    "--json",
-    "nameWithOwner,isPrivate,description"
-  );
-
-  if (error !== null) {
-    warnings.push(`repo list ${owner} failed: ${error}`);
-
-    return null;
-  }
-
-  // SAFETY: `gh repo list --json` prints an array with the fields it names.
-  return { owner, repos: JSON.parse(stdout) as GhRepo[] } satisfies OwnerRepos;
-};
+type GhRepo = Omit<GithubRepo, "local">;
 
 const localClone = async (cloneRoot: string, text: string) => {
   const repoRef = parseRepoRef(text);
+  const found = repoRef === null ? null : await clonePath(repoRef, cloneRoot);
 
-  if (repoRef === null) {
-    return null;
-  }
-
-  const { root, state } = await clonePath(repoRef, cloneRoot);
-
-  return state === "clone" ? root : null;
+  return found?.state === "clone" ? found.root : null;
 };
 
 /**
- * `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. It looks for at most 8 local clones at the same time.
- * When the repository list of an organization fails, the result does not include that organization and has a warning.
- *
- * @param args - The command-line arguments after `repos`. The command has no flags.
- * @returns The owners, the GitHub repositories with their local clones, and the warnings.
+ * `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. When the repository list
+ * of an organization fails, the result does not include that organization and has a warning.
  */
 export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });
   const { cloneRoot } = loadConfig();
-  const loginOutput = await ghMust("api", "user", "--jq", ".login");
-  const login = loginOutput.trim();
-  const warnings: string[] = [];
-  const orgs = await listOrgs(warnings);
+  const login = await gh.must(["api", "user", "--jq", ".login"]);
+  const orgs = await gh.run(["org", "list"]);
+  const orgError = errorOf(orgs);
+  const warnings = orgError === null ? [] : [`org list failed: ${orgError}`];
 
-  const ownerRepos = await Promise.all(
-    [login, ...orgs].map(async (owner) => await listRepos(owner, warnings))
+  const owners = [
+    login.trim(),
+    ...(orgError === null ? lines(orgs.stdout) : []),
+  ];
+
+  const fields = "nameWithOwner,isPrivate,description";
+
+  const lists = await Promise.all(
+    owners.map(async (owner) => {
+      const result = await gh.run([
+        "repo",
+        "list",
+        owner,
+        "--limit",
+        "200",
+        "--json",
+        fields,
+      ]);
+
+      const error = errorOf(result);
+
+      if (error !== null) {
+        warnings.push(`repo list ${owner} failed: ${error}`);
+
+        return null;
+      }
+
+      // SAFETY: `gh repo list --json` prints an array with the fields it names.
+      return { owner, repos: JSON.parse(result.stdout) as GhRepo[] };
+    })
   );
 
-  const listed = ownerRepos.filter((entry) => entry !== null);
+  const listed = lists.filter((entry) => entry !== null);
 
   const repos = await Promise.all(
     listed

@@ -15,14 +15,7 @@ import path from "node:path";
 import { ternWtHome } from "@/config/paths/paths.ts";
 import { CliError, run } from "@/core/proc/proc.ts";
 import { heldCommits } from "@/git/commits/history.ts";
-import {
-  commitOf,
-  gitMust,
-  gitRun,
-  hasRef,
-  isAncestor,
-  originFetches,
-} from "@/git/git.ts";
+import { commitOf, git, hasRef, isAncestor, originFetches } from "@/git/git.ts";
 import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
@@ -326,13 +319,14 @@ export interface LeftPlace {
 }
 
 const commitOnlyInCheckout = async (dir: string, main: string, ref: string) => {
-  const own = await gitRun(
+  const own = await git.run([
+    "-C",
     dir,
     "rev-parse",
     "--verify",
     "--quiet",
-    `${ref}^{commit}`
-  );
+    `${ref}^{commit}`,
+  ]);
 
   if (own.status !== 0) {
     return null;
@@ -350,12 +344,13 @@ const copyStartRef = async (
   start: string,
   fetched: boolean
 ) => {
-  const printed = await gitMust(
+  const printed = await git.must([
+    "-C",
     main,
     "rev-parse",
     "--symbolic-full-name",
-    start
-  );
+    start,
+  ]);
 
   const ref = printed.trim();
 
@@ -367,13 +362,20 @@ const copyStartRef = async (
   const force = only === null ? "+" : "";
 
   try {
-    await gitMust(dir, "fetch", "--no-tags", main, `${force}${ref}:${ref}`);
+    await git.must([
+      "-C",
+      dir,
+      "fetch",
+      "--no-tags",
+      main,
+      `${force}${ref}:${ref}`,
+    ]);
   } catch (error) {
     if (only === null) {
       throw error;
     }
 
-    // SAFETY: `gitMust` throws a CliError only.
+    // SAFETY: `git.must` throws a CliError only.
     throw withRecovery(
       error as CliError,
       `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`
@@ -427,7 +429,7 @@ export const finishLeft = async (
   const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
 
   if (hasOwn && place.isNew) {
-    await gitMust(dir, "branch", "-D", "--", place.branch);
+    await git.must(["-C", dir, "branch", "-D", "--", place.branch]);
   }
 
   if (!hasOwn || place.isNew) {
@@ -436,10 +438,10 @@ export const finishLeft = async (
     return [];
   }
 
-  await gitMust(dir, "switch", "--quiet", place.branch);
+  await git.must(["-C", dir, "switch", "--quiet", place.branch]);
 
   if (await isAncestor(dir, "HEAD", commit)) {
-    await gitMust(dir, "merge", "--ff-only", "--quiet", commit);
+    await git.must(["-C", dir, "merge", "--ff-only", "--quiet", commit]);
 
     return [];
   }

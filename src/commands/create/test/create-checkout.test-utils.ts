@@ -13,7 +13,7 @@ import {
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 
 import { must } from "@/core/proc/proc.ts";
-import { gitRun } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 /** The sandbox, the repository and the ovnfs mount of a checkout test. */
 export interface CheckoutSetup {
@@ -96,12 +96,13 @@ export const localBranches = async () =>
  * @returns The upstream with a line break, or null when the branch has none.
  */
 export const upstream = async (dir: string, branch: string) => {
-  const result = await gitRun(
+  const result = await gitTool.run([
+    "-C",
     dir,
     "rev-parse",
     "--abbrev-ref",
-    `${branch}@{upstream}`
-  );
+    `${branch}@{upstream}`,
+  ]);
 
   return result.status === 0 ? result.stdout : null;
 };

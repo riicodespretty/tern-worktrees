@@ -24,7 +24,7 @@ import {
   setUpCheckout,
   upstream,
 } from "@/commands/create/test/create-checkout.test-utils.ts";
-import { gitRun } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let repo: RepoFixture;
 
@@ -98,7 +98,7 @@ describe("create command with ovnfs", () => {
         });
         await expect(commit(dir, "HEAD")).resolves.toBe(head);
         await expect(
-          gitRun(dir, "symbolic-ref", "--quiet", "HEAD")
+          gitTool.run(["-C", dir, "symbolic-ref", "--quiet", "HEAD"])
         ).resolves.toMatchObject({ status: 1 });
         expect(ovnfsNews()).toHaveLength(1);
       }
@@ -141,13 +141,14 @@ describe("create command with ovnfs", () => {
       await expect(headName(dir)).resolves.toBe("feature/y");
       await expect(upstream(dir, "feature/y")).resolves.toBe("origin/main\n");
       await expect(
-        gitRun(
+        gitTool.run([
+          "-C",
           repo.dir,
           "rev-parse",
           "--verify",
           "--quiet",
-          "refs/heads/feature/y"
-        )
+          "refs/heads/feature/y",
+        ])
       ).resolves.toMatchObject({ status: 1 });
     });
 

@@ -5,7 +5,7 @@ import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
 import {
   cloneDestination,
   cloneRepo,
-  ghMust,
+  gh,
   parseNameWithOwner,
 } from "@/github/github.ts";
 
@@ -39,13 +39,13 @@ export const run = async (args: string[]) => {
   }
 
   await cloneDestination(repoRef);
-  await ghMust(
+  await gh.must([
     "repo",
     "create",
     nameWithOwner(repoRef),
     `--${visibility}`,
-    "--add-readme"
-  );
+    "--add-readme",
+  ]);
   const { root } = await cloneRepo(repoRef);
 
   return {

@@ -32,7 +32,7 @@ import {
 
 import { cliJson } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
-import { gitRun } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let sandbox: Sandbox;
 let repo: RepoFixture;
@@ -128,12 +128,13 @@ describe("create command", () => {
         "feature/local"
       );
 
-      const merge = await gitRun(
+      const merge = await gitTool.run([
+        "-C",
         repo.dir,
         "config",
         "--get",
-        "branch.feature/local.merge"
-      );
+        "branch.feature/local.merge",
+      ]);
 
       expect(merge).toStrictEqual({ status: 1, stderr: "", stdout: "" });
     });

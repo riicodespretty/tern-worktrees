@@ -16,7 +16,7 @@ import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { must } from "@/core/proc/proc.ts";
-import { gitRun } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
 const AS_ROOT = process.getuid?.() === 0;
@@ -432,7 +432,7 @@ describe("work to lose with submodules", () => {
         `160000,${theirs.trim()},vendor`
       );
       await git(checkout, "commit", "--quiet", "-m", "pin theirs");
-      await gitRun(checkout, "merge", "--quiet", "main");
+      await gitTool.run(["-C", checkout, "merge", "--quiet", "main"]);
       writeFiles(checkout, { "vendor/notes.md": "notes\n" });
 
       const error = await rejection(

@@ -28,7 +28,7 @@ import {
   url,
   VIEW,
 } from "@/commands/create/test/create-issue.test-utils.ts";
-import { gitSucceeds } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let repo: RepoFixture;
 let cloneRoot = "";
@@ -356,12 +356,13 @@ describe("create --issue", () => {
         )
       ).resolves.toBe(`${url}\n`);
       await expect(
-        gitSucceeds(
+        gitTool.ok([
+          "-C",
           repo.dir,
           "config",
           "--get",
-          "branch.fix/342-fix-broken-picker.ternIssue"
-        )
+          "branch.fix/342-fix-broken-picker.ternIssue",
+        ])
       ).resolves.toBeFalsy();
     });
 

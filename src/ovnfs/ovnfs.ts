@@ -7,7 +7,7 @@ import {
   realpathOfExistingPart,
 } from "@/config/paths/paths.ts";
 import { CliError, isJsonObject, isString, must } from "@/core/proc/proc.ts";
-import { currentBranch, gitMust } from "@/git/git.ts";
+import { currentBranch, git as gitTool } from "@/git/git.ts";
 import { findExecutable } from "@/omp/omp.ts";
 
 /** A checkout that `ovnfs ls --json` lists: its name, its path in the ovnfs mount, `source`, the folder that it was opened on, and `git`, true for a git checkout. */
@@ -210,7 +210,9 @@ export interface CheckoutHead {
 
 const headTime = async (dir: string) => {
   try {
-    return Number(await gitMust(dir, "log", "-1", "--format=%ct", "HEAD"));
+    return Number(
+      await gitTool.must(["-C", dir, "log", "-1", "--format=%ct", "HEAD"])
+    );
   } catch {
     return 0;
   }

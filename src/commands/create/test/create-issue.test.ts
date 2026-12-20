@@ -16,7 +16,7 @@ import {
   VIEW,
   view,
 } from "@/commands/create/test/create-issue.test-utils.ts";
-import { gitSucceeds } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let repo: RepoFixture;
 
@@ -44,12 +44,13 @@ describe("create --issue", () => {
         git(repo.dir, "worktree", "list", "--porcelain")
       ).resolves.not.toContain("fix-342");
       await expect(
-        gitSucceeds(
+        gitTool.ok([
+          "-C",
           repo.dir,
           "config",
           "--get-regexp",
-          String.raw`\.ternIssue$`
-        )
+          String.raw`\.ternIssue$`,
+        ])
       ).resolves.toBeFalsy();
       expect(ghLog()).toStrictEqual([VIEW]);
     });

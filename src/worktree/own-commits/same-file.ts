@@ -1,7 +1,7 @@
 import { closeSync, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import path from "node:path";
 
-import { filesIn } from "@/git/folder-files.ts";
+import { filesIn } from "@/git/worktrees/worktrees.ts";
 
 const COMPARE_CHUNK = 64 * 1024;
 

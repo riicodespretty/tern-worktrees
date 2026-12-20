@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { gitMust, gitRun } from "@/git/git.ts";
+import { git } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
@@ -99,13 +99,14 @@ const moveOrClear = async (
   target: RelocateTarget,
   existing: Worktree
 ) => {
-  const moved = await gitRun(
+  const moved = await git.run([
+    "-C",
     site.root,
     "worktree",
     "move",
     existing.path,
-    target.path
-  );
+    target.path,
+  ]);
 
   if (moved.status === 0) {
     return null;
@@ -125,14 +126,15 @@ const moveOrClear = async (
 
   await afterStaging(carry, async () => {
     copyAll(existing.path, carry.staging, carry.files);
-    await gitMust(
+    await git.must([
+      "-C",
       site.root,
       "worktree",
       "remove",
       "--force",
       "--force",
-      existing.path
-    );
+      existing.path,
+    ]);
   });
   const [refusal] = moved.stderr.split("\n");
 
@@ -184,7 +186,7 @@ export const relocate = async (
   const lockReason = existing.locked;
 
   if (lockReason !== null) {
-    await gitMust(site.root, "worktree", "unlock", existing.path);
+    await git.must(["-C", site.root, "worktree", "unlock", existing.path]);
   }
 
   let cleared: Cleared | null;
@@ -193,14 +195,15 @@ export const relocate = async (
     cleared = await moveOrClear(site, target, existing);
   } catch (error) {
     if (lockReason !== null) {
-      await gitMust(
+      await git.must([
+        "-C",
         site.root,
         "worktree",
         "lock",
         "--reason",
         lockReason,
-        existing.path
-      );
+        existing.path,
+      ]);
     }
 
     throw error;

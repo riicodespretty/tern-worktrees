@@ -12,7 +12,7 @@ import {
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { rejection } from "@/cli/test/cli.test-utils.ts";
-import { gitSucceeds } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
 
 const commitIn = async (dir: string) => {
@@ -98,13 +98,14 @@ describe("work to lose", () => {
         rejection(guardWorkToLose(dir, { removing: "checkout" }, main, []))
       ).resolves.toMatchObject({ extra: { changes: [`unpushed ${commit}`] } });
       await expect(
-        gitSucceeds(
+        gitTool.ok([
+          "-C",
           dir,
           "rev-parse",
           "--verify",
           "--quiet",
-          "refs/remotes/origin/feat"
-        )
+          "refs/remotes/origin/feat",
+        ])
       ).resolves.toBeFalsy();
     });
 

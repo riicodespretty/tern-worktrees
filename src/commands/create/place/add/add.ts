@@ -15,11 +15,11 @@ import {
 } from "@/config/paths/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
-import { gitMust, gitRun, hasRef, requireBranchName } from "@/git/git.ts";
+import { git, hasRef, requireBranchName } from "@/git/git.ts";
 import { requireLinkable } from "@/git/layout/layout.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
-import { defaultBranch, ghMust, ghMustWith } from "@/github/github.ts";
+import { defaultBranch, gh } from "@/github/github.ts";
 import type { GhPullRequest } from "@/github/github.ts";
 import { chooseIssueBranch } from "@/github/issue.ts";
 import { ompWorktreeAdd } from "@/omp/omp.ts";
@@ -31,15 +31,15 @@ const pullRequestTarget = async (ctx: Context, pr: string) => {
     throw badArgs("--pr needs a GitHub origin");
   }
 
-  const view = await ghMust(
+  const view = await gh.must([
     "pr",
     "view",
     pr,
     "--repo",
     nameWithOwner(repoRef),
     "--json",
-    "number,headRefName,isCrossRepository"
-  );
+    "number,headRefName,isCrossRepository",
+  ]);
 
   // SAFETY: `gh pr view --json` prints the fields that its `--json` flag names.
   const { headRefName, isCrossRepository } = JSON.parse(view) as Pick<
@@ -192,7 +192,8 @@ const addArgs = (spec: AddSpec) => [
 
 const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
   if (ctx.clone === null) {
-    await gitMust(
+    await git.must([
+      "-C",
       ctx.root,
       "worktree",
       "add",
@@ -200,8 +201,8 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
       ...addArgs(spec),
       "--",
       target.path,
-      spec.start
-    );
+      spec.start,
+    ]);
 
     return;
   }
@@ -218,13 +219,14 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
     return;
   }
 
-  await gitMust(
+  await git.must([
+    "-C",
     ctx.root,
     "branch",
     ...(spec.track ? ["--track"] : []),
     spec.newBranch,
-    spec.start
-  );
+    spec.start,
+  ]);
 
   try {
     ctx.warnings.push(
@@ -234,7 +236,7 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
       ]))
     );
   } catch (error) {
-    await gitMust(ctx.root, "branch", "-D", spec.newBranch);
+    await git.must(["-C", ctx.root, "branch", "-D", spec.newBranch]);
     throw error;
   }
 };
@@ -270,16 +272,19 @@ export const addWorktree = async (ctx: Context, target: Target) => {
   }
 
   try {
-    await ghMustWith(
-      { cwd: target.path },
-      "pr",
-      "checkout",
-      target.forkPr,
-      "--branch",
-      target.branch
+    await gh.must(
+      ["pr", "checkout", target.forkPr, "--branch", target.branch],
+      { cwd: target.path }
     );
   } catch (error) {
-    await gitMust(ctx.root, "worktree", "remove", "--force", target.path);
+    await git.must([
+      "-C",
+      ctx.root,
+      "worktree",
+      "remove",
+      "--force",
+      target.path,
+    ]);
     throw error;
   }
 };
@@ -333,12 +338,13 @@ export const reuseOmpPrCheckout = async (
     return null;
   }
 
-  const headRef = await gitRun(
+  const headRef = await git.run([
+    "-C",
     ctx.root,
     "config",
     "--get",
-    `branch.${branch}.ompPrHeadRef`
-  );
+    `branch.${branch}.ompPrHeadRef`,
+  ]);
 
   return headRef.status !== 0 || headRef.stdout.trim() === target.branch
     ? placedOn(branch, {

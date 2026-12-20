@@ -33,19 +33,20 @@ import {
   setTeardown,
   setUpRemoval,
 } from "@/commands/remove/test/remove.test-utils.ts";
-import { gitSucceeds } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let sandbox: Sandbox;
 let repo: RepoFixture;
 
 const hasBranch = async (branch: string) =>
-  await gitSucceeds(
+  await gitTool.ok([
+    "-C",
     repo.dir,
     "rev-parse",
     "--verify",
     "--quiet",
-    `refs/heads/${branch}`
-  );
+    `refs/heads/${branch}`,
+  ]);
 
 const addUnmerged = async () => {
   const dir = await addFeature();

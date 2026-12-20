@@ -6,9 +6,9 @@ import {
   repoKey,
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { gitMust, gitRun, requireBranchName } from "@/git/git.ts";
+import { git, requireBranchName } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout/layout.ts";
-import { clonePath, ghMust, readOrigin } from "@/github/github.ts";
+import { clonePath, gh, readOrigin } from "@/github/github.ts";
 import { checkoutsByBranch, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
@@ -190,15 +190,15 @@ const resolveIssue = async (
 };
 
 const readIssue = async (input: IssueInput) => {
-  const json = await ghMust(
+  const json = await gh.must([
     "issue",
     "view",
     input.number,
     "--repo",
     nameWithOwner(input.repo),
     "--json",
-    "number,title,labels,issueType,state"
-  );
+    "number,title,labels,issueType,state",
+  ]);
 
   // SAFETY: `gh issue view --json` prints the fields that its `--json` flag names.
   const view = JSON.parse(json) as IssueView;
@@ -217,13 +217,14 @@ const issueBranches = async (
   root: string,
   checkouts: readonly OvnfsCheckout[]
 ) => {
-  const output = await gitMust(
+  const output = await git.must([
+    "-C",
     root,
     "for-each-ref",
     "--format=%(refname)",
     "refs/heads",
-    "refs/remotes/origin"
-  );
+    "refs/remotes/origin",
+  ]);
 
   const refs = output
     .split("\n")
@@ -253,12 +254,13 @@ const namesIssue = (ternIssue: string, input: IssueInput) => {
 };
 
 const ternIssueOf = async (dir: string, branch: string) => {
-  const result = await gitRun(
+  const result = await git.run([
+    "-C",
     dir,
     "config",
     "--get",
-    `branch.${branch}.ternIssue`
-  );
+    `branch.${branch}.ternIssue`,
+  ]);
 
   if (result.status === 1) {
     return null;
@@ -371,7 +373,13 @@ export const recordIssue = async (
   branch: string
 ) => {
   const { created } = source.issue;
-  await gitMust(dir, "config", `branch.${branch}.ternIssue`, created.url);
+  await git.must([
+    "-C",
+    dir,
+    "config",
+    `branch.${branch}.ternIssue`,
+    created.url,
+  ]);
 
   return { issue: created };
 };

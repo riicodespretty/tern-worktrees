@@ -1,7 +1,7 @@
 import { warnOnCliError } from "@/commands/remove/context.ts";
 import type { BranchKept, Context } from "@/commands/remove/context.ts";
 import type { Teardown } from "@/config/config.ts";
-import { commitIfAny, fetchOrigin, gitRun, isAncestor } from "@/git/git.ts";
+import { commitIfAny, fetchOrigin, git, isAncestor } from "@/git/git.ts";
 import { defaultBranch, listPullRequests } from "@/github/github.ts";
 
 interface MergeSite {
@@ -90,7 +90,14 @@ const keepBranch = (ctx: Context, branch: string, reason: string) => {
 };
 
 const deleteBranch = async (ctx: Context, branch: string) => {
-  const deletion = await gitRun(ctx.root, "branch", "-D", "--", branch);
+  const deletion = await git.run([
+    "-C",
+    ctx.root,
+    "branch",
+    "-D",
+    "--",
+    branch,
+  ]);
 
   return deletion.status === 0
     ? null

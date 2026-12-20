@@ -45,20 +45,21 @@ import {
   setTeardown,
   setUpCheckoutRemoval,
 } from "@/commands/remove/test/remove-checkout.test-utils.ts";
-import { gitSucceeds } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let sandbox: Sandbox;
 let repo: RepoFixture;
 let mount: string;
 
 const hasBranch = async (branch: string) =>
-  await gitSucceeds(
+  await gitTool.ok([
+    "-C",
     repo.dir,
     "rev-parse",
     "--verify",
     "--quiet",
-    `refs/heads/${branch}`
-  );
+    `refs/heads/${branch}`,
+  ]);
 
 const mainBranch = async () => {
   await git(
@@ -234,7 +235,13 @@ describe("remove a checkout", () => {
         JSON.stringify([{ headRefOid: head.trim() }])
       );
       await expect(
-        gitSucceeds(repo.dir, "cat-file", "-e", `${head.trim()}^{commit}`)
+        gitTool.ok([
+          "-C",
+          repo.dir,
+          "cat-file",
+          "-e",
+          `${head.trim()}^{commit}`,
+        ])
       ).resolves.toBeFalsy();
       await expect(run([dir])).resolves.toMatchObject({
         branchDeleted: true,

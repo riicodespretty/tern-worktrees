@@ -6,9 +6,12 @@ import { loadConfig } from "@/config/config.ts";
 import { worktreeOwner, worktreeRoot } from "@/config/paths/paths.ts";
 import type { WorktreeKind, WorktreeRoot } from "@/config/paths/paths.ts";
 import type { CliError } from "@/core/proc/proc.ts";
-import { currentBranch } from "@/git/git.ts";
-import { checkoutAt, repoRoot, requireRepoRoot } from "@/git/layout/layout.ts";
-import { changedFileCount } from "@/git/worktrees/worktrees.ts";
+import {
+  linkedMainOf,
+  repoRoot,
+  requireRepoRoot,
+} from "@/git/layout/layout.ts";
+import { worktreeStatus } from "@/git/worktrees/worktrees.ts";
 import {
   checkoutBackend,
   checkoutMount,
@@ -56,7 +59,7 @@ const subdirs = (dir: string) => {
     : [];
 
   return entries
-    .filter((entry) => entry.isDirectory())
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
     .map((entry) => path.join(dir, entry.name))
     .toSorted((left, right) => left.localeCompare(right, "en"));
 };
@@ -75,8 +78,7 @@ const readEntry = async (
   owner: "tern" | "omp",
   kind: WorktreeKind
 ) => {
-  const branch = await currentBranch(dir);
-  const { count: changed, error } = await changedFileCount(dir);
+  const { branch, count: changed, error } = await worktreeStatus(dir);
   const dirty = changed > 0;
 
   return {
@@ -95,19 +97,14 @@ const readEntry = async (
 };
 
 const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean) => {
-  const checkout = await checkoutAt(dir);
+  const main = linkedMainOf(dir);
+  const owner = main === null ? null : worktreeOwner(root, main, dir);
 
-  if (checkout?.role !== "linked") {
+  if (main === null || owner === null || (owner === "omp" && !all)) {
     return null;
   }
 
-  const owner = worktreeOwner(root, checkout.main, dir);
-
-  if (owner === null || (owner === "omp" && !all)) {
-    return null;
-  }
-
-  return await readEntry(dir, checkout.main, owner, "linked");
+  return await readEntry(dir, main, owner, "linked");
 };
 
 const mainCheckoutsOf = async (all: readonly OvnfsCheckout[]) => {
@@ -180,7 +177,8 @@ const readCheckoutRoot = async (
  * contains `dir`. A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
  * It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
  *
- * It reads each worktree with one git process at a time, and at most 8 git processes run (D19). When git cannot count the changed files of a worktree, for example because a submodule has a broken `.git` file, the
+ * It reads each linked worktree with one `git status` and its main checkout from its `.git` file. It skips each folder with a name that starts
+ * with `.`. When git cannot count the changed files of a worktree, for example because a submodule has a broken `.git` file, the
  * worktree stays in the list with the count that does not include the submodules, and gets a warning. Without `--repo`, it runs git only for
  * an ovnfs checkout with a name that starts with the folder name of its source and `-`. When `ovnfs status` fails, `checkoutRoot` is the
  * folder of the first checkout, or null when there is none, with a warning that starts with `ovnfs status failed:`.

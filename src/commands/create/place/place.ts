@@ -16,9 +16,9 @@ import type {
 import { rebuildableSegments } from "@/config/config.ts";
 import { isUnder, worktreeOwner } from "@/config/paths/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
-import { gitMust } from "@/git/git.ts";
+import { git } from "@/git/git.ts";
 import { worktrees } from "@/git/worktrees/worktrees.ts";
-import { ghMustWith } from "@/github/github.ts";
+import { gh } from "@/github/github.ts";
 import {
   finishLeft,
   holdCheckout,
@@ -60,14 +60,10 @@ const placeCheckout = async (ctx: Context, bin: string, target: Target) =>
 
       const step = async (at: string) => {
         await (target.forkPr === null
-          ? gitMust(at, "switch", ...switchArgs(spec))
-          : ghMustWith(
-              { cwd: at },
-              "pr",
-              "checkout",
-              target.forkPr,
-              "--branch",
-              target.branch
+          ? git.must(["-C", at, "switch", ...switchArgs(spec)])
+          : gh.must(
+              ["pr", "checkout", target.forkPr, "--branch", target.branch],
+              { cwd: at }
             ));
       };
 
@@ -143,7 +139,7 @@ export const placeWorktree = async (
   const existing = listed.find((worktree) => worktree.branch === target.branch);
 
   if (existing?.prunable === true) {
-    await gitMust(ctx.root, "worktree", "remove", existing.path);
+    await git.must(["-C", ctx.root, "worktree", "remove", existing.path]);
   }
 
   if (!existing || existing.prunable) {

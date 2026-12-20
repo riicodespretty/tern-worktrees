@@ -1,7 +1,7 @@
-import { gitMustWith, gitMust, gitSucceeds, lines } from "@/git/git.ts";
+import { git, lines } from "@/git/git.ts";
 
 const hasCommit = async (dir: string, commit: string) =>
-  await gitSucceeds(dir, "cat-file", "-e", `${commit}^{commit}`);
+  await git.ok(["-C", dir, "cat-file", "-e", `${commit}^{commit}`]);
 
 /**
  * The short hashes of the commits of `HEAD` and of the local branches of the repository at `dir` that no remote branch holds and no commit of
@@ -22,7 +22,8 @@ export const unpushedCommits = async (
   );
 
   return lines(
-    await gitMust(
+    await git.must([
+      "-C",
       dir,
       "rev-list",
       "--abbrev-commit",
@@ -30,8 +31,8 @@ export const unpushedCommits = async (
       "--branches",
       "--not",
       "--remotes",
-      ...held.flat()
-    )
+      ...held.flat(),
+    ])
   );
 };
 
@@ -56,12 +57,13 @@ const commitIds = (output: string) =>
  */
 export const remoteTips = async (dir: string) =>
   lines(
-    await gitMust(
+    await git.must([
+      "-C",
       dir,
       "for-each-ref",
       "--format=%(objectname)",
-      "refs/remotes/"
-    )
+      "refs/remotes/",
+    ])
   );
 
 /**
@@ -74,18 +76,21 @@ export const remoteTips = async (dir: string) =>
  */
 export const commitsOffRemotes = async (dir: string, tips: readonly string[]) =>
   commitIds(
-    await gitMustWith(
-      { input: tips.map((tip) => `${tip}\n`).join("") },
-      dir,
-      "rev-list",
-      "--stdin",
-      "--no-commit-header",
-      "--format=%H %h",
-      "HEAD",
-      "--branches",
-      "--tags",
-      "--not",
-      "--remotes"
+    await git.must(
+      [
+        "-C",
+        dir,
+        "rev-list",
+        "--stdin",
+        "--no-commit-header",
+        "--format=%H %h",
+        "HEAD",
+        "--branches",
+        "--tags",
+        "--not",
+        "--remotes",
+      ],
+      { input: tips.map((tip) => `${tip}\n`).join("") }
     )
   );
 
@@ -96,7 +101,7 @@ export const commitsOffRemotes = async (dir: string, tips: readonly string[]) =>
  * @returns The commits of the stash entries, newest first.
  */
 export const stashCommits = async (dir: string) =>
-  commitIds(await gitMust(dir, "stash", "list", "--format=%H %h"));
+  commitIds(await git.must(["-C", dir, "stash", "list", "--format=%H %h"]));
 
 /**
  * The full hashes of `commits` that the repository at `dir` holds. It holds a commit when its object store has the commit, also with no ref
@@ -113,20 +118,19 @@ export const heldCommits = async (dir: string, commits: readonly string[]) => {
   }
 
   const [present, onlyOvnfs] = await Promise.all([
-    gitMustWith(
-      { input: commits.map((commit) => `${commit}\n`).join("") },
-      dir,
-      "cat-file",
-      "--batch-check=%(objectname) %(objecttype)"
+    git.must(
+      ["-C", dir, "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+      { input: commits.map((commit) => `${commit}\n`).join("") }
     ),
-    gitMust(
+    git.must([
+      "-C",
       dir,
       "rev-list",
       "--glob=refs/remotes/ovnfs",
       "--not",
       "--exclude=refs/remotes/ovnfs/*",
-      "--all"
-    ),
+      "--all",
+    ]),
   ]);
 
   const leaving = new Set(lines(onlyOvnfs));

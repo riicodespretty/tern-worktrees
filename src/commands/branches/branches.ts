@@ -10,7 +10,7 @@ import type {
 } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { fetchOrigin, gitMust } from "@/git/git.ts";
+import { fetchOrigin, git, lines } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout/layout.ts";
 import { worktrees } from "@/git/worktrees/worktrees.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
@@ -75,21 +75,9 @@ interface OpenPullRequests {
 const REMOTE_PREFIX = "refs/remotes/origin/";
 const LOCAL_PREFIX = "refs/heads/";
 
-const listBranches = async (root: string, originPresent: boolean) => {
-  const patterns = originPresent
-    ? ["refs/remotes/origin", "refs/heads"]
-    : ["refs/heads"];
-
-  const output = await gitMust(
-    root,
-    "for-each-ref",
-    "--format=%(committerdate:unix) %(refname)",
-    ...patterns
-  );
-
-  return output
-    .split("\n")
-    .filter((line) => line !== "")
+/** Reads `git for-each-ref --format='%(committerdate:unix) %(refname)'` lines as branch names with dates, without `origin/HEAD`. */
+export const parseDatedRefs = (output: string) =>
+  lines(output)
     .map((line) => {
       const space = line.indexOf(" ");
       const ref = line.slice(space + 1);
@@ -102,6 +90,21 @@ const listBranches = async (root: string, originPresent: boolean) => {
       };
     })
     .filter((branch) => branch.name !== "HEAD");
+
+const listBranches = async (root: string, originPresent: boolean) => {
+  const patterns = originPresent
+    ? ["refs/remotes/origin", "refs/heads"]
+    : ["refs/heads"];
+
+  const output = await git.must([
+    "-C",
+    root,
+    "for-each-ref",
+    "--format=%(committerdate:unix) %(refname)",
+    ...patterns,
+  ]);
+
+  return parseDatedRefs(output);
 };
 
 const mergeBranches = (dated: DatedBranch[], heads: CheckoutHead[]) => {
@@ -189,10 +192,15 @@ export const run = async (args: string[]) => {
   }
 
   const all = await knownCheckouts(loadConfig());
-  const root = await requireRepoRoot(sourceDirOf(all, values.repo));
+  const dir = sourceDirOf(all, values.repo);
+
+  const [root, origin] = await Promise.all([
+    requireRepoRoot(dir),
+    readOrigin(dir),
+  ]);
+
   const { offline } = values;
   const warningLines: string[] = [];
-  const origin = await readOrigin(root);
 
   if (origin.present && !offline) {
     const fetchWarning = await fetchOrigin(root, true);

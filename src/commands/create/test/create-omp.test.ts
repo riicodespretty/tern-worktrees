@@ -30,7 +30,7 @@ import {
 } from "vite-plus/test";
 
 import { run } from "@/commands/create/create.ts";
-import { gitRun } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let repo: RepoFixture;
 
@@ -137,12 +137,13 @@ describe("create command", () => {
         await git(repo.dir, "config", "branch.autoSetupMerge", setting);
 
         const upstreamOf = async (branch: string) => {
-          const result = await gitRun(
+          const result = await gitTool.run([
+            "-C",
             repo.dir,
             "rev-parse",
             "--abbrev-ref",
-            `${branch}@{upstream}`
-          );
+            `${branch}@{upstream}`,
+          ]);
 
           return result.status === 0 ? result.stdout : null;
         };
@@ -241,26 +242,28 @@ describe("create command", () => {
         message: "fake omp: worktree failed",
       });
       await expect(
-        gitRun(
+        gitTool.run([
+          "-C",
           repo.dir,
           "rev-parse",
           "--verify",
           "--quiet",
-          "refs/heads/feature/y"
-        )
+          "refs/heads/feature/y",
+        ])
       ).resolves.toMatchObject({ status: 1 });
       await git(repo.dir, "branch", "feature/local");
       await expect(
         run(["--repo", repo.dir, "--branch", "feature/local", "--no-tab"])
       ).rejects.toMatchObject({ code: "git_failed" });
       await expect(
-        gitRun(
+        gitTool.run([
+          "-C",
           repo.dir,
           "rev-parse",
           "--verify",
           "--quiet",
-          "refs/heads/feature/local"
-        )
+          "refs/heads/feature/local",
+        ])
       ).resolves.toMatchObject({ status: 0 });
     });
 

@@ -38,7 +38,7 @@ import {
   writeOptions,
 } from "@/commands/create/test/create-checkout.test-utils.ts";
 import { run as list } from "@/commands/list/list.ts";
-import { gitRun } from "@/git/git.ts";
+import { git as gitTool } from "@/git/git.ts";
 
 let repo: RepoFixture;
 let mount: string;
@@ -75,13 +75,14 @@ describe("create command with ovnfs", () => {
         "feature/x"
       );
       await expect(
-        gitRun(
+        gitTool.run([
+          "-C",
           repo.dir,
           "rev-parse",
           "--verify",
           "--quiet",
-          "refs/heads/feature/x"
-        )
+          "refs/heads/feature/x",
+        ])
       ).resolves.toMatchObject({ status: 1 });
       await expect(
         git(repo.dir, "worktree", "list", "--porcelain")
@@ -105,12 +106,13 @@ describe("create command with ovnfs", () => {
       ]);
       await expect(localBranches()).resolves.toBe(before);
       await expect(
-        gitRun(
+        gitTool.run([
+          "-C",
           checkoutPath("feature-local"),
           "config",
           "--get",
-          "branch.feature/local.merge"
-        )
+          "branch.feature/local.merge",
+        ])
       ).resolves.toMatchObject({ status: 1 });
     });
 
@@ -139,13 +141,14 @@ describe("create command with ovnfs", () => {
           upstream(checkoutPath("feature-y"), "feature/y")
         ).resolves.toBe(expected);
         await expect(
-          gitRun(
+          gitTool.run([
+            "-C",
             repo.dir,
             "rev-parse",
             "--verify",
             "--quiet",
-            "refs/heads/feature/y"
-          )
+            "refs/heads/feature/y",
+          ])
         ).resolves.toMatchObject({ status: 1 });
         await run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"]);
         await expect(
