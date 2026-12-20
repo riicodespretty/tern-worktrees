@@ -54,7 +54,7 @@ describe("warm: the index of the pool worktree", () => {
     return lockedAtSleep;
   };
 
-  it.each([
+  const writes = [
     ["adds", async () => {}],
     [
       "moves",
@@ -65,7 +65,9 @@ describe("warm: the index of the pool worktree", () => {
         harnessState.sleeps.length = 0;
       },
     ],
-  ])(
+  ] as const;
+
+  it.each(writes)(
     "%s the pool, waits for the end of the second of the index write while it holds the lock, and refreshes the index",
     async (_name, arrange) => {
       await arrange();
@@ -92,6 +94,21 @@ describe("warm: the index of the pool worktree", () => {
         racy: [],
         waits: [SECOND_MS - LATE_MS],
       });
+    }
+  );
+
+  it.each(writes)(
+    "%s the pool and unlocks it when the index settle throws",
+    async (_name, arrange) => {
+      await arrange();
+      harnessState.onSleep = () => {
+        throw new Error("settle failed");
+      };
+
+      await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+        code: 1,
+      });
+      expect(existsSync(path.join(gitDir(), "locked"))).toBe(false);
     }
   );
 

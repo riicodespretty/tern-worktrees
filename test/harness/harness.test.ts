@@ -1,13 +1,13 @@
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 import { promisify } from "node:util";
 
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { copyTemplate, useRepo } from "./repo.ts";
+import { copyTemplate, useHome, useRepo } from "./repo.ts";
 import {
   background,
   failGit,
@@ -119,6 +119,33 @@ describe(useRepo, () => {
     expect(json).toMatchObject({ error: { code: "git_failed" } });
     expect(stderr).toContain("boom");
     expect(spawned()).toContainEqual(expect.arrayContaining(["for-each-ref"]));
+  });
+});
+
+describe(useHome, () => {
+  const home = useHome();
+  const seen: string[] = [];
+
+  it.each([1, 2])("gives test %i its own home with no repository", () => {
+    expect(seen).not.toContain(home.home);
+    seen.push(home.home);
+    expect(readdirSync(path.dirname(home.home))).toStrictEqual(["home"]);
+    expect(
+      [process.env.HOME, process.env.TERN_PLUGIN_DATA].map(String)
+    ).toStrictEqual([home.home, path.join(home.home, "plugin-data")]);
+    home.config({ teardown: "worktree" });
+  });
+
+  it("runs the CLI against its options file, and fakes tools", async () => {
+    home.config({ teardown: "all" });
+    fakeTool("omp", () => ({ stdout: "{}" }));
+
+    await expect(home.cli("config")).resolves.toMatchObject({
+      code: 1,
+      json: { error: { code: "config_invalid" } },
+    });
+    expect(process.env.TERN_WT_OMP).toMatch(/\/stubs\/omp$/u);
+    await expect(run(["tern"])).resolves.toMatchObject({ status: 127 });
   });
 });
 

@@ -41,20 +41,24 @@ export interface TemplateCopy {
   root: string;
 }
 
-/** A copy of a template for one test, with the env vars of the test pointed into it. */
-export interface Repo {
-  /** The main checkout `repo/` of the copy. */
-  root: string;
+/** The `HOME` of one test with the env vars of the test pointed into it, and the CLI of this process. */
+export interface Home {
   /** The `HOME` of the test. It holds the global git config and the tern-wt, Tern and plugin folders. */
   home: string;
-  /** Runs real git in `root` and returns its standard output. Rejects when git fails. */
-  git: (...args: string[]) => Promise<string>;
   /** Runs the CLI in this process with an empty standard input. */
   cli: (...argv: string[]) => Promise<CliRun>;
   /** Runs the CLI in this process with `input` on its standard input. */
   cliWith: (input: string, ...argv: string[]) => Promise<CliRun>;
   /** Writes `value` as the options file of the test. */
   config: (value: Record<string, Json>) => void;
+}
+
+/** A copy of a template for one test, with the env vars of the test pointed into it. */
+export interface Repo extends Home {
+  /** The main checkout `repo/` of the copy. */
+  root: string;
+  /** Runs real git in `root` and returns its standard output. Rejects when git fails. */
+  git: (...args: string[]) => Promise<string>;
 }
 
 const TOOL_ENV = new Map([
@@ -110,6 +114,23 @@ const cliWith = async (input: string, ...argv: string[]) => {
   return { json: parseJson(stdout), code, stderr, stdout };
 };
 
+const homeTools = (home: () => string) => ({
+  cliWith,
+  cli: async (...argv: string[]) => await cliWith("", ...argv),
+  config: (value: Record<string, Json>) => {
+    writeFileSync(
+      path.join(home(), "plugin-data", "config.json"),
+      JSON.stringify(value)
+    );
+  },
+});
+
+const COPY = {
+  mode: constants.COPYFILE_FICLONE,
+  recursive: true,
+  verbatimSymlinks: true,
+} as const;
+
 const filesToRewrite = (templates: string, template: TemplateName) => {
   const cached = pathFiles.get(template);
 
@@ -136,17 +157,23 @@ export const copyTemplate = async (template: TemplateName) => {
   const templates = inject("templates");
   const source = path.join(templates, template);
   const dir = await mkdtemp(path.join(templates, "t-"));
-  await cp(source, dir, {
-    mode: constants.COPYFILE_FICLONE,
-    recursive: true,
-    verbatimSymlinks: true,
-  });
+  await cp(source, dir, COPY);
   await Promise.all(
     filesToRewrite(templates, template).map(async (file) => {
       const text = await readFile(path.join(dir, file), "utf-8");
       await writeFile(path.join(dir, file), text.replaceAll(source, dir));
     })
   );
+
+  return {
+    dir,
+    env: testEnv(templates, dir),
+    home: path.join(dir, "home"),
+    root: path.join(dir, "repo"),
+  };
+};
+
+const testEnv = (templates: string, dir: string) => {
   const home = path.join(dir, "home");
 
   const leaky = Object.keys(process.env).filter(
@@ -176,39 +203,20 @@ export const copyTemplate = async (template: TemplateName) => {
     XDG_STATE_HOME: path.join(home, ".local", "state"),
   };
 
-  return { dir, env, home, root: path.join(dir, "repo") };
+  return env;
 };
 
-/**
- * Gives each test of the file its own copy of the template `template`, made in `beforeEach` and deleted in `afterEach`, with the env of
- * {@link copyTemplate}. While the copy is in use, a process of `gh`, `omp`, `ovnfs`, `tern`, `ps` or `pgrep` with no fake exits 127, and omp
- * and ovnfs are not found until a test fakes them. Git uses no network: ssh runs `false`, and git refuses the `https`, `http` and `git`
- * transports, so a test that forgets {@link useGithubOrigin} fails at once.
- *
- * @param template - The template to copy.
- * @returns The repo of the current test. Read its fields in a test or a hook.
- */
-export const useRepo = (template: TemplateName) => {
+const useCopy = (
+  make: () => Promise<TemplateCopy>,
+  hold: (copy: TemplateCopy) => void
+) => {
   const stubs = path.join(inject("templates"), "stubs");
   let dir = "";
 
-  const repo: Repo = {
-    cliWith,
-    cli: async (...argv) => await cliWith("", ...argv),
-    config: (value) => {
-      writeFileSync(
-        path.join(repo.home, "plugin-data", "config.json"),
-        JSON.stringify(value)
-      );
-    },
-    git: async (...args) => await git(repo.root, ...args),
-    home: "",
-    root: "",
-  };
-
   beforeEach(async () => {
-    const copy = await copyTemplate(template);
-    ({ dir, home: repo.home, root: repo.root } = copy);
+    const copy = await make();
+    ({ dir } = copy);
+    hold(copy);
 
     for (const [name, value] of Object.entries(copy.env)) {
       vi.stubEnv(name, value);
@@ -234,6 +242,58 @@ export const useRepo = (template: TemplateName) => {
     vi.unstubAllEnvs();
     await rm(dir, { force: true, recursive: true });
   });
+};
+
+/**
+ * Gives each test of the file its own copy of the template `template`, made in `beforeEach` and deleted in `afterEach`, with the env of
+ * {@link copyTemplate}. While the copy is in use, a process of `gh`, `omp`, `ovnfs`, `tern`, `ps` or `pgrep` with no fake exits 127, and omp
+ * and ovnfs are not found until a test fakes them. Git uses no network: ssh runs `false`, and git refuses the `https`, `http` and `git`
+ * transports, so a test that forgets {@link useGithubOrigin} fails at once.
+ *
+ * @param template - The template to copy.
+ * @returns The repo of the current test. Read its fields in a test or a hook.
+ */
+export const useRepo = (template: TemplateName) => {
+  const repo: Repo = {
+    ...homeTools(() => repo.home),
+    git: async (...args) => await git(repo.root, ...args),
+    home: "",
+    root: "",
+  };
+
+  useCopy(
+    async () => await copyTemplate(template),
+    (copy) => {
+      repo.home = copy.home;
+      repo.root = copy.root;
+    }
+  );
 
   return repo;
+};
+
+/**
+ * Gives each test of the file its own `HOME`, a copy of the `home/` folder of the templates with no repository, and the env of
+ * {@link useRepo}. It costs a fraction of a template copy, so tests that start no git in a repository use it.
+ *
+ * @returns The home of the current test. Read its fields in a test or a hook.
+ */
+export const useHome = () => {
+  const home: Home = { ...homeTools(() => home.home), home: "" };
+
+  useCopy(
+    async () => {
+      const templates = inject("templates");
+      const dir = await mkdtemp(path.join(templates, "h-"));
+      const copy = path.join(dir, "home");
+      await cp(path.join(templates, "plain", "home"), copy, COPY);
+
+      return { dir, env: testEnv(templates, dir), home: copy, root: "" };
+    },
+    (copy) => {
+      home.home = copy.home;
+    }
+  );
+
+  return home;
 };

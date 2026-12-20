@@ -76,6 +76,19 @@ const settleIndex = async (pool: string) => {
   await gitAt(pool).run(["update-index", "--refresh"]);
 };
 
+const writeLocked = async (
+  root: string,
+  pool: string,
+  write: () => Promise<void>
+) => {
+  try {
+    await write();
+    await settleIndex(pool);
+  } finally {
+    await gitAt(root).run(["worktree", "unlock", pool]);
+  }
+};
+
 const isRunning = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -136,20 +149,20 @@ export const run = async (args: string[]) => {
 
   if (!lstatSync(pool, { throwIfNoEntry: false })) {
     makeTernWtHome(pool);
-    await git.must([
-      "worktree",
-      "add",
-      "--lock",
-      "--reason",
-      lock,
-      "--force",
-      "--detach",
-      "--",
-      pool,
-      commit,
-    ]);
-    await settleIndex(pool);
-    await git.must(["worktree", "unlock", pool]);
+    await writeLocked(root, pool, async () => {
+      await git.must([
+        "worktree",
+        "add",
+        "--lock",
+        "--reason",
+        lock,
+        "--force",
+        "--detach",
+        "--",
+        pool,
+        commit,
+      ]);
+    });
 
     return warmed(pool, "created");
   }
@@ -177,13 +190,9 @@ export const run = async (args: string[]) => {
   }
 
   await git.must(["worktree", "lock", "--reason", lock, pool]);
-
-  try {
+  await writeLocked(root, pool, async () => {
     await gitAt(pool).must(["checkout", "--quiet", "--detach", commit]);
-    await settleIndex(pool);
-  } finally {
-    await git.run(["worktree", "unlock", pool]);
-  }
+  });
 
   return warmed(pool, "updated");
 };
