@@ -3,7 +3,22 @@ import { PassThrough, Readable } from "node:stream";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+import { run as serveRun } from "@/commands/serve/serve.ts";
+
+const echo = vi.hoisted(() => ({ on: false }));
+
+vi.mock(import("@/cli/cli.ts"), async (importOriginal) => {
+  const actual = await importOriginal();
+
+  return {
+    main: async (argv: string[], input: () => string) =>
+      echo.on
+        ? { code: 0 as const, stderr: "", stdout: input() }
+        : await actual.main(argv, input),
+  };
+});
 
 const BAD = '{"error":{"code":"bad_args","message":"serve: bad request"}}\n';
 
@@ -87,6 +102,32 @@ describe("serve", () => {
         { code: 1, id: 6, stderr: "", stdout: BAD },
       ]
     );
+  });
+
+  it("gives each command the input of its request, or an empty text", async () => {
+    echo.on = true;
+    onTestFinished(() => {
+      echo.on = false;
+    });
+    const out = new PassThrough();
+    swap(
+      "stdin",
+      Readable.from([
+        '{"id":1,"argv":["x"]}\n',
+        '{"id":2,"argv":["x"],"input":"x"}\n',
+      ])
+    );
+    swap("stdout", out);
+    const chunks: string[] = [];
+    out.on("data", (chunk: Buffer) => {
+      chunks.push(chunk.toString());
+    });
+    await serveRun([]);
+    expect(chunks.join("").split("\n")).toStrictEqual([
+      '{"id":1,"code":0,"stderr":"","stdout":""}',
+      '{"id":2,"code":0,"stderr":"","stdout":"x"}',
+      "",
+    ]);
   });
 
   it("answers a request while an earlier one still runs", async () => {
