@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ListedWorktree } from "@/commands/create/facts.ts";
-import { planCreate } from "@/commands/create/plan.ts";
+import { fetchedLately, planCreate } from "@/commands/create/plan.ts";
 import { MAIN, outcome } from "@/commands/create/test/plan.fixture.ts";
 import type { Row } from "@/commands/create/test/plan.fixture.ts";
 import { CliError } from "@/core/proc/proc.ts";
@@ -449,5 +449,42 @@ const ROWS: [string, Row, unknown][] = [
 describe(planCreate, () => {
   it.each(ROWS)("decides for %s", (_name, row, expected) => {
     expect(outcome(row)).toStrictEqual(expected);
+  });
+});
+
+const ORIGIN = "/s/origin";
+const FETCHED = `c0\t\tbranch 'main' of ${ORIGIN}\n`;
+
+describe(fetchedLately, () => {
+  it.each([
+    ["missing", null, ORIGIN, false],
+    ["1 s old", { ageMs: 1000, text: FETCHED }, ORIGIN, true],
+    ["exactly 120 s old", { ageMs: 120_000, text: FETCHED }, ORIGIN, true],
+    ["121 s old", { ageMs: 121_000, text: FETCHED }, ORIGIN, false],
+    [
+      "empty, as a failed or running fetch leaves it",
+      { ageMs: 1000, text: "" },
+      ORIGIN,
+      false,
+    ],
+    [
+      "of a different remote",
+      { ageMs: 1000, text: FETCHED },
+      "/s/other",
+      false,
+    ],
+    [
+      "of an origin URL without .git and with trailing slashes",
+      { ageMs: 1000, text: FETCHED },
+      `${ORIGIN}.git//`,
+      true,
+    ],
+  ])("decides for a FETCH_HEAD %s", (_name, fetchHead, url, fresh) => {
+    const head =
+      fetchHead === null
+        ? null
+        : { ageMs: fetchHead.ageMs, read: () => fetchHead.text };
+
+    expect(fetchedLately(head, url)).toBe(fresh);
   });
 });

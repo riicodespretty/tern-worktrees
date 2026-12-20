@@ -10,6 +10,40 @@ import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import type { CreatedIssue } from "@/github/issue.ts";
 import { checkoutName } from "@/ovnfs/ovnfs.ts";
 
+/** The maximum age in milliseconds at which `create --branch` uses the remote-tracking refs of the last fetch and does not fetch again. */
+export const FETCH_FRESH_MS = 120_000;
+
+/**
+ * Tells if `FETCH_HEAD` holds a fetch of the origin `url` of the last {@link FETCH_FRESH_MS}: it changed in that time and has a line of the
+ * URL as git writes it, with no trailing `/` and no `.git`. An empty `FETCH_HEAD` is a fetch that failed or runs.
+ *
+ * @param fetchHead - The age of `FETCH_HEAD` and a reader of its text, or null when it is missing.
+ * @param url - The URL of `origin`.
+ * @returns True when `create --branch` can skip the fetch.
+ */
+export const fetchedLately = (
+  fetchHead: { ageMs: number; read: () => string } | null,
+  url: string
+) => {
+  if (fetchHead === null || fetchHead.ageMs > FETCH_FRESH_MS) {
+    return false;
+  }
+
+  let end = url.length;
+
+  while (url.endsWith("/", end)) {
+    end -= 1;
+  }
+
+  const bare = url.slice(0, end);
+  const named = ` of ${bare.endsWith(".git") ? bare.slice(0, -4) : bare}`;
+
+  return fetchHead
+    .read()
+    .split("\n")
+    .some((line) => line.endsWith(named));
+};
+
 /** How `create` got the worktree. */
 export type CreateStatus = "created" | "relocated" | "reused";
 

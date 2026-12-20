@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
+import { fetchedLately } from "@/commands/create/plan.ts";
 import type { Config } from "@/config/config.ts";
 import {
   isUnder,
@@ -27,9 +28,6 @@ import {
   sourceDirOf,
 } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
-
-/** The maximum age in milliseconds at which `create --branch` uses the remote-tracking refs of the last fetch and does not fetch again. */
-export const FETCH_FRESH_MS = 120_000;
 
 /** What `create` starts from: a branch, with `isNew` true for `--new`, a pull request number, or an issue. */
 export type Source =
@@ -161,25 +159,15 @@ const readPool = async (pool: string) => {
   return { head: read.stdout.trim(), path: pool };
 };
 
-const fetchedOriginLately = (file: string, url: string) => {
+const readFetchHead = (file: string) => {
   const stat = statSync(file, { throwIfNoEntry: false });
 
-  if (!stat || Date.now() - stat.mtimeMs > FETCH_FRESH_MS) {
-    return false;
-  }
-
-  let end = url.length;
-
-  while (url.endsWith("/", end)) {
-    end -= 1;
-  }
-
-  const bare = url.slice(0, end);
-  const named = ` of ${bare.endsWith(".git") ? bare.slice(0, -4) : bare}`;
-
-  return lines(readFileSync(file, "utf-8")).some((line) =>
-    line.endsWith(named)
-  );
+  return stat
+    ? {
+        ageMs: Date.now() - stat.mtimeMs,
+        read: () => readFileSync(file, "utf-8"),
+      }
+    : null;
 };
 
 const pullRequestTarget = async (origin: Origin, pr: string) => {
@@ -335,9 +323,7 @@ const startReads = (dir: string, named: string | null) => {
 
 /**
  * Reads the facts of a `create` run, with the reads that do not depend on each other at the same time. For a `--branch` source, it fetches
- * `origin` unless the `FETCH_HEAD` of the repository changed in the last {@link FETCH_FRESH_MS} and has a line of the origin URL as git writes
- * it, with no trailing `/` and no `.git`. An empty `FETCH_HEAD` is a fetch that failed or runs. A pull request and an issue always
- * fetch. The errors come in the order of the reads: `ovnfs_failed`, `not_a_repo`, `omp_failed`, then the errors of the target.
+ * `origin` unless {@link fetchedLately} says that the last fetch is recent. A pull request and an issue always fetch. The errors come in the order of the reads: `ovnfs_failed`, `not_a_repo`, `omp_failed`, then the errors of the target.
  *
  * @param input - `repo`, a folder in the repository, and the branch, the pull request or the issue of the run.
  * @param config - The values of the options file.
@@ -371,7 +357,10 @@ export const gatherCreate = async (
   const fetches =
     read.present &&
     (named === null ||
-      !fetchedOriginLately(path.join(commonDir, "FETCH_HEAD"), read.url));
+      !fetchedLately(
+        readFetchHead(path.join(commonDir, "FETCH_HEAD")),
+        read.url
+      ));
 
   const fetching = fetches ? fetchOrigin(root, true) : Promise.resolve(null);
 

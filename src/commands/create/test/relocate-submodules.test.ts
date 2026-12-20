@@ -66,7 +66,6 @@ describe("create: relocation of a worktree with submodules", () => {
     const old = submoduleWorktree();
     writeFileSync(path.join(old, "junk.txt"), "x\n");
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
-    await expectKept(old, ["?? junk.txt"]);
 
     const { json } = await relocate();
 
@@ -74,14 +73,18 @@ describe("create: relocation of a worktree with submodules", () => {
 
     expect({
       json,
+      head: await head(old),
       junk: existsSync(path.join(old, "junk.txt")),
       locked: records.includes("locked"),
       staging: staging(),
+      target: existsSync(target()),
     }).toStrictEqual({
+      head: "feature/s",
       json: contract("relocate-dirty", { worktree: old }),
       junk: true,
       locked: false,
       staging: [],
+      target: false,
     });
   });
 
@@ -93,9 +96,13 @@ describe("create: relocation of a worktree with submodules", () => {
     expect(existsSync(path.join(old, "notes.txt"))).toBeTruthy();
   });
 
-  it("carries the ignored files that are hard to rebuild into the recreated worktree", async () => {
-    ignore(".env*", "node_modules", "tool.sh");
+  it("carries the ignored files that are hard to rebuild into the recreated worktree, but no file of a segment that the options file lists for the repository", async () => {
+    await useGithubOrigin(repo);
+    repo.config({ rebuildable: { "me/repo": ["test-results"] } });
+    ignore(".env*", "node_modules", "tool.sh", "test-results");
     const old = submoduleWorktree();
+    mkdirSync(path.join(old, "test-results"));
+    writeFileSync(path.join(old, "test-results", "r.xml"), "<testsuite/>\n");
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
     writeFileSync(path.join(old, "sub", ".env.local"), "LOCAL=1\n");
     writeFileSync(path.join(old, "tool.sh"), "#!/bin/sh\n", { mode: 0o700 });
@@ -114,6 +121,7 @@ describe("create: relocation of a worktree with submodules", () => {
       nodeModules: existsSync(path.join(target(), "node_modules")),
       old: existsSync(old),
       staging: staging(),
+      testResults: existsSync(path.join(target(), "test-results")),
     }).toMatchObject({
       env: "SECRET=1\n",
       json: {
@@ -127,21 +135,8 @@ describe("create: relocation of a worktree with submodules", () => {
       nodeModules: false,
       old: false,
       staging: [],
+      testResults: false,
     });
-  });
-
-  it("does not carry the files of a segment that the options file lists for the repository", async () => {
-    await useGithubOrigin(repo);
-    repo.config({ rebuildable: { "me/repo": ["test-results"] } });
-    ignore(".env", "test-results");
-    const old = submoduleWorktree();
-    writeFileSync(path.join(old, ".env"), "SECRET=1\n");
-    mkdirSync(path.join(old, "test-results"));
-    writeFileSync(path.join(old, "test-results", "r.xml"), "<testsuite/>\n");
-    await expect(relocate()).resolves.toMatchObject({
-      json: { carried: [".env"], status: "relocated" },
-    });
-    expect(existsSync(path.join(target(), "test-results"))).toBeFalsy();
   });
 
   it("keeps the staged copy of a carried file that the new worktree already has", async () => {

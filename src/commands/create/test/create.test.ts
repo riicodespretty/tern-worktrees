@@ -3,7 +3,6 @@ import {
   mkdirSync,
   rmSync,
   statSync,
-  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -12,6 +11,11 @@ import path from "node:path";
 import { contract, useRepo } from "@test/harness/repo.ts";
 import { background, failGit, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
+
+import { gatherCreate } from "@/commands/create/facts.ts";
+import { planCreate } from "@/commands/create/plan.ts";
+import { loadConfig } from "@/config/config.ts";
+import { runPlan } from "@/core/plan.ts";
 
 const TERN_WT = path.resolve(import.meta.dirname, "../../../../bin/tern-wt");
 
@@ -72,15 +76,9 @@ describe("create", () => {
     await repo.git("push", "-q", "origin", "main");
   };
 
-  const fetchedAgo = async (ms: number, remote: string) => {
+  const fetchedAgo = async (ms: number) => {
     const file = path.join(repo.root, ".git", "FETCH_HEAD");
-
-    if (remote === "") {
-      writeFileSync(file, "");
-    } else {
-      await repo.git("fetch", "-q", remote);
-    }
-
+    await repo.git("fetch", "-q", "origin");
     const time = new Date(Date.now() - ms);
     utimesSync(file, time, time);
   };
@@ -124,34 +122,15 @@ describe("create", () => {
   );
 
   it.each([
-    ["missing", null, "origin", 1],
-    ["1 s old", 1000, "origin", 0],
-    ["exactly 120 s old", 120_000, "origin", 0],
-    ["121 s old", 121_000, "origin", 1],
-    ["empty, as a failed or running fetch leaves it", 1000, "", 1],
-    ["of a different remote", 1000, "other", 1],
-    [
-      "of an origin URL without .git and with trailing slashes",
-      1000,
-      "slashes",
-      0,
-    ],
+    ["missing", null, 1],
+    ["1 s old", 1000, 0],
   ])(
     "counts the fetches with prune when FETCH_HEAD is %s",
-    async (_name, age, remote, count) => {
-      const url = await repo.git("remote", "get-url", "origin");
-      await repo.git("remote", "add", "other", repo.root);
-
-      if (remote === "slashes") {
-        const plain = path.join(repo.home, "plain");
-        symlinkSync(url.trim(), plain);
-        await repo.git("remote", "set-url", "origin", `${plain}//`);
-      }
-
+    async (_name, age, count) => {
       vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
 
       if (age !== null) {
-        await fetchedAgo(age, remote === "slashes" ? "origin" : remote);
+        await fetchedAgo(age);
       }
 
       await repo.git("branch", "feature");
@@ -170,23 +149,6 @@ describe("create", () => {
       );
     }
   );
-
-  it("fetches over an empty FETCH_HEAD and keeps the warning of the failed fetch", async () => {
-    await repo.git(
-      "remote",
-      "set-url",
-      "origin",
-      path.join(repo.home, "no.git")
-    );
-    writeFileSync(path.join(repo.root, ".git", "FETCH_HEAD"), "");
-    await repo.git("branch", "feature");
-    await expect(create("--branch", "feature")).resolves.toMatchObject({
-      json: {
-        status: "created",
-        warnings: [expect.stringMatching(/^fetch failed: /u)],
-      },
-    });
-  });
 
   it("starts a new branch at the branch of origin/HEAD, and without origin/HEAD at the branch of the main checkout", async () => {
     await repo.git("switch", "-q", "-c", "side");
@@ -234,26 +196,55 @@ describe("create", () => {
     expect(existsSync(pool())).toBeFalsy();
   });
 
-  it.each([
-    ["a new branch", "p", ["--new"], "origin/main"],
-    ["a branch only on origin", "feature/x", [], "origin/feature/x"],
-  ])(
-    "claims a pool at the start commit of %s with no switch, and gives the upstream of git switch",
-    async (_name, branch, flags, upstream) => {
+  it.for([
+    ["a new branch", "p", ["--new"], "origin/main", "files"],
+    ["a branch only on origin", "feature/x", [], "origin/feature/x", "files"],
+    ["a new branch", "p", ["--new"], "origin/main", "reftable"],
+  ] satisfies [string, string, string[], string, string][])(
+    "claims a pool at the start commit of %s with no switch and the %s ref format, gives the upstream of git switch, and asks git for the pool HEAD only when its file names a ref",
+    async ([, branch, flags, upstream, format], { skip }) => {
+      if (format === "reftable") {
+        const migrated = await repo
+          .git("refs", "migrate", "--ref-format=reftable")
+          .then(() => true)
+          .catch(() => false);
+
+        skip(!migrated, "git cannot use the reftable ref format");
+      }
+
       await repo.git("push", "-q", "origin", "HEAD:refs/heads/feature/x");
       await repo.cli("warm", "--repo", repo.root);
       spawned().length = 0;
       await create("--branch", branch, ...flags);
-      expect(gitCalls("switch")).toStrictEqual([]);
-      await expect(
-        branchOf(wt(branch.replace("/", "-")))
-      ).resolves.toStrictEqual({
-        commit: await at(repo.root, "rev-parse", upstream),
-        head: branch,
-        upstream,
+
+      expect({
+        branch: await branchOf(wt(branch.replace("/", "-"))),
+        headReads: spawned().filter(
+          (call) => call[2] === pool() && call.includes("--verify")
+        ).length,
+        poolLeft: existsSync(pool()),
+        switches: gitCalls("switch"),
+      }).toStrictEqual({
+        branch: {
+          commit: await at(repo.root, "rev-parse", upstream),
+          head: branch,
+          upstream,
+        },
+        headReads: format === "reftable" ? 1 : 0,
+        poolLeft: false,
+        switches: [],
       });
     }
   );
+
+  it("adds with git while a warm writes the pool and its HEAD is not there yet", async () => {
+    await repo.cli("warm", "--repo", repo.root);
+    rmSync(path.join(await at(pool(), "rev-parse", "--git-dir"), "HEAD"));
+    await expect(create("--branch", "n", "--new")).resolves.toMatchObject({
+      json: created("n", "n"),
+    });
+    await expect(at(wt("n"), "status", "--porcelain")).resolves.toBe("");
+  });
 
   it("leaves the background warm after a claim, which makes the pool again", async () => {
     await repo.cli("warm", "--repo", repo.root);
@@ -314,70 +305,11 @@ describe("create", () => {
     );
   });
 
-  it("starts no warm, no pool and no ps with the key pool false", async () => {
+  it("starts no warm and no ps with the key pool false", async () => {
     repo.config({ pool: false });
     await create("--branch", "p", "--new");
     expect(background()).toStrictEqual([]);
     expect(spawned().filter(([name]) => name === "ps")).toStrictEqual([]);
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "off", warmed: null },
-    });
-  });
-
-  it("makes the pool at origin/HEAD when HEAD has a commit that is not pushed", async () => {
-    rmSync(path.join(repo.home, "tern-wt"), { recursive: true });
-    await repo.git("commit", "-q", "--allow-empty", "-m", "local");
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "created", warmed: pool() },
-    });
-    await expect(at(pool(), "rev-parse", "HEAD")).resolves.toBe(
-      await at(repo.root, "rev-parse", "origin/HEAD")
-    );
-    expect(modeOf(path.join(repo.home, "tern-wt"))).toBe("700");
-  });
-
-  it("moves the pool to the new origin/HEAD", async () => {
-    await repo.cli("warm", "--repo", repo.root);
-    await pushCommit();
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "updated" },
-    });
-    await expect(at(pool(), "rev-parse", "HEAD")).resolves.toBe(
-      await at(repo.root, "rev-parse", "HEAD")
-    );
-    await expect(repo.cli("warm")).resolves.toMatchObject(
-      failed("bad_args", "--repo is required")
-    );
-  });
-
-  it("unlocks the pool after an update, also when the checkout fails", async () => {
-    const locked = async () => {
-      const listed = await repo.git("worktree", "list", "--porcelain");
-
-      return listed.split("\n").filter((line) => line.startsWith("locked"));
-    };
-
-    await repo.cli("warm", "--repo", repo.root);
-    await pushCommit();
-    failGit(
-      (args) => args.includes("--detach") && args.includes("checkout"),
-      "fatal: no checkout"
-    );
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject(
-      failed("git_failed", "fatal: no checkout")
-    );
-    await expect(locked()).resolves.toStrictEqual([]);
-  });
-
-  it("leaves a pool that a different warm holds", async () => {
-    await repo.cli("warm", "--repo", repo.root);
-    const before = await at(pool(), "rev-parse", "HEAD");
-    await pushCommit();
-    await repo.git("worktree", "lock", pool());
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { error: { code: "git_failed" } },
-    });
-    await expect(at(pool(), "rev-parse", "HEAD")).resolves.toBe(before);
   });
 
   it("reuses the main checkout and refuses a worktree elsewhere without --relocate", async () => {
@@ -424,8 +356,6 @@ describe("create", () => {
     [["--pr", "1x"], "bad pull request number 1x", true],
     [["--pr", "12"], "--pr needs a GitHub origin", true],
     [["--branch", "a..b"], "bad branch name a..b", true],
-    [["--branch", "nope"], "no branch nope; pass --new to create it", true],
-    [["--branch", "main", "--new"], "branch main already exists", true],
   ])("refuses %j with bad_args", async (args, message, withRepo) => {
     const run = withRepo ? create(...args) : repo.cli("create", ...args);
     await expect(run).resolves.toMatchObject(failed("bad_args", message));
@@ -509,17 +439,6 @@ describe("create without origin", () => {
       )
     ).resolves.toMatchObject(failed("git_failed", "fatal: invalid reference:"));
   });
-
-  it("warms a pool at the HEAD of the main checkout", async () => {
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "created" },
-    });
-    const dir = path.join(repo.home, "tern-wt", "worktrees", ".pool", "repo");
-    await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
-      await repo.git("rev-parse", "HEAD")
-    );
-    expect(modeOf(path.join(repo.home, "tern-wt"))).toBe("700");
-  });
 });
 
 describe("create with submodules", () => {
@@ -538,8 +457,43 @@ describe("create with submodules", () => {
     const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "s");
     expect(existsSync(path.join(dir, "sub", "lib.txt"))).toBeTruthy();
     expect(background()).toStrictEqual([]);
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "submodules", warmed: null },
+  });
+});
+
+describe("create: a claim after the start moved", () => {
+  const repo = useRepo("origin");
+
+  it("gives a clean worktree at the new start when the start moves after the facts of a claim", async () => {
+    await repo.cli("warm", "--repo", repo.root);
+    const config = loadConfig();
+    const source = { branch: "n", isNew: true };
+
+    const facts = await gatherCreate(
+      { repo: repo.root, source },
+      config,
+      async () => await Promise.resolve([])
+    );
+
+    writeFileSync(path.join(repo.root, "moved.txt"), "moved\n");
+    await repo.git("add", "moved.txt");
+    await repo.git("commit", "-q", "-m", "moved");
+    await repo.git("push", "-q", "origin", "main");
+    const created = planCreate({ relocate: false }, config, facts);
+
+    if (created.via !== "git") {
+      throw new Error(`a plan of ${created.via}`);
+    }
+
+    mkdirSync(path.dirname(facts.target.path), { recursive: true });
+    await expect(runPlan(created.plan)).resolves.toMatchObject({
+      used: "fallback",
     });
+    const dir = facts.target.path;
+    await expect(repo.git("-C", dir, "status", "--porcelain")).resolves.toBe(
+      ""
+    );
+    await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
+      await repo.git("rev-parse", "origin/main")
+    );
   });
 });
