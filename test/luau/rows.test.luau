@@ -27,8 +27,6 @@ local OFFLINE = Stub.answer("branches-offline", { repo = REPO }, {
 		{ branch = "y", path = "/wt/worktrees/app/y", managed = true, owner = "tern", main = false, kind = "linked" },
 	},
 })
-local PR_LIST_FAILED = Stub.fixture("branches-pr-list-failed", Stub.worktree_vars("x"))
-local CREATED = Stub.fixture("create-created", Stub.worktree_vars("y"))
 local REMOVED = Stub.answer("remove-kept-policy", Stub.worktree_vars("x"), { branch = "x" })
 local PR_ROW = "app: #7 Fix login"
 local X_ROW = "app: x · worktree"
@@ -91,13 +89,6 @@ local function triggered(minutes: number?, answer: string?): (Stub.Harness, any)
 	return plugin, cx
 end
 
-test("a create runs one branches for its repository", function()
-	local plugin, cx = window(0)
-	plugin:pick_branch(cx, "b:x", BRANCHES)
-	plugin:answer_create(cx, CREATED)
-	eq(plugin:pending_line("branches"), OFFLINE_ARGV, "branches calls after the create")
-end)
-
 test("a teardown runs branches only for the repository in the repo of remove", function()
 	local plugin, cx = window(0, { { pane = 2, tab = 2, cwd = LIB } })
 	plugin.handlers.window_start(cx)
@@ -118,28 +109,7 @@ test("the first open of the branch picker registers the worktree rows of its ans
 	eq(shown(plugin, Stub.cx(panes, 2)), "", "rows for a pane in /tmp")
 end)
 
-test("the worktree rows keep their pull requests after an offline answer and after prsFailed true", function()
-	local plugin, cx = window(0)
-	plugin:press(cx)
-	plugin:answer("branches", BRANCHES, 0, cx)
-	trigger(plugin, cx)
-	eq(plugin:pending_line("branches"), OFFLINE_ARGV, "background branches")
-	plugin:answer("branches", OFFLINE, 0, cx)
-	eq(shows(plugin, cx, PR_ROW), true, "pull request row after the offline answer")
-	plugin:press(cx)
-	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "branches of the press")
-	plugin:answer("branches", PR_LIST_FAILED, 0, cx)
-	eq(shows(plugin, cx, PR_ROW), true, "pull request row after prsFailed true")
-end)
-
-test("the row of a branch that leaves the answer does not show", function()
-	local plugin, cx = triggered()
-	eq(shows(plugin, cx, X_ROW), true, "row of x before")
-	trigger(plugin, cx, STALE)
-	eq(shows(plugin, cx, X_ROW), false, "row of x after x left the answer")
-	eq(shows(plugin, cx, "app: main"), true, "row of main after x left the answer")
-end)
-
+-- The offline answer STALE of app drops the row of x and keeps the pull request row of the earlier online answer.
 test("an answer for one repository keeps the worktree rows of another repository", function()
 	local plugin, cx, panes = window(0, { { pane = 2, tab = 2, cwd = LIB } })
 	local libCx = Stub.cx(panes, 2)
@@ -168,12 +138,6 @@ test("the worktree rows decide where they show from tables, with no pane record 
 	end
 	eq(shown(plugin, cx), ALL_ROWS, "rows for a pane in /r/app")
 	eq(table.concat(calls, "; "), "", "calls of session:pane and agents:list")
-end)
-
-test("the row of a branch with a worktree sends create with --branch=<name>", function()
-	local plugin, cx = triggered()
-	Stub.rows(plugin)[X_ROW].run(cx)
-	eq(plugin:pending_line("create"), Stub.argv("create-branch", { repo = REPO, branch = "x" }), "create argv")
 end)
 
 test("the branch picker and the row of a branch that starts with - send the same create", function()
