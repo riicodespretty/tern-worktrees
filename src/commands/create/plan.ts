@@ -109,6 +109,11 @@ export const addArgs = (spec: AddSpec) => [
   ...(spec.newBranch === null ? [] : ["-b", spec.newBranch]),
 ];
 
+/** The commit of the ref `start` in the facts: a ref of `origin` that `create` read, or the branch of a worktree that git lists. Else undefined. */
+export const startCommit = (facts: CreateFacts, start: string) =>
+  facts.refCommits.get(start) ??
+  facts.worktrees.find((worktree) => worktree.branch === start)?.head;
+
 /** The step that puts the new worktree at `dir` on the branch of `target`: `gh pr checkout` for a fork pull request, else `git switch`. */
 export const branchStep = (target: Target, spec: AddSpec, dir: string) => {
   if (target.forkPr !== null) {
@@ -210,11 +215,7 @@ const claimSteps = (
 
   const { branch } = target;
 
-  const start =
-    facts.refCommits.get(spec.start) ??
-    facts.worktrees.find((worktree) => worktree.branch === spec.start)?.head;
-
-  if (start !== pool.head) {
+  if (startCommit(facts, spec.start) !== pool.head) {
     return [claim, branchStep(target, spec, target.path)];
   }
 
@@ -308,7 +309,7 @@ const reuseOmpPr = (facts: CreateFacts, prune: Step[]) => {
 /**
  * Selects the checkout of `facts.target.branch`: the managed checkout on the branch to reuse, the detached checkout with the checkout name
  * that an earlier `create` left, or a new checkout. Throws `path_conflict` when a different checkout has the name. `create` runs it again in
- * the lock of the checkout with a new listing, so a second `create` of the branch reuses the checkout of the first.
+ * the lock of the checkout with a new listing for a left checkout or when ovnfs gives `exists:`, so a second `create` of the branch reuses the checkout of the first.
  *
  * @param facts - The facts of the run, or the facts with the listing that `create` read in the lock.
  * @param bin - The path of the ovnfs binary.

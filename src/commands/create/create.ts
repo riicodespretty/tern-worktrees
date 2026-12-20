@@ -10,6 +10,7 @@ import {
   gitStep,
   planCheckout,
   planCreate,
+  startCommit,
 } from "@/commands/create/plan.ts";
 import type {
   AddSpec,
@@ -23,7 +24,7 @@ import type { Config } from "@/config/config.ts";
 import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { runPlan } from "@/core/plan.ts";
 import type { Step } from "@/core/plan.ts";
-import { badArgs } from "@/core/proc/proc.ts";
+import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { commitOf } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import { issueStart, recordIssue } from "@/github/issue.ts";
@@ -150,26 +151,45 @@ const placeCheckout = async (
   created: Extract<CreatePlan, { via: "checkout" }>,
   warnings: string[],
   lockStart: Promise<string | null>
-) =>
-  await holdCheckout(
-    created.name,
-    async (name) => {
-      const { root, target } = facts;
-      const checkouts = await listCheckouts(created.bin);
-      const managed = await readManaged(checkouts, root);
-      const fresh = { ...facts, checkouts, managed };
-      const again = planCheckout(fresh, created.bin, created.prune);
+) => {
+  const { root, target } = facts;
 
-      if (again.via === "reuse") {
-        return again.placed;
-      }
+  const placed = (dir: string) =>
+    ({
+      branch: target.branch,
+      carried: [],
+      kind: "checkout",
+      owner: "tern",
+      path: dir,
+      status: "created",
+    }) satisfies Placed;
 
-      const { left, spec } = again;
+  const relist = async () => {
+    const checkouts = await listCheckouts(created.bin);
+    const managed = await readManaged(checkouts, root);
 
-      const step = async (dir: string) => {
-        await runPlan(only([branchStep(target, spec, dir)]));
-      };
+    return planCheckout(
+      { ...facts, checkouts, managed },
+      created.bin,
+      created.prune
+    );
+  };
 
+  const settle = async (
+    name: string,
+    plan: Extract<CreatePlan, { via: "checkout" | "reuse" }>
+  ) => {
+    if (plan.via === "reuse") {
+      return plan.placed;
+    }
+
+    const { left, spec } = plan;
+
+    const step = async (dir: string) => {
+      await runPlan(only([branchStep(target, spec, dir)]));
+    };
+
+    if (left !== null) {
       const place = {
         branch: target.branch,
         isNew: target.isNew,
@@ -177,32 +197,41 @@ const placeCheckout = async (
         start: spec.start,
       };
 
-      const placed = (dir: string) =>
-        ({
-          branch: target.branch,
-          carried: [],
-          kind: "checkout",
-          owner: "tern",
-          path: dir,
-          status: "created",
-        }) satisfies Placed;
-
-      if (left === null) {
-        const commit =
-          facts.refCommits.get(spec.start) ??
-          (await commitOf(root, spec.start));
-
-        return placed(
-          await openCheckoutThen(created.bin, root, name, commit, step)
-        );
-      }
-
       warnings.push(...(await finishLeft(root, left, place, step)));
 
       return placed(left);
+    }
+
+    const commit =
+      startCommit(facts, spec.start) ?? (await commitOf(root, spec.start));
+
+    return placed(
+      await openCheckoutThen(created.bin, root, name, commit, step)
+    );
+  };
+
+  return await holdCheckout(
+    created.name,
+    async (name) => {
+      if (created.left !== null) {
+        return await settle(name, await relist());
+      }
+
+      try {
+        return await settle(name, created);
+      } catch (error) {
+        if (!(
+          error instanceof CliError && error.message.startsWith("exists: ")
+        )) {
+          throw error;
+        }
+
+        return await settle(name, await relist());
+      }
     },
     lockStart
   );
+};
 
 const placeNew = async (
   facts: CreateFacts,

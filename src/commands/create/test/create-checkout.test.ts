@@ -3,7 +3,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
-import { failGit, fakeOvnfs, fakeTool } from "@test/harness/tools.ts";
+import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 describe("create of an ovnfs checkout", () => {
@@ -48,14 +48,88 @@ describe("create of an ovnfs checkout", () => {
     await repo.git("branch", "other");
     await create("--branch", "other");
     let reads = 0;
-    fakeTool("ovnfs", async (args, cwd, input) => {
-      reads += args[0] === "ls" ? 1 : 0;
 
-      return reads === 1 ? before : await handler(args, cwd, input);
+    const { calls } = fakeTool("ovnfs", async (args, cwd, input) => {
+      reads += args[0] === "ls" ? 1 : 0;
+      const stale = args[0] === "ls" && reads === 1;
+
+      return stale ? before : await handler(args, cwd, input);
     });
+
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: { path: mount("repo-other"), status: "reused" },
     });
+    expect(calls.map(([verb]) => verb)).toStrictEqual(["ls", "new", "ls"]);
+  });
+
+  it("opens a new checkout with the one listing of the run and the start commit of the listed worktrees", async () => {
+    const ovnfs = fakeOvnfs(repo);
+    await expect(create("--branch", "n", "--new")).resolves.toMatchObject({
+      json: { path: mount("repo-n"), status: "created" },
+    });
+    expect(ovnfs.calls.map(([verb]) => verb)).toStrictEqual(["ls", "new"]);
+    const main = await repo.git("rev-parse", "main");
+    expect(`${ovnfs.calls[1].at(-1)}\n`).toBe(main);
+    expect(spawned().filter((call) => call.includes("--verify"))).toStrictEqual(
+      []
+    );
+  });
+
+  it("gives the ovnfs error of a new checkout with no second listing when the name is free", async () => {
+    const ovnfs = fakeOvnfs(repo, "new");
+    await repo.git("branch", "other");
+    await expect(create("--branch", "other")).resolves.toMatchObject({
+      json: {
+        error: { code: "ovnfs_failed", message: "fake ovnfs: new failed" },
+      },
+    });
+    expect(ovnfs.calls.map(([verb]) => verb)).toStrictEqual(["ls", "new"]);
+  });
+
+  it("lists one more time only when ovnfs refuses a name that it does not list", async () => {
+    const { handler } = fakeOvnfs(repo);
+    const refused = "exists: checkout repo-other already exists";
+
+    const { calls } = fakeTool("ovnfs", async (args, cwd, input) =>
+      args[0] === "new"
+        ? { status: 1, stderr: refused }
+        : await handler(args, cwd, input)
+    );
+
+    await repo.git("branch", "other");
+    await expect(create("--branch", "other")).resolves.toMatchObject({
+      json: { error: { code: "ovnfs_failed", message: refused } },
+    });
+    expect(calls.map(([verb]) => verb)).toStrictEqual([
+      "ls",
+      "new",
+      "ls",
+      "new",
+    ]);
+  });
+
+  it("refuses a second create of the branch while the first opens its checkout", async () => {
+    const { handler } = fakeOvnfs(repo);
+    fakeTool("ps", () => ({ stdout: "T\n" }));
+    let second: Promise<unknown> | undefined;
+
+    const { calls } = fakeTool("ovnfs", async (args, cwd, input) => {
+      if (args[0] === "new" && !second) {
+        second = create("--branch", "other");
+        await second;
+      }
+
+      return await handler(args, cwd, input);
+    });
+
+    await repo.git("branch", "other");
+    await expect(create("--branch", "other")).resolves.toMatchObject({
+      json: { path: mount("repo-other"), status: "created" },
+    });
+    await expect(second).resolves.toMatchObject({
+      json: { error: { code: "path_conflict" } },
+    });
+    expect(calls.map(([verb]) => verb)).toStrictEqual(["ls", "new", "ls"]);
   });
 
   it("names the recovery when the branch step fails and ovnfs cannot remove the checkout", async () => {
