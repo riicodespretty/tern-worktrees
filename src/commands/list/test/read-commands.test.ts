@@ -4,7 +4,14 @@ import path from "node:path";
 import { gitRunner, ovnfsNew } from "@test/harness/global-setup.ts";
 import { contract, useRepo } from "@test/harness/repo.ts";
 import type { Repo } from "@test/harness/repo.ts";
-import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
+import type { Handler } from "@test/harness/tools.ts";
+import {
+  failGit,
+  fakeOvnfs,
+  fakeTool,
+  harnessState,
+  spawned,
+} from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const failed = (code: string, message: string) => ({
@@ -76,6 +83,8 @@ describe("branches", () => {
     await repo.git("-C", app, "push", "-q", "origin", "x");
     await repo.git("-C", app, "switch", "-q", "main");
     await repo.git("-C", app, "branch", "-q", "-D", "x");
+    await repo.git("-C", app, "tag", "v1");
+    await repo.git("-C", app, "update-ref", "refs/remotes/upstream/u", "HEAD");
 
     return { app, bare };
   };
@@ -150,6 +159,7 @@ describe("branches", () => {
       },
     });
     await repo.git("remote", "remove", "origin");
+    await repo.git("tag", "v1");
     await repo.git("switch", "-q", "-c", "new");
     await datedCommit(repo, repo.root, "2030-01-01T00:00:00Z");
     const run = await repo.cli("branches", "--repo", repo.root);
@@ -220,40 +230,79 @@ describe("branches and list with ovnfs checkouts", () => {
   const checkout = () =>
     path.join(path.dirname(repo.home), "ovnfs", "mount", "repo-feature");
 
-  const addCheckout = async (name: string) =>
+  const addCheckout = async (name: string, source = repo.root) =>
     await ovnfsNew(
       gitRunner("git", () => process.env),
       path.join(path.dirname(repo.home), "ovnfs"),
-      repo.root,
+      source,
       name,
       "HEAD"
     );
 
-  it("lists the managed checkouts after the worktrees, sorted by path, and adds the branch that only a checkout holds", async () => {
+  const useReversedOvnfs = () => {
     fakeOvnfs(repo);
+
+    const fake = harnessState.fakes.get("ovnfs");
+    const handler: Handler = fake ? fake.handler : () => ({});
+
+    fakeTool("ovnfs", async (args, cwd, stdin) => {
+      const answer = await handler(args, cwd, stdin);
+
+      if (args[0] !== "ls") {
+        return answer;
+      }
+
+      // SAFETY: the fake ovnfs prints `{ checkouts, snapshots }` for `ls --json`.
+      const listed = JSON.parse(answer.stdout ?? "") as {
+        checkouts: unknown[];
+      };
+
+      return {
+        stdout: JSON.stringify({
+          ...listed,
+          checkouts: listed.checkouts.toReversed(),
+        }),
+      };
+    });
+  };
+
+  it("lists the managed checkouts after the worktrees, sorted by path, and adds the branch that only a checkout holds", async () => {
+    useReversedOvnfs();
+    const base = path.dirname(repo.root);
+    await repo.git("clone", "-q", repo.root, path.join(base, "other"));
+    await repo.git("clone", "-q", repo.root, path.join(base, "third"));
     const first = await addCheckout("repo-aaa");
-    await addCheckout("other-x");
+    const other = await addCheckout("other-x", path.join(base, "other"));
+    await addCheckout("zzz", path.join(base, "third"));
+    await repo.git("-C", first, "switch", "-q", "main");
+    await datedCommit(repo, first, "2031-01-01T00:00:00Z");
     await datedCommit(repo, checkout(), "2030-01-01T00:00:00Z");
-    await expect(
-      repo.cli("branches", "--repo", checkout())
-    ).resolves.toMatchObject({
+    const branches = await repo.cli("branches", "--repo", checkout());
+    expect(branches.json).toMatchObject({
+      branches: ["feature", "main"],
+      repo: repo.root,
+      worktrees: [
+        { main: true },
+        { branch: "main", kind: "checkout", main: false, path: first },
+        {
+          branch: "feature",
+          kind: "checkout",
+          managed: true,
+          owner: "tern",
+          path: checkout(),
+        },
+      ],
+    });
+    spawned().length = 0;
+    await expect(repo.cli("list")).resolves.toMatchObject({
       json: {
-        branches: ["feature", "main"],
-        repo: repo.root,
-        worktrees: [
-          { main: true },
-          { branch: null, kind: "checkout", path: first },
-          {
-            branch: "feature",
-            kind: "checkout",
-            managed: true,
-            owner: "tern",
-            path: checkout(),
-          },
-        ],
+        worktrees: [{ path: other }, { path: first }, { path: checkout() }],
       },
     });
-    await expect(repo.cli("list")).resolves.toMatchObject({
+    expect(
+      gitCalls().filter((call) => call.includes(path.join(base, "third")))
+    ).toStrictEqual([]);
+    await expect(repo.cli("list", "--repo", repo.root)).resolves.toMatchObject({
       json: { worktrees: [{ path: first }, { path: checkout() }] },
     });
   });
@@ -404,7 +453,7 @@ describe("list", () => {
       "-q",
       "-b",
       "d",
-      path.join(wtRoot(repo), "repo", "d")
+      path.join(wtRoot(repo), "repo", "C")
     );
     spawned().length = 0;
     const all = await repo.cli("list", "--all");
@@ -416,10 +465,24 @@ describe("list", () => {
       ],
     });
     expect(gitCalls()).toHaveLength(3);
+    const zz = path.join(path.dirname(repo.root), "zz");
+    await repo.git("clone", "-q", repo.root, zz);
+    await repo.git(
+      "-C",
+      zz,
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "z",
+      path.join(wtRoot(repo), "zz", "z")
+    );
+    spawned().length = 0;
     const run = await repo.cli("list", "--repo", repo.root);
     expect(run.json).toMatchObject({
       worktrees: [{ branch: "a", repo: repo.root }, { branch: "d" }],
     });
+    expect(gitCalls()).toHaveLength(4);
   });
 
   it("gives no checkout root when ovnfs status fails and lists no checkout", async () => {

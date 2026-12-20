@@ -104,7 +104,7 @@ describe(issueBranchName, () => {
 });
 
 describe(parseNameWithOwner, () => {
-  it.each([[[]], [["a", "b"]], [["nope"]]])(
+  it.each([[[]], [["me/a", "me/b"]], [["nope"]]])(
     "throws bad_args for %j",
     (positionals) => {
       expect(() => parseNameWithOwner("clone", positionals)).toThrow(

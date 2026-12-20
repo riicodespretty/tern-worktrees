@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   existsSync,
   mkdirSync,
@@ -99,6 +100,10 @@ describe("the layout of a submodule", () => {
       path.join(other, "valid", ".git"),
       `gitdir: ${path.join(repo.root, ".git")}\n`
     );
+    appendFileSync(
+      path.join(other, ".gitmodules"),
+      '[submodule "valid"]\n\tpath = valid\n[submodule "gone"]\n\tpath = gone\n'
+    );
     await expect(updateSubmodules(repo.root, other)).resolves.toStrictEqual([]);
     expect(existsSync(path.join(other, "sub", "lib.txt"))).toBeTruthy();
     expect(existsSync(path.join(other, "valid", ".git"))).toBeTruthy();
@@ -126,6 +131,23 @@ describe(updateSubmodules, () => {
       []
     );
     expect(spawned()).toStrictEqual([]);
+  });
+
+  it("starts no git submodule process when create makes a worktree", async () => {
+    const run = await repo.cli(
+      "create",
+      "--repo",
+      repo.root,
+      "--branch",
+      "b",
+      "--new",
+      "--no-tab"
+    );
+
+    expect(run.code).toBe(0);
+    expect(
+      spawned().filter((call) => call.includes("submodule"))
+    ).toStrictEqual([]);
   });
 });
 

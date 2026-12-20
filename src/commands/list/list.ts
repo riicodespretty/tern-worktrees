@@ -98,9 +98,14 @@ const readEntry = async (
 
 const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean) => {
   const main = linkedMainOf(dir);
-  const owner = main === null ? null : worktreeOwner(root, main, dir);
 
-  if (main === null || owner === null || (owner === "omp" && !all)) {
+  if (main === null) {
+    return null;
+  }
+
+  const owner = worktreeOwner(root, main, dir);
+
+  if (owner === null || (owner === "omp" && !all)) {
     return null;
   }
 

@@ -152,7 +152,7 @@ describe("repos, clone and new-repo", () => {
 
       return args[0] === "api"
         ? { stdout: "me" }
-        : { status: 1, stderr: "no orgs\n" };
+        : { status: 1, stderr: "no orgs\n", stdout: "ghost\n" };
     });
     await expect(repo.cli("repos")).resolves.toMatchObject({
       json: {
@@ -240,6 +240,11 @@ describe("repos, clone and new-repo", () => {
       repo.cli("new-repo", "me/app", "--visibility", "x")
     ).resolves.toMatchObject(
       failed("bad_args", "new-repo needs --visibility private or public")
+    );
+    await expect(
+      repo.cli("new-repo", "--visibility", "public")
+    ).resolves.toMatchObject(
+      failed("bad_args", "new-repo needs one <owner/name>")
     );
     await expect(
       repo.cli("new-repo", "me/app", "--visibility", "public")
