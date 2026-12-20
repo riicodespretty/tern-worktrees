@@ -1,170 +1,150 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { execFile, execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 const SCRIPT = path.resolve(
   import.meta.dirname,
-  "..",
-  "..",
-  "scripts",
-  "release-paths.sh"
+  "../../scripts/release-paths.sh"
 );
 
 const USAGE =
   "usage: sh scripts/release-paths.sh <release|wiki-sync> <base> <head>\n";
 
-const ENV = {
-  GIT_AUTHOR_EMAIL: "test@example.com",
-  GIT_AUTHOR_NAME: "Test",
-  GIT_COMMITTER_EMAIL: "test@example.com",
-  GIT_COMMITTER_NAME: "Test",
-  GIT_CONFIG_GLOBAL: "/dev/null",
-  GIT_CONFIG_NOSYSTEM: "1",
-  PATH: process.env.PATH,
-};
+const refused = (kind: string, ...paths: string[]) =>
+  `${kind}: ${paths.length} paths are not permitted\n${paths.join("\n")}\n`;
+
+const ROWS = [
+  { kind: "release", changes: ["CHANGELOG.md", "plugin.toml"], stdout: "" },
+  { kind: "release", changes: ["docs/adr/x.md"], stdout: "" },
+  {
+    kind: "release",
+    changes: ["src/a.ts"],
+    stdout: refused("release", "src/a.ts"),
+  },
+  {
+    kind: "release",
+    changes: ["lib/a.luau"],
+    stdout: refused("release", "lib/a.luau"),
+  },
+  {
+    kind: "release",
+    changes: ["CHANGELOG.md", "src/a.ts", "src/b.ts"],
+    stdout: refused("release", "src/a.ts", "src/b.ts"),
+  },
+  { kind: "wiki-sync", changes: ["docs/Usage.md"], stdout: "" },
+  {
+    kind: "wiki-sync",
+    changes: ["README.md"],
+    stdout: refused("wiki-sync", "README.md"),
+  },
+  { kind: "release", changes: [], stdout: "" },
+  { kind: "wiki-sync", changes: [], stdout: "" },
+  {
+    kind: "release",
+    changes: ["src/a.ts>src/a.md"],
+    stdout: refused("release", "src/a.ts"),
+  },
+  {
+    kind: "wiki-sync",
+    changes: ["src/a.ts>docs/a.ts"],
+    stdout: refused("wiki-sync", "src/a.ts"),
+  },
+] as const;
+
+const root = mkdtempSync(path.join(realpathSync(tmpdir()), "release-paths-"));
 
 const GIT = execFileSync("/bin/sh", ["-c", "command -v git"], {
   encoding: "utf-8",
-  env: ENV,
 }).trim();
 
-const folders: string[] = [];
+// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile.
+const execFileAsync = promisify(execFile);
 
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync(GIT, args, { cwd, encoding: "utf-8", env: ENV }).trim();
+const run = async (args: readonly string[]) => {
+  try {
+    const { stderr, stdout } = await execFileAsync(
+      "/bin/sh",
+      [SCRIPT, ...args],
+      { cwd: root, env: { PATH: process.env.PATH } }
+    );
 
-const commit = (cwd: string, files: readonly string[], label: string) => {
-  for (const file of files) {
-    mkdirSync(path.dirname(path.join(cwd, file)), { recursive: true });
-    writeFileSync(path.join(cwd, file), `${file} of the ${label} commit\n`);
+    return { status: 0, stderr, stdout };
+  } catch (error) {
+    // SAFETY: the promise rejects with the exit code and the two outputs when the script exits with a status other than 0.
+    const { code, stderr, stdout } = error as {
+      code: number;
+      stderr: string;
+      stdout: string;
+    };
+
+    return { status: code, stderr, stdout };
   }
-
-  git(cwd, "add", "--all");
-  git(cwd, "commit", "--quiet", "--allow-empty", "--message", label);
-
-  return git(cwd, "rev-parse", "HEAD");
 };
 
-const repository = (files: readonly string[]) => {
-  const cwd = mkdtempSync(path.join(realpathSync(tmpdir()), "release-paths-"));
-  folders.push(cwd);
-  git(cwd, "init", "--quiet", "--initial-branch=main");
-  const base = commit(cwd, ["README.md", "src/a.ts"], "base");
-  const head = commit(cwd, files, "head");
+const change = (spec: string) => {
+  const [from, to] = spec.split(">");
 
-  return { base, cwd, head };
+  return to ? `R ${from} ${to}\n` : `M 100644 inline ${from}\ndata 5\nhead\n`;
 };
 
-const renamedRepository = (to: string) => {
-  const { base, cwd } = repository([]);
-  mkdirSync(path.dirname(path.join(cwd, to)), { recursive: true });
-  git(cwd, "mv", "src/a.ts", to);
-  git(cwd, "commit", "--quiet", "--message", "rename");
-
-  return { base, cwd, head: git(cwd, "rev-parse", "HEAD") };
-};
-
-const runScript = (cwd: string, args: readonly string[]) => {
-  const result = spawnSync("/bin/sh", [SCRIPT, ...args], {
-    cwd,
-    encoding: "utf-8",
-    env: ENV,
-  });
-
-  return {
-    status: result.status,
-    stderr: result.stderr,
-    stdout: result.stdout,
-  };
-};
+const commit = (ref: string, changes: readonly string[]) =>
+  [
+    `commit ${ref}\ncommitter T <t@example.com> 0 +0000\ndata 0\n`,
+    ref === "refs/heads/base" ? "" : "from refs/heads/base\n",
+    ...changes,
+    "\n",
+  ].join("");
 
 describe("the paths that a release branch and wiki-sync can change", () => {
-  afterEach(() => {
-    for (const folder of folders.splice(0)) {
-      rmSync(folder, { force: true, recursive: true });
-    }
+  beforeAll(() => {
+    const env = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+
+    const base = ["README.md", "src/a.ts"].map(
+      (file) => `M 100644 inline ${file}\ndata 5\nbase\n`
+    );
+
+    const stream = [
+      commit("refs/heads/base", base),
+      ...ROWS.map(({ changes }, i) =>
+        commit(`refs/rows/${i}`, changes.map(change))
+      ),
+    ];
+
+    execFileSync(GIT, ["init", "--quiet"], { cwd: root, env });
+    execFileSync(GIT, ["fast-import", "--quiet"], {
+      input: stream.join(""),
+      cwd: root,
+      env,
+    });
   });
 
-  it.each([
-    ["release", ["CHANGELOG.md", "plugin.toml"], 0, ""],
-    ["release", ["docs/adr/x.md"], 0, ""],
-    [
-      "release",
-      ["src/a.ts"],
-      1,
-      "release: 1 paths are not permitted\nsrc/a.ts\n",
-    ],
-    [
-      "release",
-      ["lib/a.luau"],
-      1,
-      "release: 1 paths are not permitted\nlib/a.luau\n",
-    ],
-    [
-      "release",
-      ["CHANGELOG.md", "src/a.ts", "src/b.ts"],
-      1,
-      "release: 2 paths are not permitted\nsrc/a.ts\nsrc/b.ts\n",
-    ],
-    ["wiki-sync", ["docs/Usage.md"], 0, ""],
-    [
-      "wiki-sync",
-      ["README.md"],
-      1,
-      "wiki-sync: 1 paths are not permitted\nREADME.md\n",
-    ],
-    ["release", [], 0, ""],
-    ["wiki-sync", [], 0, ""],
-  ] as const)(
-    "%s with the changed paths %j exits %i",
-    (kind, files, status, stdout) => {
-      const { base, cwd, head } = repository(files);
+  afterAll(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
 
-      expect(runScript(cwd, [kind, base, head])).toStrictEqual({
-        stderr: "",
-        status,
-        stdout,
-      });
-    }
-  );
-
-  it.each([
-    ["release", "src/a.md", "release: 1 paths are not permitted\nsrc/a.ts\n"],
-    [
-      "wiki-sync",
-      "docs/a.ts",
-      "wiki-sync: 1 paths are not permitted\nsrc/a.ts\n",
-    ],
-  ] as const)(
-    "%s with src/a.ts renamed to %s exits 1 and names the old path",
-    (kind, to, stdout) => {
-      const { base, cwd, head } = renamedRepository(to);
-
-      expect(runScript(cwd, [kind, base, head])).toStrictEqual({
-        status: 1,
+  it.concurrent.each(ROWS.map((row, i) => ({ ...row, i })))(
+    "$kind with the changes $changes prints $stdout",
+    async ({ i, kind, stdout }) => {
+      await expect(
+        run([kind, "base", `refs/rows/${i}`])
+      ).resolves.toStrictEqual({
+        status: stdout === "" ? 0 : 1,
         stderr: "",
         stdout,
       });
     }
   );
 
-  it.each([
-    ["an unknown kind", (base: string, head: string) => ["nope", base, head]],
-    ["2 arguments", (base: string) => ["release", base]],
-    ["an unknown commit", (base: string) => ["release", base, "0".repeat(40)]],
-  ] as const)("exits 2 with the usage for %s", (_title, args) => {
-    const { base, cwd, head } = repository(["src/a.ts"]);
-
-    expect(runScript(cwd, args(base, head))).toStrictEqual({
+  it.concurrent.each([
+    ["an unknown kind", ["nope", "base", "refs/rows/2"]],
+    ["2 arguments", ["release", "base"]],
+    ["an unknown commit", ["release", "base", "0".repeat(40)]],
+  ] as const)("exits 2 with the usage for %s", async (_title, args) => {
+    await expect(run(args)).resolves.toStrictEqual({
       status: 2,
       stderr: USAGE,
       stdout: "",
