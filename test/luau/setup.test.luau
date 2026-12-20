@@ -14,19 +14,11 @@ local function setup_warning(name: string): string
 	return serde.decode("json", Stub.fixture(name, CREATE_VARS)).warnings[1]
 end
 
-local NO_PROMPT = setup_warning("create-setup-no-prompt")
-local OPEN_BEFORE = setup_warning("create-setup-open-before")
-local NO_TAB = "setup not run: no tab opened"
-
 -- The `create` answer for branch x. Its setup line is LINE, from the fixture, and is not typed.
 local UNTYPED = Stub.fixture("create-setup-no-tab", CREATE_VARS)
 
 -- The shell pane of the new tab that a create opens in a `Stub.window()`, not yet at the prompt.
 local SHELL = 2
-
--- The window options of a tab that was open before, and of a create that opens no tab.
-local OPEN_TAB = { extra = { { pane = 2, tab = 2, cwd = PATH, at_prompt = true } } }
-local NO_NEW_TAB = { fail = { new_tab = true } }
 
 -- A `Stub.window(opts)` whose branch picker picked x and whose `create` got `answer` (default UNTYPED), then the
 -- `resolve` of the create.
@@ -37,6 +29,16 @@ local function created(answer: string?, opts: Stub.WindowOptions?): (Stub.Harnes
 	return plugin, cx, panes
 end
 
+-- Runs the Carly `create` export for branch x in a `Stub.window(opts)`. Returns the harness, the cx and the replies.
+-- The setup step is the same code for the Carly export and the branch picker; the reply shows its result.
+local function carly_create(opts: Stub.WindowOptions?): (Stub.Harness, any, { any })
+	local plugin, cx = Stub.window(opts)
+	local call = Stub.call()
+	plugin.exports.create("/r/app", "x", nil, cx, call)
+	plugin:answer_create(cx, UNTYPED)
+	return plugin, cx, call.replies
+end
+
 -- Checks that nothing was typed and no setup toast showed, after `ms` more (default 31 s).
 local function quiet(plugin: Stub.Harness, cx: any, ms: number?)
 	plugin:tick(ms or 31000)
@@ -44,31 +46,37 @@ local function quiet(plugin: Stub.Harness, cx: any, ms: number?)
 	eq(#Stub.setup_toasts(cx), 0, "setup toasts")
 end
 
-test("type_setup polls, then types the line once the shell is at its prompt", function()
-	local plugin, cx = created()
-	eq(#cx.typed, 0, "typed before the prompt")
+test("setup polls, types the line once the shell is at its prompt, and the Carly create then replies typed", function()
+	local plugin, cx, replies = carly_create()
 	plugin:tick(200)
-	eq(#cx.typed, 0, "typed after one poll without a prompt")
+	eq(#cx.typed + #replies, 0, "typed and replies after one poll without a prompt")
 	Stub.pane(cx, SHELL).at_prompt = true
 	plugin:tick(200)
 	same(cx.typed, { { pane = SHELL, text = LINE .. "\r" } }, "typed at the prompt")
-	plugin:tick(30000)
-	eq(#cx.typed, 1, "typed once")
+	same(replies[1].setup, { line = LINE, typed = true }, "setup")
+	eq(#replies[1].warnings, 0, "warnings")
+	plugin:tick(31000)
+	eq(#cx.typed + #replies, 2, "typed once and replied once")
 	eq(#Stub.setup_toasts(cx), 0, "setup toasts")
 end)
 
-test("type_setup toasts the line when no prompt shows in 30 s", function()
-	local plugin, cx = created()
+test("with no prompt in 30 s, setup toasts the line and the Carly create replies with the warning", function()
+	local plugin, cx, replies = carly_create()
 	plugin:tick(29800)
-	eq(#Stub.setup_toasts(cx), 0, "setup toasts before 30 s")
+	eq(#replies + #Stub.setup_toasts(cx), 0, "replies and setup toasts before 30 s")
 	plugin:tick(200)
 	same(
 		Stub.setup_toasts(cx),
 		{ { level = "error", title = "Setup not run: no shell prompt in 30 s", detail = LINE } },
 		"setup toasts at 30 s"
 	)
+	same(
+		{ replies[1].setup.typed, replies[1].warnings[1] },
+		{ false, setup_warning("create-setup-no-prompt") },
+		"reply"
+	)
 	plugin:tick(1000)
-	eq(#Stub.setup_toasts(cx), 1, "setup toasts after 31 s")
+	eq(#replies + #Stub.setup_toasts(cx), 2, "one reply and one setup toast after 31 s")
 	eq(#cx.typed, 0, "typed")
 end)
 
@@ -92,17 +100,20 @@ test("a create whose setup is null types nothing and shows no setup toast", func
 	quiet(plugin, cx)
 end)
 
-test("type_setup stops when the pane is gone", function()
-	local plugin, cx, panes = created()
+test("setup stops when the pane is gone, and the Carly create replies typed = false with no warning", function()
+	local plugin, cx, replies = carly_create()
+	local panes = cx.session:panes()
 	local shell = Stub.pane(cx, SHELL)
 	table.remove(panes, table.find(panes, shell))
 	plugin:tick(200)
+	same({ #replies, replies[1].setup.typed, #replies[1].warnings }, { 1, false, 0 }, "reply")
 	shell.at_prompt = true
 	table.insert(panes, shell)
 	quiet(plugin, cx)
+	eq(#replies, 1, "replies at the end")
 end)
 
-test("type_setup stops when its timer gets no cx", function()
+test("setup stops when its timer gets no cx", function()
 	local plugin, cx = created()
 	local polls = 0
 	for i = #plugin.timers, 1, -1 do
@@ -120,17 +131,20 @@ end)
 
 runner.cases({
 	{
-		name = "a tab that was open before gets the open-before toast and no typing",
-		opts = OPEN_TAB,
+		name = "a create into a tab that was open before toasts the line, types nothing and replies with the warning",
+		opts = { extra = { { pane = 2, tab = 2, cwd = PATH, at_prompt = true } } },
+		warning = setup_warning("create-setup-open-before"),
 		title = "the tab was open before",
 	},
 	{
-		name = "a create that opens no tab gets the no-tab toast and no typing",
-		opts = NO_NEW_TAB,
+		name = "a create that opens no tab toasts the line, types nothing and replies with the no-tab warning",
+		opts = { fail = { new_tab = true } },
+		warning = "setup not run: no tab opened",
 		title = "no tab opened",
 	},
 }, function(case)
-	local plugin, cx = created(nil, case.opts)
+	local plugin, cx, replies = carly_create(case.opts)
+	same({ #replies, replies[1].setup.typed, replies[1].warnings[1] }, { 1, false, case.warning }, "reply")
 	same(
 		Stub.setup_toasts(cx),
 		{ { level = "error", title = "Setup not run: " .. case.title, detail = LINE } },
@@ -139,15 +153,6 @@ runner.cases({
 	plugin:tick(31000)
 	eq(#cx.typed, 0, "typed")
 end)
-
--- Runs the Carly `create` export for branch x in a `Stub.window(opts)`. Returns the harness, the cx and the replies.
-local function carly_create(opts: Stub.WindowOptions?): (Stub.Harness, any, { any })
-	local plugin, cx = Stub.window(opts)
-	local call = Stub.call()
-	plugin.exports.create("/r/app", "x", nil, cx, call)
-	plugin:answer_create(cx, UNTYPED)
-	return plugin, cx, call.replies
-end
 
 test("a Carly create whose tab fails to open types nothing", function()
 	local plugin, cx = Stub.window()
@@ -160,63 +165,6 @@ test("a Carly create whose tab fails to open types nothing", function()
 	local replied = call.replies[1]
 	eq(replied ~= nil and replied.warnings[1], "tab not opened: no tab", "warning")
 	quiet(plugin, cx)
-end)
-
-test("a Carly create replies typed = true after the tick that types the line", function()
-	local plugin, cx, replies = carly_create()
-	plugin:tick(200)
-	eq(#replies, 0, "replies before the prompt")
-	Stub.pane(cx, SHELL).at_prompt = true
-	plugin:tick(200)
-	eq(#cx.typed, 1, "typed")
-	eq(#replies, 1, "replies after the prompt")
-	same(replies[1].setup, { line = LINE, typed = true }, "setup")
-	eq(#replies[1].warnings, 0, "warnings")
-	plugin:tick(31000)
-	eq(#replies, 1, "replies at the end")
-end)
-
-test("a Carly create replies typed = false with the warning when no prompt shows in 30 s", function()
-	local plugin, cx, replies = carly_create()
-	plugin:tick(29800)
-	eq(#replies, 0, "replies before 30 s")
-	plugin:tick(200)
-	eq(#replies, 1, "replies at 30 s")
-	eq(replies[1].setup.typed, false, "setup typed")
-	eq(replies[1].warnings[1], NO_PROMPT, "warning")
-	eq(#cx.typed, 0, "typed")
-end)
-
-test("a Carly create replies typed = false with no warning when the pane is gone", function()
-	local plugin, cx, replies = carly_create()
-	local panes = cx.session:panes()
-	table.remove(panes, table.find(panes, Stub.pane(cx, SHELL)))
-	plugin:tick(200)
-	eq(#replies, 1, "replies")
-	eq(replies[1].setup.typed, false, "setup typed")
-	eq(#replies[1].warnings, 0, "warnings")
-	plugin:tick(31000)
-	eq(#replies, 1, "replies at the end")
-end)
-
-runner.cases({
-	{
-		name = "a Carly create into a tab that was open before replies at once with the warning",
-		opts = OPEN_TAB,
-		warning = OPEN_BEFORE,
-	},
-	{
-		name = "a Carly create that opens no tab replies at once with the no-tab warning",
-		opts = NO_NEW_TAB,
-		warning = NO_TAB,
-	},
-}, function(case)
-	local plugin, cx, replies = carly_create(case.opts)
-	eq(#replies, 1, "replies")
-	eq(replies[1].setup.typed, false, "setup typed")
-	eq(replies[1].warnings[1], case.warning, "warning")
-	plugin:tick(31000)
-	eq(#cx.typed, 0, "typed")
 end)
 
 -- The success toast of a create whose answer is the reused worktree at `path`.
