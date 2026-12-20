@@ -29,8 +29,8 @@ let sandbox: Sandbox;
 
 const worktreeRoot = () => path.join(sandbox.wtHome, "worktrees");
 
-const listJson = (...args: string[]) => {
-  const { status, stderr, stdout } = spawnCli(["list", ...args]);
+const listJson = async (...args: string[]) => {
+  const { status, stderr, stdout } = await spawnCli(["list", ...args]);
   expect({ status, stderr }).toStrictEqual({ status: 0, stderr: "" });
   expect(stdout).toMatch(ONE_LINE);
 
@@ -93,8 +93,8 @@ describe("tern-wt list without a repository", () => {
     vi.stubEnv("HOME", tempDir("home"));
   });
 
-  it("lists nothing when the worktree root is missing", () => {
-    expect(listJson()).toStrictEqual({
+  it("lists nothing when the worktree root is missing", async () => {
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: null,
       root: worktreeRoot(),
       warnings: [],
@@ -103,25 +103,25 @@ describe("tern-wt list without a repository", () => {
     expect(existsSync(worktreeRoot())).toBeFalsy();
   });
 
-  it("fails with ovnfs_failed when ovnfs ls fails", () => {
+  it("fails with ovnfs_failed when ovnfs ls fails", async () => {
     useOvnfs();
     vi.stubEnv("FAKE_OVNFS_FAIL", "ls");
-    expect(spawnCli(["list"])).toStrictEqual(
+    await expect(spawnCli(["list"])).resolves.toStrictEqual(
       failure("ovnfs_failed", "fake ovnfs: ls failed")
     );
   });
 
-  it("fails with not_a_repo for a --repo outside a repository", () => {
+  it("fails with not_a_repo for a --repo outside a repository", async () => {
     const plain = tempDir("plain");
-    expect(spawnCli(["list", "--repo", plain])).toStrictEqual(
+    await expect(spawnCli(["list", "--repo", plain])).resolves.toStrictEqual(
       failure("not_a_repo", `${plain} is not in a git repository`)
     );
   });
 
-  it("fails with omp_failed when omp config list fails, and lists no other root", () => {
+  it("fails with omp_failed when omp config list fails, and lists no other root", async () => {
     useOmp({ clone: false });
     vi.stubEnv("FAKE_OMP_FAIL", "config");
-    expect(spawnCli(["list"])).toStrictEqual(
+    await expect(spawnCli(["list"])).resolves.toStrictEqual(
       failure(
         "omp_failed",
         "omp config list failed: fake omp: config failed; the omp worktree root is unknown"
@@ -147,7 +147,7 @@ describe("tern-wt list", () => {
     const mount = useOvnfs();
     const checkoutB = await addFakeCheckout(repo.dir, "aoyama-b");
     const checkoutA = await addFakeCheckout(repo.dir, "aoyama-a");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: mount,
       root: worktreeRoot(),
       warnings: [],
@@ -168,7 +168,9 @@ describe("tern-wt list", () => {
     const checkout = await addFakeCheckout(repo.dir, "aoyama-b");
     await addFakeCheckout(other.dir, "maui-x");
     mkdirSync(path.join(checkout, "src"));
-    expect(listJson("--repo", path.join(checkout, "src"))).toStrictEqual({
+    await expect(
+      listJson("--repo", path.join(checkout, "src"))
+    ).resolves.toStrictEqual({
       checkoutRoot: mount,
       root: worktreeRoot(),
       warnings: [],
@@ -187,7 +189,7 @@ describe("tern-wt list", () => {
     writeFileSync(path.join(dirty, "staged.txt"), "y\n");
     writeFileSync(path.join(dirty, "README.md"), "changed\n");
     writeFileSync(path.join(dirty, "junk.txt"), "x\n");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: null,
       root: worktreeRoot(),
       warnings: [],
@@ -200,7 +202,7 @@ describe("tern-wt list", () => {
 
   it("gives a null branch for a worktree with a detached HEAD", async () => {
     const detached = await addWorktree(repo, "pr-7", "--detach");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: null,
       root: worktreeRoot(),
       warnings: [],
@@ -234,13 +236,13 @@ describe("tern-wt list", () => {
       "origin/main"
     );
     const managed = row(mine, repo.dir, "feature/x");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: null,
       root: base,
       warnings: [],
       worktrees: [managed],
     });
-    expect(listJson("--all")).toStrictEqual({
+    await expect(listJson("--all")).resolves.toStrictEqual({
       checkoutRoot: null,
       root: base,
       warnings: [],
@@ -251,7 +253,7 @@ describe("tern-wt list", () => {
   it('gives the ovnfs mount as checkoutRoot, and null with "checkout": "linked", which lists no checkout and starts no ovnfs process', async () => {
     const mount = useOvnfs();
     const checkout = await addFakeCheckout(repo.dir, "aoyama-b");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: mount,
       root: worktreeRoot(),
       warnings: [],
@@ -262,7 +264,7 @@ describe("tern-wt list", () => {
       JSON.stringify({ checkout: "linked" })
     );
     const before = ovnfsLog().length;
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: null,
       root: worktreeRoot(),
       warnings: [],
@@ -275,7 +277,7 @@ describe("tern-wt list", () => {
     const mount = useOvnfs();
     const checkout = await addFakeCheckout(repo.dir, "aoyama-b");
     vi.stubEnv("FAKE_OVNFS_FAIL", "status");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: mount,
       root: worktreeRoot(),
       warnings: ["ovnfs status failed: fake ovnfs: status failed"],
@@ -295,7 +297,7 @@ describe("tern-wt list", () => {
     );
 
     writeFileSync(index.trim(), "not an index");
-    expect(listJson()).toStrictEqual({
+    await expect(listJson()).resolves.toStrictEqual({
       checkoutRoot: null,
       root: worktreeRoot(),
       warnings: [

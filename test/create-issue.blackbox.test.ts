@@ -57,8 +57,8 @@ const tagBranch = async (branch: string, issue: string) => {
   await git(repo.dir, "config", `branch.${branch}.ternIssue`, issue);
 };
 
-const suggest = () =>
-  runCreate("--repo", repo.dir, "--issue", URL, "--suggest");
+const suggest = async () =>
+  await runCreate("--repo", repo.dir, "--issue", URL, "--suggest");
 
 describe("tern-wt create --issue", () => {
   beforeAll(prepareRepos);
@@ -84,9 +84,9 @@ describe("tern-wt create --issue", () => {
       { labels: [{ name: "enhancement" }] },
       "feat/342-fix-broken-picker",
     ],
-  ])("names the branch for %s", (_name, fields, branch) => {
+  ])("names the branch for %s", async (_name, fields, branch) => {
     view(fields);
-    expect(suggest()).toMatchObject(succeeded({ branch }));
+    await expect(suggest()).resolves.toMatchObject(succeeded({ branch }));
   });
 
   it.each([
@@ -101,15 +101,15 @@ describe("tern-wt create --issue", () => {
       "fix/342-internationalization-localization",
     ],
     ["gives no words for a title of stop words", "the and !!!", "fix/342"],
-  ])("%s in the branch name", (_name, title, branch) => {
+  ])("%s in the branch name", async (_name, title, branch) => {
     view({ title });
-    expect(suggest()).toMatchObject(succeeded({ branch }));
+    await expect(suggest()).resolves.toMatchObject(succeeded({ branch }));
   });
 
   it("records the issue URL in branch.<branch>.ternIssue and asks gh only for the issue view", async () => {
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--issue", URL, "--no-tab")
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({
         branch: BUG_BRANCH,
         issue: { number: 342, title: "Fix the broken picker", url: URL },
@@ -132,23 +132,27 @@ describe("tern-wt create --issue", () => {
       "fix/342-other",
       "https://github.com/virtusize/aoyama/issues/343"
     );
-    expect(suggest()).toMatchObject(succeeded({ branch: "fix/342-mine" }));
+    await expect(suggest()).resolves.toMatchObject(
+      succeeded({ branch: "fix/342-mine" })
+    );
     await git(repo.dir, "branch", "--quiet", "-D", "fix/342-mine");
-    expect(suggest()).toMatchObject(
+    await expect(suggest()).resolves.toMatchObject(
       succeeded({ branch: "feat/342-colleague" })
     );
   });
 
   it("adds -2 to a name that a branch of a different issue holds", async () => {
     await tagBranch(BUG_BRANCH, "https://github.com/elsewhere/repo/issues/342");
-    expect(suggest()).toMatchObject(succeeded({ branch: `${BUG_BRANCH}-2` }));
+    await expect(suggest()).resolves.toMatchObject(
+      succeeded({ branch: `${BUG_BRANCH}-2` })
+    );
   });
 
-  it("warns issue closed: for a closed issue", () => {
+  it("warns issue closed: for a closed issue", async () => {
     view({ state: "CLOSED" });
-    expect(
+    await expect(
       runCreate("--repo", repo.dir, "--issue", URL, "--no-tab")
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({ status: "created", warnings: [`issue closed: ${URL}`] })
     );
   });
@@ -156,7 +160,7 @@ describe("tern-wt create --issue", () => {
   it("opens the pull request of a pull request URL", async () => {
     await repo.pushBranch("feature/pr");
     ghPrView("feature/pr");
-    expect(
+    await expect(
       runCreate(
         "--repo",
         repo.dir,
@@ -164,7 +168,7 @@ describe("tern-wt create --issue", () => {
         "https://github.com/virtusize/aoyama/pull/7",
         "--no-tab"
       )
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({
         branch: "feature/pr",
         path: managedPath("feature-pr"),
@@ -176,16 +180,18 @@ describe("tern-wt create --issue", () => {
 
   it.each(["342", "#342"])(
     "reads the issue number %s in the repository of --repo",
-    (reference) => {
-      expect(
+    async (reference) => {
+      await expect(
         runCreate("--repo", repo.dir, "--issue", reference, "--suggest")
-      ).toMatchObject(succeeded({ branch: BUG_BRANCH, repo: repo.dir }));
+      ).resolves.toMatchObject(
+        succeeded({ branch: BUG_BRANCH, repo: repo.dir })
+      );
     }
   );
 
-  it("gives not_cloned with path and repo for an issue URL without --repo and without a clone, and clones nothing", () => {
+  it("gives not_cloned with path and repo for an issue URL without --repo and without a clone, and clones nothing", async () => {
     const clone = path.join(cloneRoot, "virtusize", "aoyama");
-    expect(runCreate("--issue", URL, "--suggest")).toStrictEqual(
+    await expect(runCreate("--issue", URL, "--suggest")).resolves.toStrictEqual(
       failed("not_cloned", `virtusize/aoyama is not cloned at ${clone}`, {
         path: clone,
         repo: "virtusize/aoyama",
@@ -196,7 +202,7 @@ describe("tern-wt create --issue", () => {
   });
 
   it("names the branch with --branch", async () => {
-    expect(
+    await expect(
       runCreate(
         "--repo",
         repo.dir,
@@ -206,14 +212,16 @@ describe("tern-wt create --issue", () => {
         "custom/name",
         "--no-tab"
       )
-    ).toMatchObject(succeeded({ branch: "custom/name", status: "created" }));
+    ).resolves.toMatchObject(
+      succeeded({ branch: "custom/name", status: "created" })
+    );
     await expect(
       git(repo.dir, "config", "--get", "branch.custom/name.ternIssue")
     ).resolves.toBe(`${URL}\n`);
   });
 
   it("prints {branch, issue, repo, warnings} with --suggest and changes nothing", async () => {
-    expect(suggest()).toStrictEqual(
+    await expect(suggest()).resolves.toStrictEqual(
       succeeded({
         branch: BUG_BRANCH,
         issue: { number: 342, title: "Fix the broken picker", url: URL },

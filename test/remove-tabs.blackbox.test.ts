@@ -68,7 +68,7 @@ describe("tern-wt remove: tabs", () => {
       const dir = await addFeature();
       writeTernLs({ work: [dir] });
       writeProcess(1, sh);
-      expect(runRemove(dir, ...flags)).toStrictEqual(
+      await expect(runRemove(dir, ...flags)).resolves.toStrictEqual(
         failed(
           "busy_tabs",
           `Busy blocks: 1 in tab "tab" (cat, pid ${cat.pid}). Pass --close-busy-tabs to close them after the user agrees`,
@@ -94,7 +94,7 @@ describe("tern-wt remove: tabs", () => {
     const dir = await addFeature();
     writeTernLs({ work: [dir] });
     writeProcess(1, agent);
-    expect(runRemove(dir, "--close-busy-tabs")).toMatchObject(
+    await expect(runRemove(dir, "--close-busy-tabs")).resolves.toMatchObject(
       succeeded({ closedBlocks: [1], removed: dir, warnings: [] })
     );
     expect(existsSync(dir)).toBeFalsy();
@@ -106,7 +106,7 @@ describe("tern-wt remove: tabs", () => {
     writeTernLs({ work: [dir] });
     writeProcess(1, agent);
     writeFileSync(path.join(dir, "draft.txt"), "unfinished work\n");
-    expect(runRemove(dir, "--close-busy-tabs")).toMatchObject(
+    await expect(runRemove(dir, "--close-busy-tabs")).resolves.toMatchObject(
       failed("dirty_worktree", `${dir} has work that removing it would lose`, {
         files: ["?? draft.txt"],
       })
@@ -119,7 +119,7 @@ describe("tern-wt remove: tabs", () => {
     const dir = await addFeature();
     writeTernLs({ work: [dir] });
     writeProcess(1, agent);
-    expect(runRemove(dir, "--keep-tab")).toMatchObject(
+    await expect(runRemove(dir, "--keep-tab")).resolves.toMatchObject(
       succeeded({ closedBlocks: [], removed: dir, warnings: [] })
     );
     expect(existsSync(dir)).toBeFalsy();
@@ -130,7 +130,7 @@ describe("tern-wt remove: tabs", () => {
     const dir = await addFeature();
     writeTernLs({ work: [dir, path.join(dir, "src")] });
     vi.stubEnv("TERN_PANE", "1");
-    expect(runRemove(dir)).toMatchObject(
+    await expect(runRemove(dir)).resolves.toMatchObject(
       succeeded({
         closedBlocks: [2],
         removed: dir,
@@ -148,7 +148,7 @@ describe("tern-wt remove: tabs", () => {
       const dir = await addFeature();
       writeTernLs({ work: [dir] });
       vi.stubEnv("FAKE_TERN_FAIL", "process");
-      expect(runRemove(dir, ...flags)).toStrictEqual(
+      await expect(runRemove(dir, ...flags)).resolves.toStrictEqual(
         failed(
           "tern_failed",
           "Cannot inspect block 1: fake tern: process failed"
@@ -162,7 +162,7 @@ describe("tern-wt remove: tabs", () => {
   it("removes the worktree with the warning tabs not closed: when tern ls fails", async () => {
     const dir = await addFeature();
     vi.stubEnv("FAKE_TERN_FAIL", "ls");
-    expect(runRemove(dir)).toMatchObject(
+    await expect(runRemove(dir)).resolves.toMatchObject(
       succeeded({
         closedBlocks: [],
         removed: dir,
@@ -175,7 +175,7 @@ describe("tern-wt remove: tabs", () => {
   it("lists each closed block in closedBlocks and closes it through tern", async () => {
     const dir = await addFeature();
     writeTernLs({ work: [repo.dir, dir, path.join(dir, "src")] });
-    expect(runRemove(dir)).toStrictEqual(
+    await expect(runRemove(dir)).resolves.toStrictEqual(
       succeeded(contract("remove-deleted", { repo: repo.dir, worktree: dir }))
     );
     expect(ternLog().toSorted()).toStrictEqual([

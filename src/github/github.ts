@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { loadConfig } from "@/config/config.ts";
-import { makeTernWtHome } from "@/config/paths.ts";
+import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { CliError, must, run } from "@/core/proc/proc.ts";
 import type { RunOptions } from "@/core/proc/proc.ts";
 import {
@@ -13,7 +13,7 @@ import {
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { gitMust, gitRun } from "@/git/git.ts";
-import { checkoutAt } from "@/git/layout.ts";
+import { checkoutAt } from "@/git/layout/layout.ts";
 
 /** The path of the clone of a GitHub repository. `cloned` is true when this call ran `gh repo clone`, and false when it reused a clone that was there before. */
 export interface GithubClone {

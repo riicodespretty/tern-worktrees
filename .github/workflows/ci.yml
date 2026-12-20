@@ -27,8 +27,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download --repo JohnnyMorganz/StyLua --pattern stylua-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
-          gh release download --repo JohnnyMorganz/luau-lsp --pattern luau-lsp-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
+          gh release download v2.7.0 --repo JohnnyMorganz/StyLua --pattern stylua-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
+          gh release download 1.71.0 --repo JohnnyMorganz/luau-lsp --pattern luau-lsp-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
           gh release download v0.11.0 --repo lune-org/lune --pattern lune-0.11.0-linux-x86_64.zip --dir "$RUNNER_TEMP/luau"
           gh release download 0.33.0 --repo Kampfkarren/selene --pattern selene-0.33.0-linux.zip --dir "$RUNNER_TEMP/luau"
           mkdir -p "$HOME/.local/bin"
@@ -62,28 +62,38 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         include:
           - shard: 1
-            mutate: "src/commands/create/**/*.ts"
+            mutate: "src/core/proc/**/*.ts,src/git/submodules/gitlinks/**/*.ts"
           - shard: 2
-            mutate: "src/git/*.ts"
+            mutate: "src/config/*.ts,src/commands/setup/**/*.ts,src/cli/**/*.ts"
           - shard: 3
-            mutate: "src/worktree/**/*.ts"
+            mutate: "src/git/layout/**/*.ts"
           - shard: 4
-            mutate: "src/core/repo-ref/**/*.ts"
+            mutate: "src/commands/remove/**/*.ts"
           - shard: 5
             mutate: "src/ovnfs/**/*.ts"
           - shard: 6
-            mutate: "src/git/commits/**/*.ts,src/cli/**/*.ts"
+            mutate: "src/commands/create/place/add/**/*.ts,src/git/commits/**/*.ts"
           - shard: 7
-            mutate: "src/commands/remove/**/*.ts,src/tern/**/*.ts"
+            mutate: "src/commands/create/place/*.ts,src/tern/**/*.ts"
           - shard: 8
-            mutate: "src/config/**/*.ts,src/core/*.ts"
+            mutate: "src/commands/create/*.ts,src/worktree/own-commits/**/*.ts"
           - shard: 9
-            mutate: "src/core/proc/**/*.ts,src/omp/**/*.ts"
+            mutate: "src/config/paths/**/*.ts,src/commands/branches/**/*.ts"
           - shard: 10
-            mutate: "src/commands/branches/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/list/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/repos/**/*.ts,src/commands/resolve/**/*.ts,src/commands/setup/**/*.ts,src/github/**/*.ts"
+            mutate: "src/core/repo-ref/**/*.ts,src/omp/**/*.ts"
+          - shard: 11
+            mutate: "src/git/*.ts"
+          - shard: 12
+            mutate: "src/git/worktrees/**/*.ts,src/commands/list/**/*.ts,src/commands/clone/**/*.ts,src/commands/config/**/*.ts,src/commands/issue-ref/**/*.ts,src/commands/new-repo/**/*.ts,src/commands/resolve/**/*.ts,src/commands/repos/**/*.ts"
+          - shard: 13
+            mutate: "src/worktree/*.ts"
+          - shard: 14
+            mutate: "src/github/**/*.ts"
+          - shard: 15
+            mutate: "src/git/submodules/*.ts,src/core/*.ts"
     steps:
       - uses: actions/checkout@v7
 
@@ -132,7 +142,7 @@ jobs:
         run: test "$RESULT" = success
 
   release-gate:
-    name: Release gate
+    name: ${{ github.event_name == 'pull_request' && 'Pull request gate' || 'Release gate' }}
     needs: [ci, mutation-gate]
     if: ${{ always() }}
     runs-on: ubuntu-latest
@@ -156,10 +166,13 @@ jobs:
         run: |
           case "$BRANCH" in
             wiki-sync)
-              echo "wiki-sync: a wiki edit has no release gate"
+              sh scripts/release-paths.sh wiki-sync "$(git merge-base HEAD origin/main)" HEAD
+              echo "wiki-sync: only docs/ changed"
               ;;
             release/*)
-              sh scripts/release-gate.sh "$(git merge-base HEAD origin/develop)" "$GITHUB_REPOSITORY"
+              base=$(git merge-base HEAD origin/develop)
+              sh scripts/release-paths.sh release "$base" HEAD
+              sh scripts/release-gate.sh "$base" "$GITHUB_REPOSITORY"
               ;;
             hotfix/*)
               echo "$BRANCH: ci $CI_RESULT"

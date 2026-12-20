@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { finished } from "node:stream/promises";
 
 /** The error codes the CLI reports in its error envelope. */
 export type ErrorCode =
@@ -89,11 +90,11 @@ export const run = async (argv: string[], opts: RunOptions = {}) => {
     stderr.push(chunk);
   });
   // oxlint-disable-next-line no-empty-function -- The exit status of the process tells the result, not a write to a process that exited.
-  child.stdin.on("error", () => {});
+  const stdinDone = finished(child.stdin).catch(() => {});
   child.stdin.end(opts.input);
 
   try {
-    await once(child, "close");
+    await Promise.all([once(child, "close"), stdinDone]);
   } catch (error) {
     return { status: 127, stderr: String(error), stdout: "" };
   }

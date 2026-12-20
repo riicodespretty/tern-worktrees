@@ -30,9 +30,9 @@ Each command prints one JSON object, and each failure has an error code. Help is
 
 `list` gives `checkoutRoot` from `ovnfs status --json`, which prints the mount folder also before the first checkout. When only `ovnfs status` fails, `list` still gives the checkouts, because a failed `list` stops the refresh of the index. Then `checkoutRoot` is the folder of the first checkout, or null with no checkout, and `warnings` gets `ovnfs status failed: <message>`.
 
-To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git/layout.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
+To find if a folder is the top folder of a checkout, `checkoutAt` in `src/git/layout/layout.ts` compares the path that git prints with the real path of that folder. Git prints real paths, with each symbolic link resolved, so a folder path that goes through a symbolic link is not equal to the path that git prints.
 
-`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git/layout.ts`, in their order. The cause of each rule:
+`repoRoot` and `checkoutAt` read the git folders of a folder with one `git rev-parse` call, then apply the four rules of `mainCheckoutOf` in `src/git/layout/layout.ts`, in their order. The cause of each rule:
 
 1. A bare repository has no work tree, so it has no main checkout. This also holds for a bare repository named `.git` and the folder that holds it, which `create --repo` accepted before.
 2. A `.git` folder in the top folder is the common layout, and it costs one git call.
@@ -55,7 +55,7 @@ Two windows can start at the same time, so two `setup` runs can make the same li
 
 omp makes worktrees too: pull request checkouts, `/wt` session worktrees and task sandboxes, all in one worktree root. When omp is installed, `tern-wt` uses that root, omp's default worktree root, usually `~/.omp/wt`, so the user has one folder for all worktrees, and omp lists the managed worktrees as its own. `TERN_WT_HOME` still wins, so the tests and the smoke test do not touch the real root. `src/omp/omp.ts` is the one module that runs omp.
 
-omp does not print its root in `omp config list`, so `ompRootDir` in `src/config/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
+omp does not print its root in `omp config list`, so `ompRootDir` in `src/config/paths/paths.ts` copies the rule of omp, last examined on omp 19.4.0: `$OMP_WORKTREE_DIR`, else the omp setting `worktree.base`, else `<data root>/wt`. The spaces at the two ends of each override do not count, a leading `~` becomes the home folder of the OS, a value that is still relative does not count, and the result is normalized without a trailing separator, so the window half can match path prefixes. The data root is `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for the profile in `OMP_PROFILE`, or in `PI_PROFILE` when `OMP_PROFILE` is not set. On Linux and macOS, with the default agent folder, `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) replaces it when that folder is on disk. The unit tests inject the env, the platform and the file check, and a check against the real omp in scratch home folders gave the same root for each case.
 
 The root comes from `omp config list --json` run in `/`, so the omp settings of a project cannot move it. When omp is on disk but that command fails or prints no JSON object, the commands that need the root fail with `omp_failed`. A fallback to `~/.tern-wt/worktrees` can put new worktrees where omp does not see them, hide the managed worktrees from `list` and `remove`, and relocate an omp-owned worktree, so the CLI fails closed. `~/.tern-wt/worktrees` is the root only when no omp binary is on disk.
 
@@ -67,7 +67,7 @@ When the main checkout has the branch, also the head branch of `create --pr`, `c
 
 `omp worktree clear` deletes each git worktree and ovnfs checkout that omp sees as orphaned. It does so also without `--all`, and `--all` deletes the live ones too. It checks none of them for uncommitted changes. omp sees a live managed worktree as orphaned when git has `worktree.useRelativePaths=true`, or when the main checkout moved. The plugin cannot stop that, so the docs tell the user to run `omp worktree clear --dry-run` first.
 
-In clone mode, `create` runs `omp worktree add`, and the new worktree starts with copies of the ignored files of the main checkout, for example `.env`. omp sets no upstream, so for a new branch `create` first runs `git branch`, which applies `branch.autoSetupMerge` as `git worktree add -b` does, then lets omp check out that branch. Thus `--new` gets the same upstream in the two modes. The teardown skips an ignored file with the bytes of the file at the same path in the main checkout: it compares the bytes in fixed-size chunks, and stops at the first difference, so a large artifact does not load into memory. A rebuilt relocation uses plain `git worktree add`, because it copies the ignored files of the first worktree, and a clone puts the copies of the main checkout there first.
+In clone mode, `create` runs `omp worktree add`, and the new worktree starts with copies of the ignored files of the main checkout, for example `.env`. omp sets no upstream, so for a new branch `create` first runs `git branch`, which applies `branch.autoSetupMerge` as `git worktree add -b` does, then lets omp check out that branch. Thus `--new` gets the same upstream in the two modes. The teardown skips an ignored file with the bytes of the file at the same path in the main checkout. Files of different sizes are not the same. For files of one size, it compares the bytes in fixed-size chunks, and stops at the first difference, so a large artifact does not load into memory. A rebuilt relocation uses plain `git worktree add`, because it copies the ignored files of the first worktree, and a clone puts the copies of the main checkout there first.
 
 When ovnfs makes the worktrees (`"checkout": "auto"` and `ovnfs` found), `create` lists the checkouts with `ovnfs ls --json` before it reads the repository. For a `--repo` folder in a checkout, `create` uses the folder that ovnfs opened the checkout on. For a new worktree, `create` resolves the start commit with `git rev-parse` in the main checkout and runs `ovnfs new <main> --name <repo>-<slug> --rev <commit>`. ovnfs 0.13.1 refuses a name with a character that is not in `[a-z0-9._-]`, so `checkoutName` makes the name lowercase and makes each such character `-`. `managedCheckouts` compares the `<repo>-` prefix in that form too.
 
@@ -79,7 +79,7 @@ Before it opens a checkout, `create` reuses a managed checkout that has its `HEA
 
 A managed checkout with the name and a detached `HEAD` is one that an earlier `create` left, because that `create` stopped before its branch step. `create` finishes such a checkout with the branch step and opens no new checkout. When that checkout has work to lose, `create` gives `dirty_worktree` and changes nothing. Ignored files do not count, because the checkout keeps them. When the branch step fails, `create` keeps the checkout, because it was there before.
 
-A new checkout is also detached between `ovnfs new` and its branch step. A second `create` of the branch must not finish it in that gap. Thus `create` holds a lock from the lookup of the checkout to the end of its branch step. The lock is the file `<name>.lock` in the folder `locks` of `$TERN_WT_HOME`, or of `~/.tern-wt` when `TERN_WT_HOME` is not set. `create` makes that folder and the tern-wt folder with mode 700 when they are not there. A different user could make, move or remove a lock in a folder that this user does not own or that the group or other users can write to, for example in a shared `/tmp`. With the same access to the tern-wt folder, that user could replace `locks` with a different lock folder. Thus `create` gives `path_conflict` with the folder as `path` when one of the two is such a folder or is not a folder. The tern-wt folder can be a symbolic link to a folder of this user. `create` reads each link of that path one time, and holds the lock in the folder that the path goes to. Thus a link that changes after the check does not move the lock. `create` does not accept a link as the lock folder. It does not examine the folders above the tern-wt folder, and it reads the mode of a folder, not an access control list. Before `create` or Relocate adds a linked worktree in the tern-wt folder, it also makes that folder with mode 700 when it is not there. `clone` does the same for a clone root in the tern-wt folder. Else git makes it as a missing parent folder with the default mode of the process, which can let the group write to it. The user id comes from `process.getuid`, which needs no entry in the password file. The file system errors `ENOTDIR`, `EACCES`, `ENOENT` and `ELOOP` on one of the two paths give the same `path_conflict`: a parent of the path is a file, a parent folder denies access to this user, a symbolic link goes to nothing, or symbolic links make a loop. The lock holds the process id of the `create`, then the start time of that process as `ps -o lstart=` gives it. `create` writes that text to a file of its own in the same folder, then links the lock file to that file. Thus no reader sees a lock without its whole text, and the link fails while a lock is on disk. While the process that the lock names runs with the start time that the lock records, a second `create` of the checkout gives `path_conflict` with the lock file as `path`. A process of a different user counts too, because `ps` reads its start time. A lock is stale when no process has its process id, or when the process with that id has a different start time, because the system gave the id to a new process. The next `create` moves a stale lock aside one time, and removes it only when it still holds the text that `create` read. A different text is the lock of a `create` that got the stale lock first, so the next `create` puts that lock back and gives `path_conflict`. When a third `create` links its lock before that put-back, the put-back fails, and the next `create` also gives `path_conflict` with the lock file as `path`. When its branch step ends, `create` removes the lock only when the lock still holds its own text, and does nothing when the lock file is gone. Without the lock, the first `create` can fail its own branch step and remove the checkout that the second one reported.
+A new checkout is also detached between `ovnfs new` and its branch step. A second `create` of the branch must not finish it in that gap. Thus `create` holds a lock from the lookup of the checkout to the end of its branch step. The lock is the file `<name>.lock` in the folder `locks` of `$TERN_WT_HOME`, or of `~/.tern-wt` when `TERN_WT_HOME` is not set. `create` makes that folder and the tern-wt folder with mode 700 when they are not there. A different user could make, move or remove a lock in a folder that this user does not own or that the group or other users can write to, for example in a shared `/tmp`. With the same access to the tern-wt folder, that user could replace `locks` with a different lock folder. Thus `create` gives `path_conflict` with the folder as `path` when one of the two is such a folder or is not a folder. The tern-wt folder can be a symbolic link to a folder of this user. `create` reads each link of that path one time, and holds the lock in the folder that the path goes to. Thus a link that changes after the check does not move the lock. `create` does not accept a link as the lock folder. It does not examine the folders above the tern-wt folder, and it reads the mode of a folder, not an access control list. Before `create` or Relocate adds a linked worktree in the tern-wt folder, it also makes that folder with mode 700 when it is not there. `clone` does the same for a clone root in the tern-wt folder. Else git makes it as a missing parent folder with the default mode of the process, which can let the group write to it. The user id comes from `process.getuid`, which needs no entry in the password file. The file system errors `ENOTDIR`, `EACCES`, `ENOENT` and `ELOOP` on one of the two paths give the same `path_conflict`: a parent of the path is a file, a parent folder denies access to this user, a symbolic link goes to nothing, or symbolic links make a loop. The lock holds the process id of the `create`, then the start time of that process as `ps -o lstart=` gives it. `create` writes that text to a file of its own in the same folder, then links the lock file to that file. Thus no reader sees a lock without its whole text, and the link fails while a lock is on disk. While the process that the lock names runs with the start time that the lock records, a second `create` of the checkout gives `path_conflict` with the lock file as `path`. A process of a different user counts too, because `ps` reads its start time. A lock is stale when no process has its process id, or when the process with that id has a different start time, because the system gave the id to a new process. The next `create` moves a stale lock aside one time, and removes it only when it still holds the text that `create` read. A different text is the lock of a `create` that got the stale lock first, so the next `create` puts that lock back and gives `path_conflict`. When a third `create` links its lock before that put-back, the put-back fails, and the next `create` also gives `path_conflict` with the lock file as `path`. When the stale lock that `create` tried to remove is there again with the same text, `create` gives `path_conflict` with the lock file as `path`, and does not remove that lock again. When its branch step ends, `create` removes the lock only when the lock still holds its own text, and does nothing when the lock file is gone. Without the lock, the first `create` can fail its own branch step and remove the checkout that the second one reported.
 
 One limit stays. The move of a stale lock can take away the live lock of a second `create` that got the stale lock a moment before. When a third `create` links its lock in that moment, the second and the third `create` each hold the checkout. This needs a lock that a stopped `create` left, and three `create` runs of one branch at the same time.
 
@@ -307,50 +307,71 @@ The pre-commit hook runs the fast check, and no test: `vp staged` runs `stylua` 
 | --- | --- |
 | `ci` | A pull request into `develop`, a push to `hotfix/**`, and a manual run (`workflow_dispatch`) of a `hotfix/**` branch. It runs the gates. |
 | `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. |
-| `Release gate` | Each run. It waits for `ci` and `Mutation testing`, and then gives the result for the branch. |
+| `Release gate` or `Pull request gate` | Each run. It waits for `ci` and `Mutation testing`, and then gives the result for the branch. |
 
-GitHub counts a skipped job as green, also for a check that a ruleset needs. Thus `Release gate` has no condition that skips it: it runs on each run of `ci.yml`, also when a job that it waits for failed, and one step gives the result. For a pull request the step reads the head branch of the pull request:
+The gate job has 2 names. A push run and a manual run give the check `Release gate`. A pull request run gives the check `Pull request gate`.
 
-- `release/**`: no test runs. `scripts/release-gate.sh` reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). It first waits for each run of `ci.yml` on `develop` for that commit that did not finish. It then passes only when the newest `Mutation testing` check run of that commit that did not skip is green.
+GitHub counts a skipped job as green, also for a check that a ruleset needs. Thus the gate job has no condition that skips it: it runs on each run of `ci.yml`, also when a job that it waits for failed, and one step gives the result. For a pull request the step reads the head branch of the pull request:
+
+- `release/**`: no test runs. The step reads the commit where the release branch left `develop` (`git merge-base HEAD origin/develop`). `scripts/release-paths.sh` fails when the branch changed a file after that commit, other than a `*.md` file and `plugin.toml`. Then `scripts/release-gate.sh` waits for each run of `ci.yml` on `develop` for that commit that did not finish. When it finds no run and no `Mutation testing` check run, it looks again at an interval of 10 s, at most 12 times. It passes only when the newest `Mutation testing` check run of that commit that did not skip is green.
 - `hotfix/**`: the gate passes only when the `ci` job of the same run is green. A hotfix starts from `main`, so no mutation run of `develop` holds its commits.
-- `wiki-sync`: the gate passes. A wiki edit changes only `docs/`.
+- `wiki-sync`: `scripts/release-paths.sh` passes only when the branch changed only files in `docs/` after it left `main`.
 - Each other branch, for a push or a manual run: the gate passes only when the `Mutation testing` job of the same run is green. Thus a pull request from `develop` into `main` needs a green mutation run of its head, and a manual run does not turn a red gate into a green one.
 - Each other branch, for a pull request into `develop`: the gate passes only when the `ci` job of the same run is green.
 
-A pull request into `develop` runs the gate too. Its check run lands on the head commit, which also has the check run of the push run when the head is a `release/**` or `hotfix/**` branch. Thus the gate uses the rule of the head branch there, and the two check runs agree. The limit: a feature branch runs `ci.yml` only for its pull request, so its gate only follows `ci`. A pull request from a feature branch into `main` then passes the gate with no mutation run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
+A pull request into `develop` runs the gate too, with the name `Pull request gate`. Thus a commit that only a pull request into `develop` tested has no `Release gate` check, and a pull request from a feature branch into `main` cannot merge. The limit: a manual run of a feature branch gives a `Release gate` check from the mutation run of that manual run. Only a `release/**`, `hotfix/**`, `develop` or `wiki-sync` branch goes into `main`, and the reviewer checks the head branch.
 
 A run of `ci.yml` for a pushed commit does not stop the run of an earlier commit, so each commit of `develop` gets its own mutation result.
 
 ### Mutation shards
 
-CI splits the mutation run into 10 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced by the measured local Stryker time of each directory:
+CI splits the mutation run into 15 shard jobs, and the `Mutation testing` job is green only when each shard is green ([ADR-0015](adr/0015-mutation-shards-by-measured-directory-time.md)). Each shard names directories of `src/`, and the shards are balanced with trial runs on CI. The time of a shard is the mean of its job seconds over all runs with the same globs, 3 to 6 runs for each shard:
 
-| Shard | Directories | Mutants | Local seconds |
+| Shard | Directories | Mutants | Mean job seconds |
 | --- | --- | --- | --- |
-| 1 | `src/commands/create/` | 453 | 772 |
-| 2 | `src/git/*.ts` | 341 | 642 |
-| 3 | `src/worktree/` | 282 | 626 |
-| 4 | `src/core/repo-ref/` | 67 | 646 |
-| 5 | `src/ovnfs/` | 363 | 592 |
-| 6 | `src/git/commits/`, `src/cli/` | 297 | 626 |
-| 7 | `src/commands/remove/`, `src/tern/` | 524 | 711 |
-| 8 | `src/config/`, `src/core/*.ts` | 498 | 705 |
-| 9 | `src/core/proc/`, `src/omp/` | 132 | 740 |
-| 10 | `src/commands/` `branches`, `clone`, `config`, `issue-ref`, `list`, `new-repo`, `repos`, `resolve`, `setup`, and `src/github/` | 915 | 738 |
+| 1 | `src/core/proc/`, `src/git/submodules/gitlinks/` | 76 | 177 |
+| 2 | `src/config/*.ts`, `src/commands/setup/`, `src/cli/` | 488 | 200 |
+| 3 | `src/git/layout/` | 84 | 212 |
+| 4 | `src/commands/remove/` | 389 | 207 |
+| 5 | `src/ovnfs/` | 381 | 180 |
+| 6 | `src/commands/create/place/add/`, `src/git/commits/` | 249 | 223 |
+| 7 | `src/commands/create/place/*.ts`, `src/tern/` | 254 | 206 |
+| 8 | `src/commands/create/*.ts`, `src/worktree/own-commits/` | 248 | 255 |
+| 9 | `src/config/paths/`, `src/commands/branches/` | 350 | 198 |
+| 10 | `src/core/repo-ref/`, `src/omp/` | 163 | 236 |
+| 11 | `src/git/*.ts` | 151 | 180 |
+| 12 | `src/git/worktrees/`, and `list`, `clone`, `config`, `issue-ref`, `new-repo`, `resolve` and `repos` of `src/commands/` | 365 | 202 |
+| 13 | `src/worktree/*.ts` | 175 | 227 |
+| 14 | `src/github/` | 399 | 196 |
+| 15 | `src/git/submodules/*.ts`, `src/core/*.ts` | 110 | 188 |
 
-The local seconds of a shard are the largest dry run of its directories plus the mutant time of each directory, each measured alone. The shards hold 3872 mutants together, the total of a full run. Ten shards give the lowest modeled wall clock: from 10 shards on, `src/commands/create/` alone sets it. ADR-0015 holds the measured table, the model for 8 to 20 shards, and why `proc.ts` and `repo-ref.ts` moved. In the first CI run on `develop`, a shard job ran for 176 to 392 s, and the whole run for 441 s.
+The shards hold 3882 mutants together, the total of a full run. The tests kill each of them, and no mutant gets a timeout. The means of the table are 177 to 255 s, a ratio of 1.44. With only the 3 runs of this layout, the means are 169 to 257 s, a ratio of 1.52. In one run, the largest shard job was 1.6 to 2.4 times the smallest.
 
-To measure a directory, run the mutation tests on it alone and note the wall time:
+Before commit `938f6f0`, 21 mutants made a synchronous endless loop, and each one waited 30 s for the `timeoutMS` of Stryker. Since then, data limits each such loop, so the mutant gives an incorrect result and a test fails. When a mutant ends as `Timeout`, limit its loop by data. Do not lower `timeoutMS`.
 
-```sh
-vp run test.mutation -- --force --concurrency 3 --dryRunTimeoutMinutes 60 --mutate 'src/<dir>/**/*.ts,!src/**/test/**'
-```
+The speed of the GitHub runner changes the time of a shard. The same tests of one shard ran for 42 to 81 s in the dry run of 6 runs. Thus the mean of 3 runs still has an error of about 10%, and a limit of 1.5 on such means cannot tell a balanced layout from an unbalanced one.
+
+A mutant of `src/core/proc/proc.ts` stopped the test runner, and the shard of that file alone ran for 241 to 295 s. Commit `b390a97` changed the code so that each of its mutants fails a test. Since then, no mutant ends as a runtime error. ADR-0015 holds the history of the layouts and the moved and split files.
+
+An estimate of the time of a shard was incorrect 2 times, for 2 causes:
+
+- The time of a file depends on the other files of its shard. Stryker runs the tests of the whole shard for a static mutant, for example a mutant of a constant at the top of a module. Thus a probe of one file, or the `duration` values of a different layout, do not give the time of a file in a new layout.
+- The same shard has a different time in each run, and its longest job can be 2 times its shortest. Thus one run cannot rank 2 layouts that are close.
 
 To change the shard list in `.github/workflows/ci.yml`:
 
 1. Put each source file in exactly one shard. A glob has the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`, with no single file, no line range and no negation.
-2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to a shard.
-3. Balance the shards with measured times, not with counts of mutants. When one directory alone is too large for a shard, move some of its files into a new subdirectory. Then put the 2 directories into different shards.
+2. A new directory of `src/` is in no shard until `ci.yml` names it, and `test/ci/mutation-shards.test.ts` then fails. Add the directory to the shard with the smallest mean in the last runs.
+3. Keep apart the directories that are slow together: `src/worktree/*.ts` and `src/core/*.ts`, `src/github/` and `src/config/paths/`, and `src/config/*.ts` and `src/config/paths/`.
+4. To balance the shards again, put the candidate matrix on 3 branches `ci-probe/<name>-run1` to `ci-probe/<name>-run3`.
+5. Start one run on each branch with `gh workflow run ci.yml --ref <branch>`.
+6. To split a directory between shards, move some of its files into a new subdirectory on these branches.
+7. For each shard, get the mean of its job seconds over all runs with the same globs, at least 3.
+8. Move a directory from the shard with the largest mean to the shard with the smallest mean.
+9. Move it only when the larger mean is more than about 15% above the smaller.
+10. Do not use counts of mutants or the `duration` values of a different layout.
+11. When a mutant ends as `Timeout`, limit its loop by data so that a test fails. Do not lower `timeoutMS`.
+12. Delete the branches `ci-probe/<name>-run1` to `ci-probe/<name>-run3` after the last run.
 
 ### Media
 
@@ -455,6 +476,8 @@ To make a release:
 6. Finish: `git checkout main && git pull`, then `git flow release finish 0.2.0 -m 0.2.0`. The merge of the pull request put the release in `main`, so the finish adds no commit to `main`. It tags the merge commit of the pull request `0.2.0`, merges `main` back into `develop`, deletes the release branch, and pushes `develop` and the tag.
 7. Publish the GitHub release with the notes of the changelog entry: `gh release create 0.2.0 --verify-tag --title 0.2.0 --notes-file <notes>`.
 
+A release branch changes only `*.md` files and `plugin.toml`. A fix that a release needs goes into `develop` first, through a pull request. Then merge `develop` into the release branch. The gate then reads the mutation run of the new `develop` commit, and it waits for that run when the run did not start.
+
 A hotfix uses the same steps with `git flow hotfix start` and `git flow hotfix finish`. Its branch starts from `main`. Each push of a hotfix branch runs `ci`, and `Release gate` passes only when that `ci` job is green.
 
-The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, but `Release gate` runs and passes, so the pull request can merge without a test run. The next finish merges it into `develop`.
+The wiki publishes from `main`, so a wiki edit comes back as a pull request into `main` from the `wiki-sync` branch. A push with the workflow token starts no workflow, so after each create or update of the pull request, `wiki-pull.yml` starts `ci.yml` on `wiki-sync` with `gh workflow run`. On `wiki-sync`, each job skips, but `Release gate` runs. It passes when the branch changed only `docs/`, so the pull request can merge without a test run. The next finish merges it into `develop`.

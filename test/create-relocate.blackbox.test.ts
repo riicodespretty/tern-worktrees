@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { succeeded } from "@test/blackbox.test-utils.ts";
+import { failed, succeeded } from "@test/blackbox.test-utils.ts";
 import {
   runCreate,
   setUpCreate,
@@ -81,8 +81,8 @@ const initSubmodules = async (dir: string) => {
   );
 };
 
-const relocateSubmoduleBranch = () =>
-  runCreate(
+const relocateSubmoduleBranch = async () =>
+  await runCreate(
     "--repo",
     setup.repo.dir,
     "--branch",
@@ -106,17 +106,16 @@ describe("tern-wt create --relocate", () => {
       "feature/x"
     );
 
-    expect(
+    const target = managedPath("feature-x");
+    await expect(
       runCreate("--repo", setup.repo.dir, "--branch", "feature/x", "--no-tab")
-    ).toMatchObject({
-      json: contract("create-elsewhere", {
-        branch: "feature/x",
-        existing: old,
-        target: managedPath("feature-x"),
-      }),
-      rest: [""],
-      status: 1,
-    });
+    ).resolves.toStrictEqual(
+      failed(
+        "worktree_exists_elsewhere",
+        `feature/x has a worktree at ${old}; pass --relocate to move it to ${target}`,
+        { existing: old, target }
+      )
+    );
     await expect(headName(old)).resolves.toBe("feature/x");
   });
 
@@ -128,7 +127,7 @@ describe("tern-wt create --relocate", () => {
       "feature/x"
     );
 
-    expect(
+    await expect(
       runCreate(
         "--repo",
         setup.repo.dir,
@@ -137,7 +136,7 @@ describe("tern-wt create --relocate", () => {
         "--relocate",
         "--no-tab"
       )
-    ).toMatchObject(
+    ).resolves.toMatchObject(
       succeeded({
         carried: [],
         owner: "tern",
@@ -155,9 +154,9 @@ describe("tern-wt create --relocate", () => {
     async (flags) => {
       const { repo } = setup;
       writeTernLs({ work: [repo.dir] });
-      expect(
+      await expect(
         runCreate("--repo", repo.dir, "--branch", "main", ...flags)
-      ).toStrictEqual(
+      ).resolves.toStrictEqual(
         succeeded(contract("create-main-checkout", { repo: repo.dir }))
       );
       await expect(worktreePaths(repo.dir)).resolves.toStrictEqual([repo.dir]);
@@ -189,11 +188,18 @@ describe("tern-wt create --relocate of a worktree that git refuses to move", () 
     await initSubmodules(old);
     writeFileSync(path.join(old, "junk.txt"), "x\n");
 
-    expect(relocateSubmoduleBranch()).toMatchObject({
-      json: contract("relocate-dirty", { worktree: old }),
-      rest: [""],
-      status: 1,
-    });
+    await expect(relocateSubmoduleBranch()).resolves.toStrictEqual(
+      failed(
+        "dirty_worktree",
+        `${old} has work that recreating it would lose`,
+        {
+          changes: ["?? junk.txt"],
+          existing: old,
+          files: ["?? junk.txt"],
+          hardToRebuild: [],
+        }
+      )
+    );
     expect(readFileSync(path.join(old, "junk.txt"), "utf-8")).toBe("x\n");
     await expect(headName(old)).resolves.toBe("feature/s");
     expect(existsSync(managedPath("feature-s"))).toBeFalsy();
@@ -211,7 +217,7 @@ describe("tern-wt create --relocate of a worktree that git refuses to move", () 
     await initSubmodules(old);
     writeFiles(old, { ".env": "SECRET=1\n", "node_modules/x.js": "x\n" });
 
-    expect(relocateSubmoduleBranch()).toMatchObject(
+    await expect(relocateSubmoduleBranch()).resolves.toMatchObject(
       succeeded({
         carried: [".env"],
         path: managedPath("feature-s"),
@@ -236,7 +242,7 @@ describe("tern-wt create --relocate of a worktree that git refuses to move", () 
     await initSubmodules(old);
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
 
-    const result = runCreate(
+    const result = await runCreate(
       "--repo",
       setup.repo.dir,
       "--pr",
@@ -246,11 +252,13 @@ describe("tern-wt create --relocate of a worktree that git refuses to move", () 
     );
 
     const [staging = ""] = stagingDirs();
-    expect(result).toMatchObject({
-      json: contract("relocate-staging", { staging }),
-      rest: [""],
-      status: 1,
-    });
+    expect(result).toStrictEqual(
+      failed(
+        "gh_failed",
+        `fake gh: no fixture; the carried files stay in ${staging}`,
+        { staging }
+      )
+    );
     expect(readFileSync(path.join(staging, ".env"), "utf-8")).toBe(
       "SECRET=1\n"
     );

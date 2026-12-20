@@ -5,7 +5,7 @@ import {
   isUnder,
   pathConflict,
   realpathOfExistingPart,
-} from "@/config/paths.ts";
+} from "@/config/paths/paths.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
 import { isJsonObject, isString } from "@/core/json.ts";
 import { CliError, must } from "@/core/proc/proc.ts";
@@ -189,11 +189,13 @@ export const sourceDirOf = (all: readonly OvnfsCheckout[], dir: string) => {
   const seen = new Set<string>();
   let source = dir;
 
-  for (
-    let checkout = checkoutContaining(all, source);
-    checkout !== null && !seen.has(checkout.path);
-    checkout = checkoutContaining(all, source)
-  ) {
+  for (const _step of all) {
+    const checkout = checkoutContaining(all, source);
+
+    if (checkout === null || seen.has(checkout.path)) {
+      return source;
+    }
+
     seen.add(checkout.path);
     ({ source } = checkout);
   }

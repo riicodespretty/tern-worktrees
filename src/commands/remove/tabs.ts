@@ -1,6 +1,6 @@
 import { warnOnCliError } from "@/commands/remove/context.ts";
 import type { Options, Context } from "@/commands/remove/context.ts";
-import { envVar } from "@/config/paths.ts";
+import { envVar } from "@/config/paths/paths.ts";
 import { CliError, run as runProcess } from "@/core/proc/proc.ts";
 import { close, ls, placedUnder, processOf } from "@/tern/tern.ts";
 import type {

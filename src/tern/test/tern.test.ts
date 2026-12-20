@@ -20,7 +20,7 @@ import {
   vi,
 } from "vite-plus/test";
 
-import { repoRoot } from "@/git/layout.ts";
+import { repoRoot } from "@/git/layout/layout.ts";
 import {
   blocksUnder,
   close,

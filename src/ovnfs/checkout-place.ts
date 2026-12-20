@@ -12,7 +12,7 @@ import {
 import type { Stats } from "node:fs";
 import path from "node:path";
 
-import { ternWtHome } from "@/config/paths.ts";
+import { ternWtHome } from "@/config/paths/paths.ts";
 import { CliError, run } from "@/core/proc/proc.ts";
 import { heldCommits } from "@/git/commits/history.ts";
 import {
@@ -62,23 +62,48 @@ const liveHolder = async (text: string) => {
   return (await startOf(pid)) === start ? pid : null;
 };
 
-const takeOver = async (
+const heldByOther = (file: string, name: string) =>
+  new CliError(
+    "path_conflict",
+    `${file} holds the checkout ${name} for a different tern-wt process`,
+    { path: file }
+  );
+
+const linkOrRead: (
+  file: string,
+  draft: string,
+  host: LockHost
+) => string | null = (file, draft, host) => {
+  try {
+    host.link(draft, file);
+
+    return null;
+  } catch (error) {
+    // SAFETY: `linkSync` throws a Node.js system error, which has a `code`.
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+      throw error;
+    }
+
+    try {
+      return host.read(file);
+    } catch (readError) {
+      // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
+      if ((readError as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw readError;
+      }
+
+      return linkOrRead(file, draft, host);
+    }
+  }
+};
+
+const removeStale = (
   file: string,
   aside: string,
+  seen: string,
   name: string,
   host: LockHost
 ) => {
-  const seen = host.read(file);
-  const holder = await liveHolder(seen);
-
-  if (holder !== null) {
-    throw new CliError(
-      "path_conflict",
-      `${file} holds the checkout ${name} for the tern-wt process ${holder}`,
-      { path: file }
-    );
-  }
-
   host.rename(file, aside);
 
   try {
@@ -91,11 +116,7 @@ const takeOver = async (
       throw error;
     }
 
-    throw new CliError(
-      "path_conflict",
-      `${file} holds the checkout ${name} for a different tern-wt process`,
-      { path: file }
-    );
+    throw heldByOther(file, name);
   } finally {
     host.remove(aside);
   }
@@ -105,21 +126,31 @@ const takeLock = async (
   file: string,
   draft: string,
   name: string,
-  host: LockHost
+  host: LockHost,
+  removed?: string
 ) => {
-  try {
-    host.link(draft, file);
+  const seen = linkOrRead(file, draft, host);
 
+  if (seen === null) {
     return;
-  } catch (error) {
-    // SAFETY: `linkSync` throws a Node.js system error, which has a `code`.
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-      throw error;
-    }
+  }
+
+  if (seen === removed) {
+    throw heldByOther(file, name);
+  }
+
+  const holder = await liveHolder(seen);
+
+  if (holder !== null) {
+    throw new CliError(
+      "path_conflict",
+      `${file} holds the checkout ${name} for the tern-wt process ${holder}`,
+      { path: file }
+    );
   }
 
   try {
-    await takeOver(file, `${draft}.stale`, name, host);
+    removeStale(file, `${draft}.stale`, seen, name, host);
   } catch (error) {
     // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -127,7 +158,7 @@ const takeLock = async (
     }
   }
 
-  await takeLock(file, draft, name, host);
+  await takeLock(file, draft, name, host, seen);
 };
 
 const releaseLock = (file: string, own: string, host: LockHost) => {
@@ -229,8 +260,9 @@ const lockFolder = (uid: () => number) => {
  * This process writes its lock text to a draft file and links the lock file to the draft, so no reader sees a lock without its text. It removes a
  * stale lock one time: it moves the lock aside and removes it there when it still holds the text it read. A different text is the lock of a
  * second `create` that got the stale lock first, so it puts that lock back, and throws `path_conflict` when a third `create` got the lock before
- * the put-back. A lock that goes away while this process reads or moves it lets it try again. It removes the lock at the end only when the lock
- * holds the text of this process, and does nothing when the lock file is gone.
+ * the put-back. When the lock that it tried to remove is there again with the same text, it throws `path_conflict` and does not remove it again. A lock that
+ * goes away while this process reads or moves it lets it try again. It removes the lock at the end only when the lock holds the text of this
+ * process, and does nothing when the lock file is gone.
  *
  * @param name - The name of the checkout to lock.
  * @param work - The work that runs while this process holds the lock.

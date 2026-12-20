@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { expandHome, pluginData } from "@/config/paths.ts";
+import { expandHome, pluginData } from "@/config/paths/paths.ts";
 import { isJsonObject, isString, isStringList } from "@/core/json.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import { parseRepoRef, repoKey } from "@/core/repo-ref/repo-ref.ts";

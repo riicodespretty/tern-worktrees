@@ -10,12 +10,12 @@ Install these tools:
 | --- | --- | --- |
 | Vite+ (`vp`) | 1.11.0 | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs bun 1.4.2, the version that `devEngines` in `package.json` sets, and downloads it when it is missing. |
 | git and the GitHub CLI `gh` | A current release | Homebrew. |
-| StyLua | A current release | `brew install stylua`. |
-| luau-lsp | A current release | The releases of `JohnnyMorganz/luau-lsp`. |
+| StyLua | 2.7.0 | `brew install stylua`, or the `v2.7.0` release of `JohnnyMorganz/StyLua`. |
+| luau-lsp | 1.71.0 | The `1.71.0` release of `JohnnyMorganz/luau-lsp`. |
 | Lune | 0.11.0 | The `v0.11.0` release of `lune-org/lune`. Homebrew has only 0.10.5. |
 | `selene` | 0.33.0 | `brew install selene`. |
 
-CI installs the same Luau tools in the step `Luau tools` of `.github/workflows/ci.yml`. `vp install` also installs vale, which `vp run lint:prose` runs.
+CI installs the same Luau tools in the step `Luau tools` of `.github/workflows/ci.yml`, each by its release tag. To move to a new version of a tool, change the tag in `ci.yml` and this table in the same commit. `vp install` also installs vale, which `vp run lint:prose` runs.
 
 Then, in the checkout:
 
@@ -39,8 +39,8 @@ CI runs the tests, each job for one event:
 | Job | Runs for | Runs |
 | --- | --- | --- |
 | `ci` | A pull request into `develop`, and a push or a manual run (`workflow_dispatch`) of a `hotfix/**` branch. | The gates of the next section, except the mutation tests. |
-| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 10 shards. |
-| `Release gate` | Each run. | No test. It gives the result for the branch: on `release/**`, `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. On `hotfix/**` and for a pull request it follows `ci`, on `wiki-sync` it passes, and on each other branch it follows `Mutation testing` of the same run. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 15 shards. |
+| `Release gate` or `Pull request gate` | Each run. A push run and a manual run give the name `Release gate`, and a pull request run gives `Pull request gate`. | No test. It gives the result for the branch: on `release/**`, `scripts/release-paths.sh` permits only `*.md` files and `plugin.toml`, and `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. On `hotfix/**` and for a pull request into `develop` it follows `ci`. On `wiki-sync` it passes only when the branch changed only `docs/`. On each other branch it follows `Mutation testing` of the same run. |
 
 A push to `main` runs no job. Thus run the gates on your machine before you open a pull request. A mutant that survives in `develop` stops the next release, so also run the mutation tests on the files that you changed.
 
@@ -71,7 +71,7 @@ Keep `!src/**/test/**` in the list, because `--mutate` replaces the list of `str
 | --- | --- |
 | `src/cli/` | `main`, the command loader and the help text. |
 | `src/core/` | Processes, JSON output, the inspection pool and the parse of a repository reference. It imports no other folder of `src/`. |
-| `src/git/` | The git steps. `src/git/commits/` holds the reads of commits and submodules. |
+| `src/git/` | The git steps. `src/git/commits/` holds the reads of commits, and `src/git/submodules/` the reads of submodules. |
 | `src/github/` | The `gh` steps and the issue reads. |
 | `src/config/` | The options file and the paths. |
 | `src/omp/`, `src/ovnfs/`, `src/tern/` | The steps of each of these programs. `src/ovnfs/` also holds the folder of each checkout and its lock. |
@@ -124,6 +124,7 @@ Rules for each test:
 - No test double. Pass each seam as a parameter with the real implementation as its default, for example the `load` parameter of `main` in `src/cli/cli.ts` or the `LinkHost` of `src/commands/setup/setup.ts`. The test passes its own function, and the real file system or process does the work.
 - No raised timeout. Each test has 5 s, the default of Vitest. When a test is slow, build its fixture one time in `beforeAll`.
 - No fixed sleep. Await the operation, or a signal of a real process, for example a FIFO of `fifos` in `test/sandbox.test-utils.ts`.
+- `spawnCli` and `runCli` return a promise. When a test fails before its `bin/tern-wt` process stops, the sandbox kills the process.
 - A black-box test uses no fake timer: the lint rule `vitest/no-restricted-vi-methods` rejects one in a black-box test and in a `*.test-utils.ts` file of `test/`. A white-box test can use a fake timer for a timer of the code that it tests.
 - `useSandbox` of `test/sandbox.test-utils.ts` points each folder that the code reads from an environment variable at a temporary folder: the Tern config folder, the plugin data folder, the `tern-wt` folder and `TMPDIR`. It puts the fake `tern`, `gh`, `omp` and `ovnfs`, the real git and the real Bun binary first on `PATH`. It does not change `HOME`. A test that needs a different home sets `HOME` itself, as `useCliSandbox` of `test/blackbox.test-utils.ts` does. The script `test.mutation` points `HOME` at a temporary folder.
 
@@ -139,11 +140,17 @@ A test gets a git repository fast from a template, which `test/git-template.test
 
 ### Mutation shards
 
-CI splits the mutation run into shard jobs, and the job `Mutation testing` is green only when each shard is green. [ADR-0015](docs/adr/0015-mutation-shards-by-measured-directory-time.md) records the decision, and [the mutation shards section](docs/README.md#mutation-shards) holds the shard list, the measure command and the steps to balance the shards again. The rules:
+CI splits the mutation run into shard jobs, and the job `Mutation testing` is green only when each shard is green. [ADR-0015](docs/adr/0015-mutation-shards-by-measured-directory-time.md) records the decision, and [the mutation shards section](docs/README.md#mutation-shards) holds the shard list and the steps to balance the shards again with trial runs on CI. The rules:
 
 - A shard names folders only, with a glob of the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`. It names no single file, no line range and no negation.
 - Each source file of `src/` is in exactly one shard.
-- A new folder of `src/` is in no shard until the `mutation` job of `.github/workflows/ci.yml` names it, and `test/ci/mutation-shards.test.ts` fails until then. Add the folder to a shard, and balance the shards with measured times, not with counts of mutants.
+- CI has 15 shards. Each `include` entry of the `mutation` job of `.github/workflows/ci.yml` has a `mutate` value: a comma list of globs.
+- A new folder of `src/` is in no shard until a `mutate` value names it, and `test/ci/mutation-shards.test.ts` fails until then.
+- To add a folder, append its glob to the `mutate` value of the shard with the smallest mean job seconds over the last CI runs.
+- When that shard then has the largest mean, balance the shards again with the steps of [the mutation shards section](docs/README.md#mutation-shards).
+- When the parent folder of the new folder uses `src/<dir>/**/*.ts`, the new folder is in that shard with no change.
+- A mutant that ends as `Timeout` shows a loop that one mutation can make endless. Limit the loop by data, so that a test fails. Do not lower `timeoutMS` of `stryker.config.json`.
+- Balance the shards with the job seconds of trial runs on CI. Run each candidate layout 3 times, and compare the mean of each shard over all runs with the same globs. Do not use counts of mutants or an estimate from the `duration` values of a different layout.
 
 ## Luau
 

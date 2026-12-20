@@ -45,11 +45,11 @@ describe("tern-wt repos", () => {
     ({ cloneRoot } = useCloneRoot());
   });
 
-  it("gives the user, then each organization, with one repo list for each owner in the gh log", () => {
+  it("gives the user, then each organization, with one repo list for each owner in the gh log", async () => {
     ghUser();
     ghFixture(["org", "list"], "acme\n");
     ghRepos("acme", ACME_REPOS);
-    expect(runCli(["repos"])).toStrictEqual(
+    await expect(runCli(["repos"])).resolves.toStrictEqual(
       succeeded({
         owners: ["me", "acme"],
         repos: [
@@ -70,10 +70,12 @@ describe("tern-wt repos", () => {
     ]);
   });
 
-  it("gives the contract fixture for a user with no organization", () => {
+  it("gives the contract fixture for a user with no organization", async () => {
     ghUser();
     ghFixture(["org", "list"], "");
-    expect(runCli(["repos"])).toStrictEqual(succeeded(contract("repos", {})));
+    await expect(runCli(["repos"])).resolves.toStrictEqual(
+      succeeded(contract("repos", {}))
+    );
   });
 
   it("gives the clone path as local for a clone at <cloneRoot>/<owner>/<name>, and null for a folder that is no clone", async () => {
@@ -82,7 +84,7 @@ describe("tern-wt repos", () => {
     const clone = path.join(cloneRoot, "me", "aoyama");
     await initRepo(clone, "git@github.com:me/aoyama.git");
     mkdirSync(path.join(cloneRoot, "me", "other"));
-    expect(runCli(["repos"])).toMatchObject({
+    await expect(runCli(["repos"])).resolves.toMatchObject({
       json: {
         repos: [
           { local: clone, nameWithOwner: "me/aoyama" },
@@ -93,10 +95,10 @@ describe("tern-wt repos", () => {
     });
   });
 
-  it("drops an organization whose repo list fails, with a warning", () => {
+  it("drops an organization whose repo list fails, with a warning", async () => {
     ghUser();
     ghFixture(["org", "list"], "acme\n");
-    expect(runCli(["repos"])).toStrictEqual(
+    await expect(runCli(["repos"])).resolves.toStrictEqual(
       succeeded({
         owners: ["me"],
         repos: NOT_LOCAL,
@@ -105,9 +107,9 @@ describe("tern-wt repos", () => {
     );
   });
 
-  it("gives only the user with a warning when org list fails", () => {
+  it("gives only the user with a warning when org list fails", async () => {
     ghUser();
-    expect(runCli(["repos"])).toStrictEqual(
+    await expect(runCli(["repos"])).resolves.toStrictEqual(
       succeeded({
         owners: ["me"],
         repos: NOT_LOCAL,
@@ -116,15 +118,15 @@ describe("tern-wt repos", () => {
     );
   });
 
-  it("fails with gh_failed when gh cannot read the login", () => {
-    expect(runCli(["repos"])).toStrictEqual(
+  it("fails with gh_failed when gh cannot read the login", async () => {
+    await expect(runCli(["repos"])).resolves.toStrictEqual(
       failed("gh_failed", "fake gh: no fixture")
     );
     expect(ghLog()).toStrictEqual(["api user --jq .login"]);
   });
 
-  it("fails with bad_args for a positional and runs no gh", () => {
-    expect(runCli(["repos", "me"])).toStrictEqual(
+  it("fails with bad_args for a positional and runs no gh", async () => {
+    await expect(runCli(["repos", "me"])).resolves.toStrictEqual(
       failed(
         "bad_args",
         "Unexpected argument 'me'. This command does not take positional arguments"

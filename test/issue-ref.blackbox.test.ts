@@ -44,18 +44,23 @@ describe("tern-wt issue-ref", () => {
     ],
     ["a bare number", "342", { kind: "issue", number: "342", repo: null }],
     ["#n", "#342", { kind: "issue", number: "342", repo: null }],
-  ])("prints the reference of %s as one JSON line", (_name, reference, ref) => {
-    expect(spawnCli(["issue-ref", reference])).toStrictEqual({
-      status: 0,
-      stderr: "",
-      stdout: refLine(ref),
-    });
-  });
+  ])(
+    "prints the reference of %s as one JSON line",
+    async (_name, reference, ref) => {
+      await expect(spawnCli(["issue-ref", reference])).resolves.toStrictEqual({
+        status: 0,
+        stderr: "",
+        stdout: refLine(ref),
+      });
+    }
+  );
 
   it.each(["-bad", "- item", "--secret-token-xyz"])(
     "reads the text %j that starts with - after --",
-    (reference) => {
-      expect(spawnCli(["issue-ref", "--", reference])).toStrictEqual({
+    async (reference) => {
+      await expect(
+        spawnCli(["issue-ref", "--", reference])
+      ).resolves.toStrictEqual({
         status: 0,
         stderr: "",
         stdout: refLine(null),
@@ -69,8 +74,8 @@ describe("tern-wt issue-ref", () => {
     "#0",
     "https://github.com/acme/app/issues/0",
     "https://github.com/acme/../issues/42",
-  ])("prints a null reference for the text %j", (reference) => {
-    expect(spawnCli(["issue-ref", reference])).toStrictEqual({
+  ])("prints a null reference for the text %j", async (reference) => {
+    await expect(spawnCli(["issue-ref", reference])).resolves.toStrictEqual({
       status: 0,
       stderr: "",
       stdout: refLine(null),
@@ -85,8 +90,10 @@ describe("tern-wt issue-ref", () => {
     ["  #7\r\n", { kind: "issue", number: "7", repo: null }],
   ])(
     "reads the reference %j on standard input with --stdin, without white space and CRLF",
-    (input, ref) => {
-      expect(spawnCli(["issue-ref", "--stdin"], input)).toStrictEqual({
+    async (input, ref) => {
+      await expect(
+        spawnCli(["issue-ref", "--stdin"], input)
+      ).resolves.toStrictEqual({
         status: 0,
         stderr: "",
         stdout: refLine(ref),
@@ -103,8 +110,8 @@ describe("tern-wt issue-ref", () => {
     });
   });
 
-  it("fails with bad_args that quotes an unknown flag", () => {
-    const { status, stderr, stdout } = spawnCli(["issue-ref", "--nope"]);
+  it("fails with bad_args that quotes an unknown flag", async () => {
+    const { status, stderr, stdout } = await spawnCli(["issue-ref", "--nope"]);
     expect([status, JSON.parse(stdout)]).toMatchObject([
       1,
       { error: { code: "bad_args", message: stderr.trimEnd() } },
@@ -116,8 +123,10 @@ describe("tern-wt issue-ref", () => {
     ["a text with --stdin", ["--stdin", "#1"]],
     ["no text", []],
     ["two texts", ["#1", "#2"]],
-  ])("fails with bad_args for %s", (_name, args) => {
-    expect(spawnCli(["issue-ref", ...args], "#1\n")).toStrictEqual({
+  ])("fails with bad_args for %s", async (_name, args) => {
+    await expect(
+      spawnCli(["issue-ref", ...args], "#1\n")
+    ).resolves.toStrictEqual({
       status: 1,
       stderr: `${NEEDS_ONE}\n`,
       stdout: `${JSON.stringify({ error: { code: "bad_args", message: NEEDS_ONE } })}\n`,

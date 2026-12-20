@@ -85,9 +85,9 @@ describe("tern-wt help", () => {
 
   it.each([[[]], [["help"]], [["-h"]], [["--help"]], [["--help", "nope"]]])(
     "prints the overview for %j with exit 0 and empty standard error, also with a bad options file",
-    (args) => {
+    async (args) => {
       writeOptions(sandbox, "{");
-      expect(spawnCli(args)).toStrictEqual({
+      await expect(spawnCli(args)).resolves.toStrictEqual({
         status: 0,
         stderr: "",
         stdout: OVERVIEW,
@@ -97,7 +97,7 @@ describe("tern-wt help", () => {
 
   it.each(COMMANDS.map(([name, summary, count]) => ({ count, name, summary })))(
     "prints the summary and the usage lines of SKILL.md for help $name and $name --help",
-    ({ count, name, summary }) => {
+    async ({ count, name, summary }) => {
       const usage = skillUsage(name);
       const lines = usage.map((line) => `  ${line}\n`).join("");
 
@@ -109,23 +109,25 @@ describe("tern-wt help", () => {
 
       expect(usage).toHaveLength(count);
       expect([
-        spawnCli(["help", name]),
-        spawnCli([name, "--help"]),
+        await spawnCli(["help", name]),
+        await spawnCli([name, "--help"]),
       ]).toStrictEqual([help, help]);
     }
   );
 
   it.each([[["help", "nope"]], [["nope", "--help"]]])(
     "fails with bad_args unknown command nope for %j",
-    (args) => {
-      expect(runCli(args)).toStrictEqual(
+    async (args) => {
+      await expect(runCli(args)).resolves.toStrictEqual(
         failed("bad_args", "unknown command nope")
       );
     }
   );
 
-  it("gives a help flag after -- to the command", () => {
-    expect(spawnCli(["issue-ref", "--", "--help"])).toStrictEqual({
+  it("gives a help flag after -- to the command", async () => {
+    await expect(
+      spawnCli(["issue-ref", "--", "--help"])
+    ).resolves.toStrictEqual({
       status: 0,
       stderr: "",
       stdout: `${JSON.stringify({ ref: null })}\n`,
@@ -134,10 +136,10 @@ describe("tern-wt help", () => {
 
   it.skipIf(existsSync("/opt/homebrew/bin/bun"))(
     "prints bun not found and exits 1 when the launcher finds no Bun",
-    () => {
+    async () => {
       vi.stubEnv("PATH", "/usr/bin:/bin");
       vi.stubEnv("HOME", tempDir("no-bun-home"));
-      expect(spawnCli(["config"])).toStrictEqual({
+      await expect(spawnCli(["config"])).resolves.toStrictEqual({
         status: 1,
         stderr: "bun not found\n",
         stdout: `${JSON.stringify({ error: { code: "bad_args", message: "bun not found" } })}\n`,
@@ -151,8 +153,8 @@ describe("tern-wt output of each command", () => {
     useCliSandbox();
   });
 
-  it("fails with exit 1, the envelope on standard output and the message on standard error for an unknown command", () => {
-    expect(spawnCli(["nope"])).toStrictEqual({
+  it("fails with exit 1, the envelope on standard output and the message on standard error for an unknown command", async () => {
+    await expect(spawnCli(["nope"])).resolves.toStrictEqual({
       status: 1,
       stderr: "unknown command nope\n",
       stdout: `${JSON.stringify({ error: { code: "bad_args", message: "unknown command nope" } })}\n`,
@@ -161,8 +163,8 @@ describe("tern-wt output of each command", () => {
 
   it.each(COMMANDS.map(([name]) => name))(
     "fails with bad_args that quotes the unknown flag for %s",
-    (name) => {
-      const { json, stderr, status } = runCli([name, "--nope"]);
+    async (name) => {
+      const { json, stderr, status } = await runCli([name, "--nope"]);
       expect({ json, status }).toStrictEqual({
         json: { error: { code: "bad_args", message: stderr.trimEnd() } },
         status: 1,
@@ -173,8 +175,8 @@ describe("tern-wt output of each command", () => {
 
   it.each(["create", "list", "branches", "repos", "config", "setup"])(
     "fails with bad_args that quotes a stray positional for %s",
-    (name) => {
-      expect(runCli([name, "stray"])).toStrictEqual(
+    async (name) => {
+      await expect(runCli([name, "stray"])).resolves.toStrictEqual(
         failed("bad_args", STRAY_POSITIONAL)
       );
     }

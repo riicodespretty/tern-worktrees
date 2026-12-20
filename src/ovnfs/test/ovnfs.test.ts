@@ -373,6 +373,15 @@ describe("ovnfs", () => {
         sourceDirOf([entry("c1", "/m/c2"), entry("c2", "/m/c1")], "/m/c1/src")
       ).toBe("/m/c1");
     });
+
+    it("stops at the first checkout that it reaches again also when a further checkout is in the list", () => {
+      expect(
+        sourceDirOf(
+          [entry("c1", "/m/c2"), entry("c2", "/m/c1"), entry("c3", "/src/c")],
+          "/m/c1/src"
+        )
+      ).toBe("/m/c1");
+    });
   });
 
   describe(checkoutsByBranch, () => {

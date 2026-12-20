@@ -2,10 +2,10 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
-import { expandHome } from "@/config/paths.ts";
+import { expandHome } from "@/config/paths/paths.ts";
 import { inspectItems } from "@/core/inspection-pool.ts";
 import { repoKey } from "@/core/repo-ref/repo-ref.ts";
-import { repoRoot } from "@/git/layout.ts";
+import { repoRoot } from "@/git/layout/layout.ts";
 import { readOrigin } from "@/github/github.ts";
 import { knownCheckouts, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";

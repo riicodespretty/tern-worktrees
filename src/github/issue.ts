@@ -7,7 +7,7 @@ import {
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { gitMust, gitRun, requireBranchName } from "@/git/git.ts";
-import { requireRepoRoot } from "@/git/layout.ts";
+import { requireRepoRoot } from "@/git/layout/layout.ts";
 import { clonePath, ghMust, readOrigin } from "@/github/github.ts";
 import { checkoutsByBranch, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
@@ -339,12 +339,19 @@ export const chooseIssueBranch = async (
     config.issueBranch.fixLabels
   );
 
-  let branch = base;
-  let suffix = 2;
+  const suffixed = Array.from(
+    { length: folders.size },
+    (_, index) => `${base}-${index + 2}`
+  );
 
-  while (folders.has(branch)) {
-    branch = `${base}-${suffix}`;
-    suffix += 1;
+  let branch = base;
+
+  for (const next of suffixed) {
+    if (!folders.has(branch)) {
+      break;
+    }
+
+    branch = next;
   }
 
   return { branch, isNew: true };

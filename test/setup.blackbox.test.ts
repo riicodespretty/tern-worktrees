@@ -67,8 +67,8 @@ describe("tern-wt setup", () => {
     oldLink = path.join(home, ".omp", "agent", "skills", "tern-worktrees");
   });
 
-  it("creates the 2 links and their parent folders on the first run, and runs no tern", () => {
-    expect(runCli(["setup"])).toStrictEqual(
+  it("creates the 2 links and their parent folders on the first run, and runs no tern", async () => {
+    await expect(runCli(["setup"])).resolves.toStrictEqual(
       succeeded(contract("setup", linkVars()))
     );
     expect([readlinkSync(binLink), readlinkSync(skillLink)]).toStrictEqual([
@@ -78,19 +78,19 @@ describe("tern-wt setup", () => {
     expect(ternLog()).toStrictEqual([]);
   });
 
-  it("keeps the 2 links on a second run and changes nothing", () => {
-    runCli(["setup"]);
+  it("keeps the 2 links on a second run and changes nothing", async () => {
+    await runCli(["setup"]);
     const before = [linkState(binLink), linkState(skillLink)];
-    expect(runCli(["setup"])).toStrictEqual(
+    await expect(runCli(["setup"])).resolves.toStrictEqual(
       succeeded({ links: links("kept", "kept") })
     );
     expect([linkState(binLink), linkState(skillLink)]).toStrictEqual(before);
   });
 
-  it("replaces a link to a different target", () => {
+  it("replaces a link to a different target", async () => {
     mkdirSync(path.dirname(binLink), { recursive: true });
     symlinkSync("/elsewhere/tern-wt", binLink);
-    expect(runCli(["setup"])).toStrictEqual(
+    await expect(runCli(["setup"])).resolves.toStrictEqual(
       succeeded({ links: links("replaced", "created") })
     );
     expect(readlinkSync(binLink)).toBe(binTarget);
@@ -111,10 +111,10 @@ describe("tern-wt setup", () => {
     ],
   ])(
     "fails with path_conflict for %s at a link path and changes nothing",
-    (_label, make) => {
+    async (_label, make) => {
       mkdirSync(path.dirname(binLink), { recursive: true });
       make(binLink);
-      expect(runCli(["setup"])).toStrictEqual(
+      await expect(runCli(["setup"])).resolves.toStrictEqual(
         failed(
           "path_conflict",
           `${binLink} exists and is not a symbolic link`,
@@ -128,10 +128,10 @@ describe("tern-wt setup", () => {
     }
   );
 
-  it("fails with path_conflict for a parent that is a file and changes nothing", () => {
+  it("fails with path_conflict for a parent that is a file and changes nothing", async () => {
     const parent = path.join(home, ".local");
     writeFileSync(parent, "mine");
-    expect(runCli(["setup"])).toStrictEqual(
+    await expect(runCli(["setup"])).resolves.toStrictEqual(
       failed("path_conflict", `${parent} is not a directory`, { path: parent })
     );
     expect([statSync(parent).isFile(), isAbsent(skillLink)]).toStrictEqual([
@@ -140,13 +140,13 @@ describe("tern-wt setup", () => {
     ]);
   });
 
-  it("fails with path_conflict for a read-only parent and changes nothing", () => {
+  it("fails with path_conflict for a read-only parent and changes nothing", async () => {
     const parent = path.dirname(binLink);
     mkdirSync(parent, { recursive: true });
     chmodSync(parent, 0o500);
 
     try {
-      const { json, rest, status, stderr } = runCli(["setup"]);
+      const { json, rest, status, stderr } = await runCli(["setup"]);
       const text = stderr.trimEnd();
       expect({ json, rest, status }).toStrictEqual({
         json: { error: { code: "path_conflict", message: text, path: parent } },
@@ -163,9 +163,9 @@ describe("tern-wt setup", () => {
     }
   });
 
-  it("reports a link of earlier versions to a tern-worktrees skill folder as kept", () => {
+  it("reports a link of earlier versions to a tern-worktrees skill folder as kept", async () => {
     const oldTarget = oldSkillFolder("tern-worktrees");
-    expect(runCli(["setup"])).toStrictEqual(
+    await expect(runCli(["setup"])).resolves.toStrictEqual(
       succeeded(
         contract("setup-old-skill-link", { ...linkVars(), oldLink, oldTarget })
       )
@@ -173,9 +173,11 @@ describe("tern-wt setup", () => {
     expect(readlinkSync(oldLink)).toBe(oldTarget);
   });
 
-  it("removes the link of earlier versions and not its target with --remove-old-skill-link", () => {
+  it("removes the link of earlier versions and not its target with --remove-old-skill-link", async () => {
     const oldTarget = oldSkillFolder("tern-worktrees");
-    expect(runCli(["setup", "--remove-old-skill-link"])).toStrictEqual(
+    await expect(
+      runCli(["setup", "--remove-old-skill-link"])
+    ).resolves.toStrictEqual(
       succeeded(
         contract("setup-old-skill-link-removed", {
           ...linkVars(),
@@ -190,9 +192,9 @@ describe("tern-wt setup", () => {
     ]).toStrictEqual([true, true]);
   });
 
-  it("gives no oldSkillLink for a link to a skill folder with a different name", () => {
+  it("gives no oldSkillLink for a link to a skill folder with a different name", async () => {
     oldSkillFolder("other-skill");
-    expect(runCli(["setup"])).toStrictEqual(
+    await expect(runCli(["setup"])).resolves.toStrictEqual(
       succeeded({ links: links("created", "created") })
     );
   });

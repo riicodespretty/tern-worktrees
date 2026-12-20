@@ -78,8 +78,8 @@ export const initRepo = async (dir: string, origin?: string) => {
  * @param args - The arguments of `bin/tern-wt`.
  * @returns The exit status, standard error, the parsed first line and the text after it.
  */
-export const runCli = (args: string[]) => {
-  const { status, stderr, stdout } = spawnCli(args);
+export const runCli = async (args: string[]) => {
+  const { status, stderr, stdout } = await spawnCli(args);
   const [line = "", ...rest] = stdout.split("\n");
 
   // SAFETY: each command prints one JSON value on the first line of standard output.
