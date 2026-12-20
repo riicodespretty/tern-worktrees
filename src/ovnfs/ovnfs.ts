@@ -6,9 +6,7 @@ import {
   pathConflict,
   realpathOfExistingPart,
 } from "@/config/paths/paths.ts";
-import { inspectItems } from "@/core/inspection-pool.ts";
-import { isJsonObject, isString } from "@/core/json.ts";
-import { CliError, must } from "@/core/proc/proc.ts";
+import { CliError, isJsonObject, isString, must } from "@/core/proc/proc.ts";
 import { currentBranch, gitMust } from "@/git/git.ts";
 import { findExecutable } from "@/omp/omp.ts";
 
@@ -225,13 +223,15 @@ const readHead = async (checkout: OvnfsCheckout) => {
 };
 
 /**
- * The HEAD of each checkout of `checkouts`, in that order, at most 8 read at the same time.
+ * The HEAD of each checkout of `checkouts`, in that order.
  *
  * @param checkouts - The checkouts to read the HEAD of.
  * @returns The HEAD of each checkout, in the order of `checkouts`.
  */
 export const checkoutHeads = async (checkouts: readonly OvnfsCheckout[]) =>
-  await inspectItems(checkouts, readHead);
+  await Promise.all(
+    checkouts.map(async (checkout) => await readHead(checkout))
+  );
 
 const parseMount = (stdout: string) => {
   try {
@@ -312,9 +312,8 @@ export const checkoutsByBranch = async (
 ) => {
   const managed = managedCheckouts(all, main);
 
-  const heads = await inspectItems(
-    managed,
-    async (checkout) => await currentBranch(checkout.path)
+  const heads = await Promise.all(
+    managed.map(async (checkout) => await currentBranch(checkout.path))
   );
 
   const onBranch = managed.flatMap((checkout, index) => {

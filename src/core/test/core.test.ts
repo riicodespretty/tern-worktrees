@@ -1,0 +1,348 @@
+import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { useRepo } from "@test/harness/repo.ts";
+import { background, fakeTool, settle } from "@test/harness/tools.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
+
+import { runPlan } from "@/core/plan.ts";
+import type { Plan, Step } from "@/core/plan.ts";
+import { CliError, detach, must, run, tool } from "@/core/proc/proc.ts";
+import {
+  nameWithOwner,
+  parseGithubUrl,
+  parseIssueRef,
+  parseRepoRef,
+  repoKey,
+} from "@/core/repo-ref/repo-ref.ts";
+
+const PACKAGE = path.resolve(import.meta.dirname, "..", "..", "..");
+
+describe("proc", () => {
+  const repo = useRepo("plain");
+
+  it.each([
+    [
+      "collects the status and both streams",
+      ["sh", "-c", "printf out; printf err >&2; exit 3"],
+      {},
+      { status: 3, stderr: "err", stdout: "out" },
+    ],
+    [
+      "gives no standard input, so a reader sees its end",
+      ["cat"],
+      {},
+      { status: 0, stderr: "", stdout: "" },
+    ],
+    [
+      "writes the input to standard input",
+      ["cat"],
+      { input: "a\nb\n" },
+      { status: 0, stderr: "", stdout: "a\nb\n" },
+    ],
+    [
+      "gives the status of a program that exits before it reads a large input",
+      ["sh", "-c", "exit 5"],
+      { input: "x".repeat(4_000_000) },
+      { status: 5, stderr: "", stdout: "" },
+    ],
+    [
+      "keeps a character whole when its bytes come in two writes",
+      ["sh", "-c", String.raw`printf '\303'; sleep 0.05; printf '\251 ok'`],
+      {},
+      { status: 0, stderr: "", stdout: "é ok" },
+    ],
+    [
+      "gives status 1 for a process that a signal stops",
+      ["sh", "-c", "printf partial; kill -9 $$"],
+      {},
+      { status: 1, stderr: "", stdout: "partial" },
+    ],
+    [
+      "gives status 127 for a program that does not start",
+      ["/nonexistent/program"],
+      {},
+      {
+        status: 127,
+        stderr: "Error: spawn /nonexistent/program ENOENT",
+        stdout: "",
+      },
+    ],
+  ])("%s", async (_name, argv, opts, expected) => {
+    await expect(run(argv, opts)).resolves.toStrictEqual(expected);
+  });
+
+  it("runs in the folder with the env vars on top of process.env", async () => {
+    await expect(
+      run(["sh", "-c", 'printf "%s %s %s" "$PWD" "$EXTRA" "$HOME"'], {
+        cwd: repo.root,
+        env: { EXTRA: "yes" },
+      })
+    ).resolves.toMatchObject({ stdout: `${repo.root} yes ${repo.home}` });
+  });
+
+  it("gives the output of must, or throws its code with the trimmed stderr or the exit status", async () => {
+    await expect(
+      must(["sh", "-c", 'printf "$X"'], "git_failed", { env: { X: "ok" } })
+    ).resolves.toBe("ok");
+    await expect(
+      must(["sh", "-c", 'echo "  bad thing  " >&2; exit 2'], "gh_failed")
+    ).rejects.toStrictEqual(new CliError("gh_failed", "bad thing"));
+    await expect(must(["sh", "-c", "exit 4"], "tern_failed")).rejects.toThrow(
+      "sh exited 4"
+    );
+    expect(
+      new CliError("path_conflict", "taken", { path: "/x" })
+    ).toMatchObject({
+      code: "path_conflict",
+      extra: { path: "/x" },
+      name: "CliError",
+    });
+  });
+
+  it("binds run, must and ok to one program and its error code", async () => {
+    const sh = tool("sh", "ovnfs_failed");
+    await expect(
+      sh.run(["-c", "printf $PWD"], { cwd: repo.root })
+    ).resolves.toStrictEqual({ status: 0, stderr: "", stdout: repo.root });
+    await expect(sh.must(["-c", "pwd"], { cwd: repo.root })).resolves.toBe(
+      `${repo.root}\n`
+    );
+    await expect(sh.must(["-c", "exit 3"])).rejects.toStrictEqual(
+      new CliError("ovnfs_failed", "sh exited 3")
+    );
+    await expect(
+      Promise.all([sh.ok(["-c", "exit 0"]), sh.ok(["-c", "exit 1"])])
+    ).resolves.toStrictEqual([true, false]);
+  });
+
+  it.each([1, 2])(
+    "runs at most 8 processes at the same time, round %i",
+    async () => {
+      const gate = new EventTarget();
+      const opened = once(gate, "open");
+      const eight = once(gate, "eight");
+
+      const ps = fakeTool("ps", async () => {
+        if (ps.calls.length === 8) {
+          gate.dispatchEvent(new Event("eight"));
+        }
+
+        await opened;
+
+        return {};
+      });
+
+      const runs = Promise.all(
+        Array.from({ length: 10 }, async () => await run(["ps"]))
+      );
+
+      await eight;
+      expect(ps.calls).toHaveLength(8);
+      gate.dispatchEvent(new Event("open"));
+      await runs;
+      expect(ps.calls).toHaveLength(10);
+    }
+  );
+});
+
+const plan = (over: Partial<Plan<string>>) =>
+  ({
+    background: [],
+    fallback: null,
+    result: "r",
+    steps: [],
+    ...over,
+  }) satisfies Plan<string>;
+
+const step = (name: Step["tool"], args: string[]) =>
+  ({ args, code: "git_failed", tool: name }) satisfies Step;
+
+describe(runPlan, () => {
+  const repo = useRepo("plain");
+
+  const git = (args: string[], code: Step["code"] = "git_failed") =>
+    ({ args, code, cwd: repo.root, tool: "git" }) satisfies Step;
+
+  const tags = async () => await repo.git("tag", "--list");
+
+  it("runs the steps in order and starts nothing in the background", async () => {
+    await expect(
+      runPlan(plan({ steps: [git(["tag", "a"]), git(["tag", "b", "a"])] }))
+    ).resolves.toStrictEqual({ result: "r", used: "steps" });
+    await expect(tags()).resolves.toBe("a\nb\n");
+    expect(background()).toStrictEqual([]);
+  });
+
+  it("runs the fallback from the start when a step fails", async () => {
+    await expect(
+      runPlan(
+        plan({
+          fallback: [git(["tag", "c"])],
+          steps: [git(["tag", "a"]), git(["tag", "a"]), git(["tag", "b"])],
+        })
+      )
+    ).resolves.toStrictEqual({ result: "r", used: "fallback" });
+    await expect(tags()).resolves.toBe("a\nc\n");
+  });
+
+  it.each([
+    ["a step with no fallback", false, "ovnfs_failed"],
+    ["a step of the fallback", true, "omp_failed"],
+  ] as const)(
+    "throws the code and stderr of %s",
+    async (_name, withFallback, code) => {
+      await repo.git("tag", "zz");
+
+      const failure = runPlan(
+        plan({
+          fallback: withFallback ? [git(["tag", "zz"], "omp_failed")] : null,
+          steps: [git(["tag", "zz"], "ovnfs_failed")],
+        })
+      );
+
+      await expect(failure).rejects.toStrictEqual(
+        new CliError(code, "fatal: tag 'zz' already exists")
+      );
+    }
+  );
+
+  it("runs omp and ovnfs from their env var, and gh or a missing omp by name", async () => {
+    const script = path.join(repo.home, "tool");
+    writeFileSync(script, '#!/bin/sh\necho "$@" >> "$HOME/args"\n', {
+      mode: 0o755,
+    });
+    const named = ["gh", "omp", "ovnfs"] as const;
+    const fakes = named.map((name) => fakeTool(name, () => ({})));
+    vi.stubEnv("TERN_WT_OVNFS", script);
+    vi.stubEnv("TERN_WT_OMP", script);
+    await runPlan(plan({ steps: [step("ovnfs", ["a"]), step("omp", ["b"])] }));
+    vi.stubEnv("TERN_WT_OMP", path.join(repo.home, "missing"));
+    vi.stubEnv("TERN_WT_OVNFS", path.join(repo.home, "missing"));
+    await runPlan(plan({ steps: named.map((name) => step(name, [name])) }));
+    expect(readFileSync(path.join(repo.home, "args"), "utf-8")).toBe("a\nb\n");
+    expect(fakes.map((fake) => fake.calls)).toStrictEqual(
+      named.map((name) => [[name]])
+    );
+  });
+
+  it("starts the background steps in one detached shell after the steps", async () => {
+    const warm = step("tern-wt", ["warm", "--repo", repo.root]);
+
+    await runPlan(
+      plan({
+        background: [git(["config", "x.y", "it's"]), warm],
+        steps: [git(["tag", "a"])],
+      })
+    );
+    expect(background()).toStrictEqual([
+      [
+        "sh",
+        "-c",
+        `(cd '${repo.root}' && 'git' 'config' 'x.y' 'it'\\''s'); ('${PACKAGE}/bin/tern-wt' 'warm' '--repo' '${repo.root}')`,
+      ],
+    ]);
+    await settle();
+    await expect(repo.git("config", "x.y")).resolves.toBe("it's\n");
+  });
+});
+
+describe(detach, () => {
+  it("starts a process that runs on its own, and never blocks on a full output pipe", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "tern-wt-detach-"));
+    const file = path.join(dir, "done");
+    detach([
+      "sh",
+      "-c",
+      'head -c 1048576 /dev/zero; head -c 1048576 /dev/zero >&2; echo ok > "$0"',
+      file,
+    ]);
+    await vi.waitFor(() => {
+      expect(readFileSync(file, "utf-8")).toBe("ok\n");
+    });
+    rmSync(dir, { recursive: true });
+  });
+});
+
+describe("repo-ref", () => {
+  it("names a repository with its owner, and keys it in lowercase", () => {
+    const ref = { name: "Hello-World", owner: "OctoCat" };
+    expect([nameWithOwner(ref), repoKey(ref)]).toStrictEqual([
+      "OctoCat/Hello-World",
+      "octocat/hello-world",
+    ]);
+  });
+
+  it.each([
+    ["o/n", "n", "o"],
+    ["my.org/a_b-c.d", "a_b-c.d", "my.org"],
+    ["o/.x", ".x", "o"],
+  ])("reads the name with owner %j", (text, name, owner) => {
+    expect(parseRepoRef(text)).toStrictEqual({ name, owner });
+  });
+
+  it.each(["o", "o/n/x", "-o/n", "o/..", "o/.", "o/-n", "", " o/n"])(
+    "refuses the name with owner %j",
+    (text) => {
+      expect(parseRepoRef(text)).toBeNull();
+    }
+  );
+
+  it.each(["git@github.com:o/n.git", "https://github.com/o/n"])(
+    "reads the GitHub remote URL %j",
+    (url) => {
+      expect(parseGithubUrl(url)).toStrictEqual({ name: "n", owner: "o" });
+    }
+  );
+
+  it.each([
+    "https://gitlab.com/o/n.git",
+    "https://github.com/o/n/extra",
+    "xgit@github.com:o/n",
+    "git@github.com:o/n.git.bak/x",
+    "",
+  ])("refuses the remote URL %j", (url) => {
+    expect(parseGithubUrl(url)).toBeNull();
+  });
+
+  const repoRef = { name: "hello-world", owner: "octocat" };
+
+  it.each([
+    ["342", { kind: "issue", number: "342", repo: null }],
+    ["#342", { kind: "issue", number: "342", repo: null }],
+    [
+      "https://github.com/octocat/hello-world/issues/342/comments?a=b#c",
+      { kind: "issue", number: "342", repo: repoRef },
+    ],
+    [
+      "https://github.com/octocat/hello-world/pull/342/files?diff=split#top",
+      { kind: "pr", number: "342", repo: repoRef },
+    ],
+  ])("reads the issue reference %j", (text, expected) => {
+    expect(parseIssueRef(text)).toStrictEqual(expected);
+  });
+
+  it.each([
+    "",
+    "0",
+    "#0",
+    "-1",
+    "3.42",
+    "342text",
+    "x342",
+    // oxlint-disable-next-line sonarjs/no-clear-text-protocols -- the parser must refuse this reference.
+    "http://github.com/o/r/issues/342",
+    "https://gitlab.com/o/r/issues/342",
+    "garbagehttps://github.com/o/r/issues/342",
+    "https://github.com/o/r/issues/0",
+    "https://github.com/o/r/issues/342text",
+    "https://github.com/o/r/issues/",
+    "https://github.com/o/r/pulls/342",
+    "https://github.com/o/../issues/342",
+    "https://github.com/o/r/issues/342.evil",
+  ])("refuses the issue reference %j", (text) => {
+    expect(parseIssueRef(text)).toBeNull();
+  });
+});

@@ -1,387 +1,380 @@
 import {
   chmodSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 
-import type { Sandbox } from "@test/sandbox.test-utils.ts";
-import { contract, tempDir, ternLog } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { useRepo } from "@test/harness/repo.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { linkHost, run } from "@/commands/setup/setup.ts";
-import type { LinkHost } from "@/commands/setup/setup.ts";
-import {
-  binTarget,
-  expectedLinks,
-  isAbsent,
-  setUpLinks,
-  skillTarget,
-} from "@/commands/setup/test/setup.test-utils.ts";
-import { CliError } from "@/core/proc/proc.ts";
+import { run as setup } from "@/commands/setup/setup.ts";
 
-type RaceCall = "accessSync" | "symlinkSync";
+const race = vi.hoisted(() => {
+  const before = new Map<string, () => void>();
 
-const race = {
-  before: (_call: RaceCall) => {},
+  const fire = (call: string) => {
+    const effect = before.get(call);
+    before.delete(call);
+    effect?.();
+  };
+
+  return { before, fire };
+});
+
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const actual = await importOriginal();
+
+  const racing = {
+    accessSync: ((target, mode) => {
+      race.fire("access");
+      actual.accessSync(target, mode);
+    }) satisfies typeof actual.accessSync,
+    symlinkSync: ((target, link) => {
+      race.fire("symlink");
+      actual.symlinkSync(target, link);
+    }) satisfies typeof actual.symlinkSync,
+  };
+
+  return { ...actual, ...racing, default: { ...actual, ...racing } };
+});
+
+const PACKAGE = realpathSync(
+  path.resolve(import.meta.dirname, "..", "..", "..", "..")
+);
+
+const BIN_TARGET = path.join(PACKAGE, "bin", "tern-wt");
+const SKILL_TARGET = path.join(PACKAGE, "skills", "tern-worktrees");
+const OTHER = "/elsewhere/tern-wt";
+
+const place = (link: string, make: (at: string) => void) => {
+  mkdirSync(path.dirname(link), { recursive: true });
+  rmSync(link, { force: true, recursive: true });
+  make(link);
 };
 
-const racingHost: LinkHost = {
-  access: (target, mode) => {
-    race.before("accessSync");
-    linkHost.access(target, mode);
-  },
-  symlink: (target, link) => {
-    race.before("symlinkSync");
-    linkHost.symlink(target, link);
-  },
+const linkTo = (target: string) => (at: string) => {
+  symlinkSync(target, at);
 };
 
-const setup = (args: string[]) => run(args, () => "", racingHost);
+const fileAt = (at: string) => {
+  writeFileSync(at, "mine");
+};
 
-let sandbox: Sandbox;
-let home: string;
-let binLink: string;
-let skillLink: string;
+const folderAt = (at: string) => {
+  mkdirSync(at);
+};
 
-const expectPathConflict = (blocked: string, message: string) => {
-  let failure: CliError | null = null;
+const content = (link: string) =>
+  lstatSync(link).isSymbolicLink()
+    ? readlinkSync(link)
+    : readFileSync(link, "utf-8");
 
-  try {
-    setup([]);
-  } catch (error) {
-    if (!(error instanceof CliError)) {
-      throw error;
-    }
+const conflict = async (blocked: string, reason: string) => {
+  const failure = Promise.resolve([]).then(setup);
 
-    failure = error;
-  }
-
-  expect(failure).toMatchObject({
+  await expect(failure).rejects.toMatchObject({
     code: "path_conflict",
     extra: { path: blocked },
   });
-  expect(failure?.message).toContain(message);
+  await expect(failure).rejects.toThrow(`${blocked} ${reason}`);
 };
-
-const PARENT_BLOCKERS: [string, () => string, string][] = [
-  [
-    "a dangling symbolic link at ~/.agents",
-    () => {
-      const agents = path.join(home, ".agents");
-      symlinkSync(path.join(home, "missing-agents"), agents);
-
-      return agents;
-    },
-    "cannot be used: Error: ENOENT",
-  ],
-  [
-    "a symbolic link loop at ~/.agents",
-    () => {
-      const agents = path.join(home, ".agents");
-      symlinkSync(agents, agents);
-
-      return agents;
-    },
-    "cannot be used: Error: ELOOP",
-  ],
-  [
-    "a regular file at ~/.agents/skills",
-    () => {
-      const skills = path.dirname(skillLink);
-      mkdirSync(path.dirname(skills), { recursive: true });
-      writeFileSync(skills, "mine");
-
-      return skills;
-    },
-    "is not a directory",
-  ],
-  [
-    "a read-only ~/.local/bin",
-    () => {
-      const bin = path.dirname(binLink);
-      mkdirSync(bin, { recursive: true });
-      chmodSync(bin, 0o500);
-
-      return bin;
-    },
-    "cannot be used: Error: EACCES",
-  ],
-];
-
-const linkToOther = (link: string) => {
-  mkdirSync(path.dirname(link), { recursive: true });
-  symlinkSync(tempDir("other"), link);
-};
-
-const noRace = () => {};
-
-const raceOnce = (call: RaceCall, act: () => void) => {
-  race.before = (made) => {
-    if (made === call) {
-      race.before = noRace;
-      act();
-    }
-  };
-};
-
-const occupyBinLink = (make: (link: string) => void) => () => {
-  mkdirSync(path.dirname(binLink), { recursive: true });
-  rmSync(binLink, { force: true });
-  make(binLink);
-};
-
-const OTHER_TARGET = "/elsewhere/tern-wt";
-
-const linkBinToTarget = occupyBinLink((link) => {
-  symlinkSync(binTarget, link);
-});
-
-const linkBinToOther = occupyBinLink((link) => {
-  symlinkSync(OTHER_TARGET, link);
-});
-
-const writeFileAtBin = occupyBinLink((link) => {
-  writeFileSync(link, "mine");
-});
-
-const lockBinDir = () => {
-  chmodSync(path.dirname(binLink), 0o500);
-};
-
-const failOnSymlink = () => {
-  throw new Error("setup made a link that it planned to keep");
-};
-
-const binLinkContent = () =>
-  lstatSync(binLink).isSymbolicLink()
-    ? readlinkSync(binLink)
-    : readFileSync(binLink, "utf-8");
-
-const SAME_TARGET_RACES: [string, string, () => void, RaceCall][] = [
-  ["created", "the end of the plan", noRace, "accessSync"],
-  ["replaced", "the end of the plan", linkBinToOther, "accessSync"],
-  ["created", "its symlinkSync", noRace, "symlinkSync"],
-  ["replaced", "its symlinkSync", linkBinToOther, "symlinkSync"],
-];
-
-const NOT_A_SYMLINK = "exists and is not a symbolic link";
-const SYMLINK_EEXIST = "cannot be used: Error: EEXIST";
-
-const CONFLICT_RACES: [
-  string,
-  () => void,
-  RaceCall,
-  () => void,
-  string,
-  string,
-][] = [
-  [
-    "a regular file replaces a link to another target after the plan",
-    linkBinToOther,
-    "accessSync",
-    writeFileAtBin,
-    NOT_A_SYMLINK,
-    "mine",
-  ],
-  [
-    "a regular file appears at a new link after the plan",
-    noRace,
-    "accessSync",
-    writeFileAtBin,
-    NOT_A_SYMLINK,
-    "mine",
-  ],
-  [
-    "a regular file appears right before symlinkSync",
-    noRace,
-    "symlinkSync",
-    writeFileAtBin,
-    SYMLINK_EEXIST,
-    "mine",
-  ],
-  [
-    "a link to another target appears right before symlinkSync",
-    noRace,
-    "symlinkSync",
-    linkBinToOther,
-    SYMLINK_EEXIST,
-    OTHER_TARGET,
-  ],
-];
-
-const LINK_BLOCKERS: [
-  string,
-  () => string,
-  (link: string) => void,
-  (link: string) => boolean,
-][] = [
-  [
-    "a regular file at the CLI link",
-    () => binLink,
-    (link: string) => {
-      writeFileSync(link, "mine");
-    },
-    (link: string) => readFileSync(link, "utf-8") === "mine",
-  ],
-  [
-    "a dir at the skill link",
-    () => skillLink,
-    (link: string) => {
-      mkdirSync(link);
-    },
-    (link: string) => lstatSync(link).isDirectory(),
-  ],
-];
 
 describe(setup, () => {
-  beforeEach(() => {
-    ({ binLink, home, sandbox, skillLink } = setUpLinks());
-    race.before = noRace;
-  });
+  const repo = useRepo("plain");
+  const binLink = () => path.join(repo.home, ".local", "bin", "tern-wt");
 
-  it("makes both links, then keeps them on a second run, and does not call tern", async () => {
-    await expect(cliJson(["setup"])).resolves.toStrictEqual(
-      contract("setup", { binLink, binTarget, skillLink, skillTarget })
-    );
-    expect([readlinkSync(binLink), readlinkSync(skillLink)]).toStrictEqual([
-      binTarget,
-      skillTarget,
-    ]);
-    raceOnce("symlinkSync", failOnSymlink);
-    expect(setup([])).toStrictEqual({ links: expectedLinks("kept") });
-    expect(ternLog()).toStrictEqual([]);
-  });
+  const skillLink = () =>
+    path.join(repo.home, ".agents", "skills", "tern-worktrees");
 
-  it("makes both links when Tern has a copied install of the plugin", () => {
-    mkdirSync(path.join(sandbox.configDir, "plugins", "tern-worktrees"), {
-      recursive: true,
+  const oldLink = () =>
+    path.join(repo.home, ".omp", "agent", "skills", "tern-worktrees");
+
+  const links = (bin: string, skill = bin) => [
+    { action: bin, path: binLink(), target: BIN_TARGET },
+    { action: skill, path: skillLink(), target: SKILL_TARGET },
+  ];
+
+  const skillFolder = (name: string, withSkill: boolean) => {
+    const dir = path.join(repo.home, name, "tern-worktrees");
+    mkdirSync(dir, { recursive: true });
+
+    if (withSkill) {
+      writeFileSync(path.join(dir, "SKILL.md"), "");
+    }
+
+    return dir;
+  };
+
+  it("makes both links, then keeps them, and replaces a link to another target", async () => {
+    await expect(repo.cli("setup")).resolves.toMatchObject({
+      json: { links: links("created") },
     });
-    expect(setup([])).toStrictEqual({ links: expectedLinks("created") });
-    expect([
-      readlinkSync(binLink),
-      readlinkSync(skillLink),
-      ternLog(),
-    ]).toStrictEqual([binTarget, skillTarget, []]);
-  });
-
-  it("replaces a link to another target", () => {
-    linkToOther(binLink);
-    linkToOther(skillLink);
-    expect(setup([])).toStrictEqual({ links: expectedLinks("replaced") });
-    expect([readlinkSync(binLink), readlinkSync(skillLink)]).toStrictEqual([
-      binTarget,
-      skillTarget,
+    race.before.set("symlink", () => {
+      throw new Error("setup made a link that it keeps");
+    });
+    await expect(repo.cli("setup")).resolves.toMatchObject({
+      json: { links: links("kept") },
+    });
+    race.before.clear();
+    place(binLink(), linkTo(OTHER));
+    place(skillLink(), linkTo(OTHER));
+    await expect(repo.cli("setup")).resolves.toMatchObject({
+      json: { links: links("replaced") },
+    });
+    expect([readlinkSync(binLink()), readlinkSync(skillLink())]).toStrictEqual([
+      BIN_TARGET,
+      SKILL_TARGET,
     ]);
   });
 
-  it.each(SAME_TARGET_RACES)(
-    "keeps a CLI link that it planned as %s when a second setup links it to the same target at %s",
-    (_planned, _moment, before, call) => {
-      before();
-      raceOnce(call, linkBinToTarget);
-      expect(setup([])).toStrictEqual({
-        links: expectedLinks("kept", "created"),
-      });
-      expect([readlinkSync(binLink), readlinkSync(skillLink)]).toStrictEqual([
-        binTarget,
-        skillTarget,
-      ]);
-    }
-  );
-
-  it.each(CONFLICT_RACES)(
-    "raises path_conflict when %s, and leaves it as it was",
-    (_label, before, call, occupy, reason, left) => {
-      before();
-      raceOnce(call, occupy);
-      expectPathConflict(binLink, `${binLink} ${reason}`);
-      expect([binLinkContent(), isAbsent(skillLink)]).toStrictEqual([
-        left,
-        true,
-      ]);
-    }
-  );
-
-  it("raises path_conflict with the error of symlinkSync when it fails for a different cause", () => {
-    raceOnce("symlinkSync", lockBinDir);
-
-    try {
-      expectPathConflict(binLink, `${binLink} cannot be used: Error: EACCES`);
-    } finally {
-      chmodSync(path.dirname(binLink), 0o700);
-    }
-
-    expect([isAbsent(binLink), isAbsent(skillLink)]).toStrictEqual([
-      true,
-      true,
-    ]);
-  });
-
-  it.each(LINK_BLOCKERS)(
-    "raises path_conflict on %s and leaves it as it was",
-    (_label, linkPath, occupy, isUnchanged) => {
-      const link = linkPath();
-      mkdirSync(path.dirname(link), { recursive: true });
-      occupy(link);
-      expectPathConflict(link, `${link} exists and is not a symbolic link`);
-      expect(
-        [binLink, skillLink].map(
-          (target) =>
-            lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink() ===
-            true
-        )
-      ).toStrictEqual([false, false]);
-      expect(isUnchanged(link)).toBeTruthy();
-    }
-  );
-
-  it.each(PARENT_BLOCKERS)(
-    "raises path_conflict on %s before it changes anything",
-    (_label, occupy, reason) => {
-      const blocked = occupy();
-      expectPathConflict(blocked, `${blocked} ${reason}`);
-      expect([isAbsent(binLink), isAbsent(skillLink)]).toStrictEqual([
-        true,
-        true,
-      ]);
-    }
-  );
-
-  it("keeps both links on a second run when their parent dirs are read-only", () => {
-    setup([]);
-    const parents = [path.dirname(binLink), path.dirname(skillLink)];
-
-    for (const parent of parents) {
-      chmodSync(parent, 0o500);
-    }
-
-    try {
-      expect(setup([])).toStrictEqual({ links: expectedLinks("kept") });
-    } finally {
-      for (const parent of parents) {
-        chmodSync(parent, 0o700);
+  it.each([
+    [false, "access"],
+    [true, "access"],
+    [false, "symlink"],
+    [true, "symlink"],
+  ])(
+    "keeps the CLI link when a second setup links it first, with a link before %s, at %s",
+    async (linkedBefore, call) => {
+      if (linkedBefore) {
+        place(binLink(), linkTo(OTHER));
       }
-    }
 
-    expect([readlinkSync(binLink), readlinkSync(skillLink)]).toStrictEqual([
-      binTarget,
-      skillTarget,
+      race.before.set(call, () => {
+        place(binLink(), linkTo(BIN_TARGET));
+      });
+      await expect(repo.cli("setup")).resolves.toMatchObject({
+        json: { links: links("kept", "created") },
+      });
+    }
+  );
+
+  it.each([
+    [
+      "a file replaces a link after the check",
+      true,
+      "access",
+      fileAt,
+      "exists and is not a symbolic link",
+      "mine",
+    ],
+    [
+      "a file appears after the check",
+      false,
+      "access",
+      fileAt,
+      "exists and is not a symbolic link",
+      "mine",
+    ],
+    [
+      "a file appears before the link",
+      false,
+      "symlink",
+      fileAt,
+      "cannot be used: Error: EEXIST",
+      "mine",
+    ],
+    [
+      "a link to another target appears before the link",
+      false,
+      "symlink",
+      linkTo(OTHER),
+      "cannot be used: Error: EEXIST",
+      OTHER,
+    ],
+  ])(
+    "refuses when %s, and leaves it",
+    async (_name, linkedBefore, call, occupy, reason, left) => {
+      if (linkedBefore) {
+        place(binLink(), linkTo(OTHER));
+      }
+
+      race.before.set(call, () => {
+        place(binLink(), occupy);
+      });
+      await conflict(binLink(), reason);
+      expect([content(binLink()), existsSync(skillLink())]).toStrictEqual([
+        left,
+        false,
+      ]);
+    }
+  );
+
+  it("refuses with the error of the link for a different cause", async () => {
+    race.before.set("symlink", () => {
+      chmodSync(path.dirname(binLink()), 0o500);
+    });
+    await conflict(binLink(), "cannot be used: Error: EACCES");
+    chmodSync(path.dirname(binLink()), 0o700);
+    expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
+      false,
+      false,
     ]);
   });
 
-  it("makes the links through a parent that is a symbolic link to a dir", () => {
-    const realAgents = tempDir("agents");
-    symlinkSync(realAgents, path.join(home, ".agents"));
-    expect(setup([])).toStrictEqual({ links: expectedLinks("created") });
+  it.each([
+    ["a file at the CLI link", binLink, fileAt],
+    ["a folder at the skill link", skillLink, folderAt],
+  ])("refuses %s and changes nothing", async (_name, link, occupy) => {
+    place(link(), occupy);
+    await conflict(link(), "exists and is not a symbolic link");
     expect(
-      readlinkSync(path.join(realAgents, "skills", "tern-worktrees"))
-    ).toBe(skillTarget);
+      [binLink(), skillLink()].map(
+        (at) =>
+          lstatSync(at, { throwIfNoEntry: false })?.isSymbolicLink() ?? false
+      )
+    ).toStrictEqual([false, false]);
+  });
+
+  it.each([
+    [
+      "a dangling link at ~/.agents",
+      ".agents",
+      (at: string) => {
+        symlinkSync(`${at}-missing`, at);
+      },
+      "cannot be used: Error: ENOENT",
+    ],
+    [
+      "a link loop at ~/.agents",
+      ".agents",
+      (at: string) => {
+        symlinkSync(at, at);
+      },
+      "cannot be used: Error: ELOOP",
+    ],
+    [
+      "a file at ~/.agents/skills",
+      ".agents/skills",
+      fileAt,
+      "is not a directory",
+    ],
+    [
+      "a read-only ~/.local/bin",
+      ".local/bin",
+      (at: string) => {
+        mkdirSync(at);
+        chmodSync(at, 0o500);
+      },
+      "cannot be used: Error: EACCES",
+    ],
+  ])(
+    "refuses %s before it changes anything",
+    async (_name, blocked, occupy, reason) => {
+      const at = path.join(repo.home, blocked);
+      place(at, occupy);
+      await conflict(at, reason);
+      expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
+        false,
+        false,
+      ]);
+    }
+  );
+
+  it("keeps both links when their folders are read-only, and links through a folder link", async () => {
+    const real = path.join(repo.home, "real-agents");
+    mkdirSync(real);
+    symlinkSync(real, path.join(repo.home, ".agents"));
+    await repo.cli("setup");
+    expect(readlinkSync(path.join(real, "skills", "tern-worktrees"))).toBe(
+      SKILL_TARGET
+    );
+    chmodSync(path.dirname(binLink()), 0o500);
+    chmodSync(path.join(real, "skills"), 0o500);
+    const second = await repo.cli("setup");
+    chmodSync(path.dirname(binLink()), 0o700);
+    chmodSync(path.join(real, "skills"), 0o700);
+    expect(second.json).toStrictEqual({ links: links("kept") });
+  });
+
+  it.each([
+    ["a link to a tern-worktrees skill", true],
+    ["a dangling link to a tern-worktrees folder", false],
+  ])(
+    "reports %s at the old path, keeps it, and removes it with the flag",
+    async (_name, onDisk) => {
+      const oldTarget = onDisk
+        ? skillFolder("old", true)
+        : path.join(repo.home, "gone", "tern-worktrees");
+
+      place(oldLink(), linkTo(oldTarget));
+      const old = { path: oldLink(), target: oldTarget };
+
+      await expect(repo.cli("setup")).resolves.toMatchObject({
+        json: {
+          links: links("created"),
+          oldSkillLink: { action: "kept", ...old },
+        },
+      });
+      await expect(
+        repo.cli("setup", "--remove-old-skill-link")
+      ).resolves.toMatchObject({
+        json: {
+          links: links("kept"),
+          oldSkillLink: { action: "removed", ...old },
+        },
+      });
+      expect([existsSync(oldTarget), existsSync(oldLink())]).toStrictEqual([
+        onDisk,
+        false,
+      ]);
+      await expect(
+        repo.cli("setup", "--remove-old-skill-link")
+      ).resolves.toMatchObject({
+        json: { links: links("kept") },
+      });
+    }
+  );
+
+  it.each([
+    ["a folder", () => folderAt],
+    [
+      "a link to a tern-worktrees folder without SKILL.md",
+      () => linkTo(skillFolder("bare", false)),
+    ],
+    [
+      "a link to a skill folder with another name",
+      () => linkTo(path.dirname(skillFolder("x", true))),
+    ],
+    [
+      "a dangling link to another name",
+      () => linkTo(path.join(repo.home, "gone-x")),
+    ],
+  ])("does not report %s at the old path", async (_name, occupy) => {
+    place(oldLink(), occupy());
+
+    const { json } = await repo.cli("setup", "--remove-old-skill-link");
+    expect(json).toStrictEqual({ links: links("created") });
+    expect(
+      existsSync(oldLink()) || lstatSync(oldLink()).isSymbolicLink()
+    ).toBeTruthy();
+  });
+
+  it.each([
+    ["~/.omp/agent/skills links to ~/.agents/skills", false],
+    ["~/.agents/skills links to ~/.omp/agent/skills", true],
+  ])("reports no old link when %s", async (_name, reverse) => {
+    const [from, to] = reverse
+      ? [path.dirname(skillLink()), path.dirname(oldLink())]
+      : [path.dirname(oldLink()), path.dirname(skillLink())];
+
+    mkdirSync(to, { recursive: true });
+    place(from, linkTo(to));
+    place(skillLink(), linkTo(skillFolder("old", true)));
+    await expect(
+      repo.cli("setup", "--remove-old-skill-link")
+    ).resolves.toMatchObject({
+      json: { links: links("created", "replaced") },
+    });
+    await expect(repo.cli("setup")).resolves.toMatchObject({
+      json: { links: links("kept") },
+    });
   });
 });

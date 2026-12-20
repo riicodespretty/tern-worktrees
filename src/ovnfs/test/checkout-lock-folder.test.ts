@@ -11,18 +11,17 @@ import path from "node:path";
 import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
-import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
+import { rejection } from "@/cli/test/cli.test-utils.ts";
+import { holdCheckout } from "@/ovnfs/checkout-place.ts";
 
 const OWN_UID = process.getuid?.() ?? 0;
 
 const AS_ROOT = OWN_UID === 0;
 
-const hold = async (host = lockHost) =>
+const hold = async () =>
   await holdCheckout(
     "aoyama-feature-x",
-    async () => await Promise.resolve("held"),
-    host
+    async () => await Promise.resolve("held")
   );
 
 const conflictAt = (folder: string) => ({
@@ -70,9 +69,11 @@ describe("the tern-wt folder of the checkout locks", () => {
 
   it("refuses a tern-wt folder of a different user, and makes no lock folder in it", async () => {
     const home = process.env.TERN_WT_HOME ?? "";
-    await expect(
-      rejection(hold({ ...lockHost, uid: () => OWN_UID + 1 }))
-    ).resolves.toMatchObject(conflictAt(home));
+    const { getuid } = process;
+    Object.defineProperty(process, "getuid", { value: () => OWN_UID + 1 });
+    const failure = await rejection(hold());
+    Object.defineProperty(process, "getuid", { value: getuid });
+    expect(failure).toMatchObject(conflictAt(home));
     expect(readdirSync(home)).toStrictEqual([]);
   });
 

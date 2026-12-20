@@ -39,19 +39,7 @@ export interface SetupResult {
   oldSkillLink?: OldSkillLink;
 }
 
-/** The file system calls of `setup` that a second `setup` can race. A test passes a host that changes a link before a call. */
-export interface LinkHost {
-  /** Throws when this process cannot access `target` with `mode`. */
-  access: (target: string, mode: number) => void;
-  /** Makes the symbolic link `link` to `target`. */
-  symlink: (target: string, link: string) => void;
-}
-
-/** The real file system calls of `setup`. */
-export const linkHost: LinkHost = {
-  access: accessSync,
-  symlink: symlinkSync,
-};
+const SKILL = "tern-worktrees";
 
 const conflict = (target: string, reason: string) =>
   new CliError("path_conflict", `${target} ${reason}`, { path: target });
@@ -74,16 +62,6 @@ const existingAncestor = (dir: string) => {
   }
 };
 
-const existingDirAbove = (link: string) => {
-  const ancestor = existingAncestor(path.dirname(link));
-
-  if (!onDisk(ancestor, () => statSync(ancestor)).isDirectory()) {
-    throw conflict(ancestor, "is not a directory");
-  }
-
-  return ancestor;
-};
-
 const linkAction = (link: string, target: string) => {
   const stat = onDisk(link, () => lstatSync(link, { throwIfNoEntry: false }));
 
@@ -100,61 +78,53 @@ const linkAction = (link: string, target: string) => {
     : "replaced";
 };
 
-type PlannedLink = Pick<SetupLink, "path" | "target">;
+const checkLink = (link: string, target: string) => {
+  const ancestor = existingAncestor(path.dirname(link));
 
-const planLink = (link: string, target: string, host: LinkHost) => {
-  const ancestor = existingDirAbove(link);
+  if (!onDisk(ancestor, () => statSync(ancestor)).isDirectory()) {
+    throw conflict(ancestor, "is not a directory");
+  }
 
   if (linkAction(link, target) !== "kept") {
     onDisk(ancestor, () => {
-      host.access(ancestor, constants.W_OK);
+      accessSync(ancestor, constants.W_OK);
     });
   }
 
   return { path: link, target };
 };
 
-const makeLink = (link: SetupLink, host: LinkHost) => {
-  try {
-    host.symlink(link.target, link.path);
+const writeLink = (planned: Omit<SetupLink, "action">) => {
+  const { path: link, target } = planned;
+  const action = linkAction(link, target);
 
-    return link;
-  } catch (error) {
-    // SAFETY: `symlinkSync` throws a Node error, which has an optional string `code`.
-    if (
-      (error as NodeJS.ErrnoException).code === "EEXIST" &&
-      lstatSync(link.path).isSymbolicLink() &&
-      readlinkSync(link.path) === link.target
-    ) {
-      return { ...link, action: "kept" } satisfies SetupLink;
+  return onDisk(link, () => {
+    if (action === "replaced") {
+      unlinkSync(link);
     }
 
-    throw error;
-  }
-};
+    if (action !== "kept") {
+      mkdirSync(path.dirname(link), { recursive: true });
 
-const applyLink = (planned: PlannedLink, host: LinkHost) => {
-  const link: SetupLink = {
-    ...planned,
-    action: linkAction(planned.path, planned.target),
-  };
+      try {
+        symlinkSync(target, link);
+      } catch (error) {
+        // SAFETY: `symlinkSync` throws a Node error, which has an optional string `code`.
+        if (
+          (error as NodeJS.ErrnoException).code !== "EEXIST" ||
+          !lstatSync(link).isSymbolicLink() ||
+          readlinkSync(link) !== target
+        ) {
+          throw error;
+        }
 
-  if (link.action === "kept") {
-    return link;
-  }
-
-  return onDisk(link.path, () => {
-    if (link.action === "replaced") {
-      unlinkSync(link.path);
+        return { ...planned, action: "kept" } satisfies SetupLink;
+      }
     }
 
-    mkdirSync(path.dirname(link.path), { recursive: true });
-
-    return makeLink(link, host);
+    return { ...planned, action } satisfies SetupLink;
   });
 };
-
-const SKILL = "tern-worktrees";
 
 const oldSkillTarget = (link: string) => {
   if (lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink() !== true) {
@@ -170,24 +140,10 @@ const oldSkillTarget = (link: string) => {
 };
 
 /**
- * `setup`: links `~/.local/bin/tern-wt` to the CLI and `~/.agents/skills/tern-worktrees` to the skill of the package that it runs from.
- * It reports the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`, and `--remove-old-skill-link` removes that link, not its target.
- * It checks each link and its parent directories before it changes anything, so a `path_conflict` keeps the machine as it was. A second run changes nothing.
- * When the two skills folders are one folder, that path is the new skill link, and `setup` reports no skill link of earlier versions.
- * It checks each link again right before it makes or replaces it. When a second `setup`, from a window that starts at the same time, made the
- * same link first, the link is `kept`. The skill link of earlier versions counts only when it is a symbolic link to a `tern-worktrees` folder
- * with a `SKILL.md`, or to one that is gone.
- *
- * @param args - The arguments of `setup`, which can hold `--remove-old-skill-link`.
- * @param _input - The reader of standard input, which `setup` does not read.
- * @param host - The file system calls of `setup`, by default the real ones ({@link linkHost}).
- * @returns The links that `setup` manages and the skill link of earlier versions, if one is there.
+ * `setup`: links `~/.local/bin/tern-wt` and `~/.agents/skills/tern-worktrees` to this package after it checks the two, and reports or removes
+ * the skill link of earlier versions.
  */
-export const run = (
-  args: string[],
-  _input?: () => string,
-  host: LinkHost = linkHost
-) => {
+export const run = (args: string[]) => {
   const { values } = parseArgs({
     args,
     options: { "remove-old-skill-link": { type: "boolean" } },
@@ -197,13 +153,12 @@ export const run = (
   const home = userHome();
   const skillLink = path.join(home, ".agents", "skills", SKILL);
 
-  const links = [
-    planLink(
+  const checked = [
+    checkLink(
       path.join(home, ".local", "bin", "tern-wt"),
-      path.join(pkg, "bin", "tern-wt"),
-      host
+      path.join(pkg, "bin", "tern-wt")
     ),
-    planLink(skillLink, path.join(pkg, "skills", SKILL), host),
+    checkLink(skillLink, path.join(pkg, "skills", SKILL)),
   ];
 
   const oldLink = path.join(home, ".omp", "agent", "skills", SKILL);
@@ -213,10 +168,7 @@ export const run = (
     realpathOfExistingPart(path.dirname(skillLink));
 
   const oldTarget = sharedFolder ? null : oldSkillTarget(oldLink);
-
-  const result: SetupResult = {
-    links: links.map((link) => applyLink(link, host)),
-  };
+  const result: SetupResult = { links: checked.map(writeLink) };
 
   if (oldTarget === null) {
     return result;

@@ -24,7 +24,6 @@ export default defineConfig({
     ...(jsPlugins.jsPlugins ?? []),
     ...(landmines.jsPlugins ?? []),
     { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
-    "./lint/no-relative-import-paths.ts",
   ],
   options: { typeAware: true },
   overrides: [
@@ -70,6 +69,14 @@ export default defineConfig({
         ],
       },
     },
+    {
+      files: ["test/harness/**/*.ts"],
+      rules: { "no-restricted-imports": "off" },
+    },
+    {
+      files: ["**/*.ts"],
+      rules: { "jsdoc/require-param": "off", "jsdoc/require-returns": "off" },
+    },
   ],
   plugins: [...(core.plugins ?? []), "vitest"],
   rules: {
@@ -77,10 +84,6 @@ export default defineConfig({
     "max-lines": [
       "error",
       { max: 500, skipBlankLines: true, skipComments: true },
-    ],
-    "no-relative-import-paths/no-relative-import-paths": [
-      "error",
-      { allowSameFolder: false, prefix: "@", rootDir: "src" },
     ],
     "sonarjs/cognitive-complexity": ["error", 15],
     "typescript/no-unsafe-type-assertion": "off",

@@ -26,29 +26,7 @@ import {
 import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
-/** The file system calls and the user id that the lock of a checkout uses. A test passes a host that runs a second `create` before a call. */
-export interface LockHost {
-  /** Makes the hard link `target` to the file `existing`. */
-  link: (existing: string, target: string) => void;
-  /** Reads the file `file` as UTF-8 text. */
-  read: (file: string) => string;
-  /** Moves the file `from` to `to`. */
-  rename: (from: string, to: string) => void;
-  /** Removes the file `file`. With `force`, a missing file is no error. */
-  remove: (file: string, options?: { force: boolean }) => void;
-  /** The user id of this process. */
-  uid: () => number;
-}
-
-/** The real file system and the real user id of this process. */
-export const lockHost: LockHost = {
-  link: linkSync,
-  read: (file) => readFileSync(file, "utf-8"),
-  rename: renameSync,
-  remove: rmSync,
-  // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
-  uid: () => (process as NodeJS.Process & { getuid: () => number }).getuid(),
-};
+const readText = (file: string) => readFileSync(file, "utf-8");
 
 const startOf = async (pid: string) => {
   const result = await run(["ps", "-o", "lstart=", "-p", pid]);
@@ -69,13 +47,12 @@ const heldByOther = (file: string, name: string) =>
     { path: file }
   );
 
-const linkOrRead: (
-  file: string,
-  draft: string,
-  host: LockHost
-) => string | null = (file, draft, host) => {
+const linkOrRead: (file: string, draft: string) => string | null = (
+  file,
+  draft
+) => {
   try {
-    host.link(draft, file);
+    linkSync(draft, file);
 
     return null;
   } catch (error) {
@@ -85,14 +62,14 @@ const linkOrRead: (
     }
 
     try {
-      return host.read(file);
+      return readText(file);
     } catch (readError) {
       // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
       if ((readError as NodeJS.ErrnoException).code !== "ENOENT") {
         throw readError;
       }
 
-      return linkOrRead(file, draft, host);
+      return linkOrRead(file, draft);
     }
   }
 };
@@ -101,14 +78,13 @@ const removeStale = (
   file: string,
   aside: string,
   seen: string,
-  name: string,
-  host: LockHost
+  name: string
 ) => {
-  host.rename(file, aside);
+  renameSync(file, aside);
 
   try {
-    if (host.read(aside) !== seen) {
-      host.link(aside, file);
+    if (readText(aside) !== seen) {
+      linkSync(aside, file);
     }
   } catch (error) {
     // SAFETY: `readFileSync` and `linkSync` throw a Node.js system error, which has a `code`.
@@ -118,7 +94,7 @@ const removeStale = (
 
     throw heldByOther(file, name);
   } finally {
-    host.remove(aside);
+    rmSync(aside);
   }
 };
 
@@ -126,10 +102,9 @@ const takeLock = async (
   file: string,
   draft: string,
   name: string,
-  host: LockHost,
   removed?: string
 ) => {
-  const seen = linkOrRead(file, draft, host);
+  const seen = linkOrRead(file, draft);
 
   if (seen === null) {
     return;
@@ -150,7 +125,7 @@ const takeLock = async (
   }
 
   try {
-    removeStale(file, `${draft}.stale`, seen, name, host);
+    removeStale(file, `${draft}.stale`, seen, name);
   } catch (error) {
     // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -158,14 +133,14 @@ const takeLock = async (
     }
   }
 
-  await takeLock(file, draft, name, host, seen);
+  await takeLock(file, draft, name, seen);
 };
 
-const releaseLock = (file: string, own: string, host: LockHost) => {
+const releaseLock = (file: string, own: string) => {
   let text: string;
 
   try {
-    text = host.read(file);
+    text = readText(file);
   } catch (error) {
     // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -176,7 +151,7 @@ const releaseLock = (file: string, own: string, host: LockHost) => {
   }
 
   if (text === own) {
-    host.remove(file, { force: true });
+    rmSync(file, { force: true });
   }
 };
 
@@ -213,15 +188,15 @@ const folderEntry = (folder: string, resolve: (folder: string) => string) => {
 
 const requireOwnFolder = (
   folder: string,
-  resolve: (folder: string) => string,
-  uid: () => number
+  resolve: (folder: string) => string
 ) => {
   const entry = folderEntry(folder, resolve);
 
   if (
     entry === null ||
     !entry.stat.isDirectory() ||
-    entry.stat.uid !== uid() ||
+    // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
+    entry.stat.uid !== (process.getuid as () => number)() ||
     /[2367]/u.test(entry.stat.mode.toString(8).slice(-2))
   ) {
     throw new CliError(
@@ -234,10 +209,10 @@ const requireOwnFolder = (
   return entry.path;
 };
 
-const lockFolder = (uid: () => number) => {
-  const home = requireOwnFolder(ternWtHome(), realpathSync, uid);
+const lockFolder = () => {
+  const home = requireOwnFolder(ternWtHome(), realpathSync);
 
-  return requireOwnFolder(path.join(home, "locks"), (folder) => folder, uid);
+  return requireOwnFolder(path.join(home, "locks"), (folder) => folder);
 };
 
 /**
@@ -266,21 +241,19 @@ const lockFolder = (uid: () => number) => {
  *
  * @param name - The name of the checkout to lock.
  * @param work - The work that runs while this process holds the lock.
- * @param host - The file system calls and the user id of the lock, by default the real ones ({@link lockHost}).
  * @returns The value that `work` gives.
  */
 export const holdCheckout = async <T>(
   name: string,
-  work: (name: string) => Promise<T>,
-  host: LockHost = lockHost
+  work: (name: string) => Promise<T>
 ) => {
-  const file = path.join(lockFolder(host.uid), `${name}.lock`);
+  const file = path.join(lockFolder(), `${name}.lock`);
   const own = `${process.pid}\n${await startOf(String(process.pid))}`;
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, own);
 
   try {
-    await takeLock(file, draft, name, host);
+    await takeLock(file, draft, name);
   } finally {
     rmSync(draft);
   }
@@ -288,7 +261,7 @@ export const holdCheckout = async <T>(
   try {
     return await work(name);
   } finally {
-    releaseLock(file, own, host);
+    releaseLock(file, own);
   }
 };
 

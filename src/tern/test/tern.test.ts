@@ -36,6 +36,19 @@ import {
   waitForPrompt,
 } from "@/tern/tern.ts";
 
+const appBundle = vi.hoisted(() => ({ present: false }));
+
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const actual = await importOriginal();
+
+  const existsSync = (target: Parameters<typeof actual.existsSync>[0]) =>
+    target === "/Applications/Tern.app/Contents/MacOS/tern"
+      ? appBundle.present
+      : actual.existsSync(target);
+
+  return { ...actual, default: { ...actual, existsSync }, existsSync };
+});
+
 const block = (id: number, cwd: string | null) => ({
   cwd,
   id,
@@ -57,12 +70,12 @@ describe("tern", () => {
       vi.stubEnv("TERN_EXE", exe);
       expect(ternBin()).toBe(path.join(FIXTURE_BIN, "tern"));
       vi.stubEnv("TERN_BIN", "");
-      expect(ternBin(path.join(FIXTURE_BIN, "gh"))).toBe(exe);
+      expect(ternBin()).toBe(exe);
       vi.stubEnv("TERN_EXE", "");
-      expect([
-        ternBin(path.join(FIXTURE_BIN, "gh")),
-        ternBin("/nonexistent/tern"),
-      ]).toStrictEqual([path.join(FIXTURE_BIN, "gh"), "tern"]);
+      appBundle.present = true;
+      const fromBundle = ternBin();
+      appBundle.present = false;
+      expect([fromBundle, ternBin()]).toStrictEqual([TERN_APP_BIN, "tern"]);
     });
 
     it.each([
@@ -71,10 +84,7 @@ describe("tern", () => {
     ])("skips a TERN_EXE that names %s", (_name, exe) => {
       vi.stubEnv("TERN_BIN", "");
       vi.stubEnv("TERN_EXE", exe);
-      expect([
-        ternBin(path.join(FIXTURE_BIN, "gh")),
-        ternBin("/nonexistent/tern"),
-      ]).toStrictEqual([path.join(FIXTURE_BIN, "gh"), "tern"]);
+      expect(ternBin()).toBe("tern");
     });
 
     it("looks for the app bundle binary of the macOS install", () => {

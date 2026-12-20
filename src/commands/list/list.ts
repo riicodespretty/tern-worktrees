@@ -5,7 +5,6 @@ import { parseArgs } from "node:util";
 import { loadConfig } from "@/config/config.ts";
 import { worktreeOwner, worktreeRoot } from "@/config/paths/paths.ts";
 import type { WorktreeKind, WorktreeRoot } from "@/config/paths/paths.ts";
-import { inspectItems } from "@/core/inspection-pool.ts";
 import type { CliError } from "@/core/proc/proc.ts";
 import { currentBranch } from "@/git/git.ts";
 import { checkoutAt, repoRoot, requireRepoRoot } from "@/git/layout/layout.ts";
@@ -120,9 +119,8 @@ const mainCheckoutsOf = async (all: readonly OvnfsCheckout[]) => {
     }
   }
 
-  const roots = await inspectItems(
-    [...sources],
-    async (source) => await repoRoot(sourceDirOf(all, source))
+  const roots = await Promise.all(
+    [...sources].map(async (source) => await repoRoot(sourceDirOf(all, source)))
   );
 
   return [...new Set(roots.filter((root): root is string => root !== null))];
@@ -143,10 +141,11 @@ const readCheckouts = async (
       left.checkout.path.localeCompare(right.checkout.path, "en")
     );
 
-  return await inspectItems(
-    managed,
-    async ({ checkout, main }) =>
-      await readEntry(checkout.path, main, "tern", "checkout")
+  return await Promise.all(
+    managed.map(
+      async ({ checkout, main }) =>
+        await readEntry(checkout.path, main, "tern", "checkout")
+    )
   );
 };
 
@@ -181,8 +180,7 @@ const readCheckoutRoot = async (
  * contains `dir`. A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
  * It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
  *
- * It reads each worktree with one git process at a time: {@link inspectItems} bounds the folders, not the git processes, so at most 8 git
- * processes run (D19). When git cannot count the changed files of a worktree, for example because a submodule has a broken `.git` file, the
+ * It reads each worktree with one git process at a time, and at most 8 git processes run (D19). When git cannot count the changed files of a worktree, for example because a submodule has a broken `.git` file, the
  * worktree stays in the list with the count that does not include the submodules, and gets a warning. Without `--repo`, it runs git only for
  * an ovnfs checkout with a name that starts with the folder name of its source and `-`. When `ovnfs status` fails, `checkoutRoot` is the
  * folder of the first checkout, or null when there is none, with a warning that starts with `ovnfs status failed:`.
@@ -219,9 +217,8 @@ export const run = async (args: string[]) => {
       ? root.dir
       : path.join(root.dir, path.basename(mainCheckout));
 
-  const found = await inspectItems(
-    walk(startDir),
-    async (dir) => await readWorktree(root, dir, all)
+  const found = await Promise.all(
+    walk(startDir).map(async (dir) => await readWorktree(root, dir, all))
   );
 
   const linked = found.filter(

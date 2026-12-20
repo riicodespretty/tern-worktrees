@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
-import { inspectItems } from "@/core/inspection-pool.ts";
 import { parseRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { clonePath, ghMust, ghTry } from "@/github/github.ts";
 
@@ -97,12 +96,13 @@ export const run = async (args: string[]) => {
 
   const listed = ownerRepos.filter((entry) => entry !== null);
 
-  const repos = await inspectItems(
-    listed.flatMap((entry) => entry.repos),
-    async (repo) => ({
-      ...repo,
-      local: await localClone(cloneRoot, repo.nameWithOwner),
-    })
+  const repos = await Promise.all(
+    listed
+      .flatMap((entry) => entry.repos)
+      .map(async (repo) => ({
+        ...repo,
+        local: await localClone(cloneRoot, repo.nameWithOwner),
+      }))
   );
 
   return {

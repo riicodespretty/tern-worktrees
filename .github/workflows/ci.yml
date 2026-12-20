@@ -67,7 +67,7 @@ jobs:
           - shard: 1
             mutate: "src/core/proc/**/*.ts,src/git/submodules/gitlinks/**/*.ts"
           - shard: 2
-            mutate: "src/config/*.ts,src/commands/setup/**/*.ts,src/cli/**/*.ts"
+            mutate: "src/config/*.ts,src/commands/setup/**/*.ts,src/commands/serve/**/*.ts,src/cli/**/*.ts"
           - shard: 3
             mutate: "src/git/layout/**/*.ts"
           - shard: 4

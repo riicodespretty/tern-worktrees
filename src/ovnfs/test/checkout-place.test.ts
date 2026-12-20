@@ -20,8 +20,8 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import { finishLeft, openCheckoutThen } from "@/ovnfs/checkout-place.ts";
 import { listCheckouts, openCheckout } from "@/ovnfs/ovnfs.ts";
 

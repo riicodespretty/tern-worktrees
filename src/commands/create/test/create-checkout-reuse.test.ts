@@ -22,6 +22,7 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
 import {
   checkoutPath,
@@ -31,7 +32,6 @@ import {
   setUpCheckout,
   writeOptions,
 } from "@/commands/create/test/create-checkout.test-utils.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 
 let repo: RepoFixture;
 

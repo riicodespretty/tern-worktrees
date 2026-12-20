@@ -202,6 +202,12 @@ Output: `{"links": [{"path", "target", "action"}], "oldSkillLink"}`, with `actio
 
 - `oldSkillLink`: `{"path", "target", "action"}` for the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. It shows only when that path is a symbolic link to a `tern-worktrees` folder that holds `SKILL.md` or is gone. `action` is `kept`, or `removed` with the flag. Else the output has no `oldSkillLink`.
 
+### `serve`
+
+`tern-wt serve`
+
+`serve` reads one request `{"id", "argv", "input"}` on each line of standard input, with `input` optional. It runs the requests at the same time and writes one line `{"id", "code", "stdout", "stderr"}` for each request, with the output that `tern-wt <argv>` gives. A line that is not a request gets `id` null and the `bad_args` envelope. `serve` ends with exit 0 at the end of standard input. The plugin uses it, so an agent does not need it.
+
 ## Error codes
 
 | Code | Added fields | Next step |

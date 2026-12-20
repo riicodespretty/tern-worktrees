@@ -13,6 +13,7 @@ import {
 import type { RepoFixture } from "@test/sandbox.test-utils.ts";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
+import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
 import {
   checkoutPath,
@@ -23,7 +24,6 @@ import {
   setUpCheckout,
   upstream,
 } from "@/commands/create/test/create-checkout.test-utils.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import { gitRun } from "@/git/git.ts";
 
 let repo: RepoFixture;

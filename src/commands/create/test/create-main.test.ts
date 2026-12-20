@@ -20,9 +20,8 @@ import {
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
+import { cliJson, rejection } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/create/create.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 
 const worktreeLines = async (dir: string) => {
   const listing = await git(dir, "worktree", "list", "--porcelain");

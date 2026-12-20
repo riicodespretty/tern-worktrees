@@ -28,9 +28,9 @@ import {
   vi,
 } from "vite-plus/test";
 
+import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { loadConfig } from "@/config/config.ts";
 import type { CheckoutMode } from "@/config/config.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import {
   checkoutBackend,
   checkoutHeads,

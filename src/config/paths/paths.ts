@@ -8,41 +8,28 @@ import { ompSettings } from "@/omp/omp.ts";
 /** The id of the plugin in Tern. */
 export const PLUGIN_ID = "tern-worktrees";
 
-/**
- * The value of the env var `name`, with an empty value read as unset.
- *
- * @param name - The name of the env var.
- * @returns The value of the env var, or undefined when it is empty or unset.
- */
+/** The value of the env var `name`, with an empty value read as unset. */
 export const envVar = (name: string) => {
   const value = process.env[name];
 
   return value === "" ? undefined : value;
 };
 
-/**
- * The home directory of the user: `$HOME`, else the one the OS reports.
- *
- * @returns The home directory of the user.
- */
+/** The home directory of the user: `$HOME`, else the one the OS reports. */
 export const userHome = () => envVar("HOME") ?? homedir();
 
-/**
- * The folder of tern-wt: `$TERN_WT_HOME`, else `~/.tern-wt`.
- *
- * @returns The path of the tern-wt folder.
- */
+/** The folder of tern-wt: `$TERN_WT_HOME`, else `~/.tern-wt`. */
 export const ternWtHome = () =>
   envVar("TERN_WT_HOME") ?? path.join(userHome(), ".tern-wt");
 
-const ternStateDir = (platform: NodeJS.Platform) => {
+const ternStateDir = () => {
   const configured = envVar("TERN_CONFIG_DIR");
 
   if (configured !== undefined) {
     return configured;
   }
 
-  if (platform === "darwin") {
+  if (process.platform === "darwin") {
     return path.join(userHome(), "Library", "Application Support", "Tern");
   }
 
@@ -52,22 +39,12 @@ const ternStateDir = (platform: NodeJS.Platform) => {
   );
 };
 
-/**
- * The plugin data directory that holds the options file: `$TERN_PLUGIN_DATA`, else in the Tern state directory.
- *
- * @param platform - The platform that sets the Tern state directory.
- * @returns The path of the plugin data directory.
- */
-export const pluginData = (platform: NodeJS.Platform = process.platform) =>
+/** The plugin data directory that holds the options file: `$TERN_PLUGIN_DATA`, else in the Tern state directory. */
+export const pluginData = () =>
   envVar("TERN_PLUGIN_DATA") ??
-  path.join(ternStateDir(platform), "plugin-data", PLUGIN_ID);
+  path.join(ternStateDir(), "plugin-data", PLUGIN_ID);
 
-/**
- * Expands a leading `~` to the home directory.
- *
- * @param target - The path that can start with `~`.
- * @returns The path with a leading `~` expanded to the home directory.
- */
+/** Expands a leading `~` to the home directory. */
 export const expandHome = (target: string) => {
   if (target === "~") {
     return userHome();
@@ -78,12 +55,7 @@ export const expandHome = (target: string) => {
     : target;
 };
 
-/**
- * The real path of `target`, also when `target` is not on disk: it resolves the nearest parent on disk, then adds back the missing segments.
- *
- * @param target - The path to resolve.
- * @returns The real path of `target`.
- */
+/** The real path of `target`, also when it is not on disk: the real path of its nearest parent on disk plus the missing segments. */
 export const realpathOfExistingPart = (target: string) => {
   try {
     return realpathSync.native(target);
@@ -97,13 +69,7 @@ export const realpathOfExistingPart = (target: string) => {
   }
 };
 
-/**
- * Tells if `child` is `parent` or in it. It resolves symbolic links first, and it compares full path segments only.
- *
- * @param child - The path to test.
- * @param parent - The directory that can hold `child`.
- * @returns True when `child` is `parent` or in it.
- */
+/** Tells if `child` is `parent` or in it, after links resolve, by full path segments. */
 export const isUnder = (child: string, parent: string) => {
   const realChild = realpathOfExistingPart(path.resolve(child));
   const realParent = realpathOfExistingPart(path.resolve(parent));
@@ -115,12 +81,7 @@ export const isUnder = (child: string, parent: string) => {
   return realChild === realParent || realChild.startsWith(prefix);
 };
 
-/**
- * Makes the tern-wt folder with mode 700 when `dir` is that folder or in it, and the folder is not there. Git, omp and gh make `dir` with its
- * missing parents, and they give each folder they make the default mode of the process. A tern-wt folder that is there keeps its mode.
- *
- * @param dir - The folder that git, omp or gh make next.
- */
+/** Makes a missing tern-wt folder with mode 700 when `dir`, a folder that git, omp or gh make next, is in it. */
 export const makeTernWtHome = (dir: string) => {
   const home = ternWtHome();
 
@@ -135,19 +96,13 @@ export interface WorktreeRoot {
   omp: boolean;
 }
 
-/** Who owns a worktree: `tern` for a tern-managed worktree, `omp` for an omp-owned one, null for a worktree that is not in the worktree root. */
+/** Who owns a worktree: `tern`, `omp`, or null for a worktree that is not in the worktree root. */
 export type WorktreeOwner = "tern" | "omp" | null;
 
-/** The type of a managed worktree: `linked`, a linked worktree in the worktree root, or `checkout`, an ovnfs checkout of the main checkout. */
+/** The type of a managed worktree: a `linked` worktree in the worktree root, or an ovnfs `checkout` of the main checkout. */
 export type WorktreeKind = "linked" | "checkout";
 
-/**
- * The `path_conflict` error for `dir`, a path on disk that is not the worktree of `branch`.
- *
- * @param dir - The path on disk that is not the worktree of `branch`.
- * @param branch - The branch that has the conflict.
- * @returns The `path_conflict` error for `dir`.
- */
+/** The `path_conflict` error for `dir`, a path on disk that is not the worktree of `branch`. */
 export const pathConflict = (dir: string, branch: string) =>
   new CliError(
     "path_conflict",
@@ -155,19 +110,9 @@ export const pathConflict = (dir: string, branch: string) =>
     { path: dir }
   );
 
-/** What the omp worktree root depends on: the env vars, the platform, the home directory that omp reads from the OS, and a test for a path on disk. */
-export interface OmpDirsEnv {
-  env: Record<string, string | undefined>;
-  exists: (target: string) => boolean;
-  home: string;
-  platform: NodeJS.Platform;
-}
-
 const OMP_PROFILE_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM\d|LPT\d)(?:\..*)?$/iu;
-
-const nonEmpty = (value: string | undefined) =>
-  value === "" ? undefined : value;
+const HOME_PREFIX = /^~(?:$|[/\\])/u;
 
 const ompProfileName = (value: string | undefined) => {
   const name = value?.trim();
@@ -183,15 +128,15 @@ const ompProfileName = (value: string | undefined) => {
     : null;
 };
 
-const ompOverride = (value: string | null | undefined, home: string) => {
+const ompOverride = (value: string | null | undefined) => {
   const trimmed = value?.trim();
 
   if (trimmed === undefined) {
     return null;
   }
 
-  const expanded = /^~(?:$|[/\\])/u.test(trimmed)
-    ? home + trimmed.slice(1)
+  const expanded = HOME_PREFIX.test(trimmed)
+    ? userHome() + trimmed.slice(1)
     : trimmed;
 
   if (!path.isAbsolute(expanded)) {
@@ -203,14 +148,15 @@ const ompOverride = (value: string | null | undefined, home: string) => {
   return dir.length > 1 && dir.endsWith(path.sep) ? dir.slice(0, -1) : dir;
 };
 
-const ompDataRoot = ({ env, exists, home, platform }: OmpDirsEnv) => {
+const ompDataRoot = () => {
+  const { env } = process;
   const profile = ompProfileName(env.OMP_PROFILE ?? env.PI_PROFILE);
-  const baseRoot = path.join(home, nonEmpty(env.PI_CONFIG_DIR) ?? ".omp");
+  const baseRoot = path.join(userHome(), envVar("PI_CONFIG_DIR") ?? ".omp");
 
   const configRoot =
     profile === null ? baseRoot : path.join(baseRoot, "profiles", profile);
 
-  const agentEnv = nonEmpty(env.PI_CODING_AGENT_DIR);
+  const agentEnv = envVar("PI_CODING_AGENT_DIR");
   const piProfile = ompProfileName(env.PI_PROFILE);
 
   const profileDerived =
@@ -224,10 +170,10 @@ const ompDataRoot = ({ env, exists, home, platform }: OmpDirsEnv) => {
     agentOverride === undefined ||
     path.resolve(agentOverride) === path.join(configRoot, "agent");
 
-  const xdgData = nonEmpty(env.XDG_DATA_HOME);
+  const xdgData = envVar("XDG_DATA_HOME");
 
   if (
-    (platform === "linux" || platform === "darwin") &&
+    (process.platform === "linux" || process.platform === "darwin") &&
     defaultAgent &&
     xdgData !== undefined
   ) {
@@ -236,7 +182,7 @@ const ompDataRoot = ({ env, exists, home, platform }: OmpDirsEnv) => {
     const xdgRoot =
       profile === null ? appRoot : path.join(appRoot, "profiles", profile);
 
-    if (exists(xdgRoot)) {
+    if (existsSync(xdgRoot)) {
       return xdgRoot;
     }
   }
@@ -245,40 +191,28 @@ const ompDataRoot = ({ env, exists, home, platform }: OmpDirsEnv) => {
 };
 
 /**
- * The omp worktree root, as omp resolves it (last examined on omp 19.4.0): `$OMP_WORKTREE_DIR`, else `base`, the omp setting `worktree.base`, else `<omp data root>/wt`.
- * An override that is empty or relative after `~` expansion does not count. An override loses the spaces at its two ends, gets a leading `~`
- * expanded, and is normalized without a trailing separator.
- *
- * The omp data root is the omp config root, `~/<PI_CONFIG_DIR or .omp>`, plus `profiles/<profile>` for a named profile. On Linux and macOS,
- * when the agent directory is the default one and `$XDG_DATA_HOME/omp` (or `$XDG_DATA_HOME/omp/profiles/<profile>`) is on disk, it is that
- * directory. omp reads an empty env var as unset. The profile is the default one for an empty value, for `default`, and for a name that omp
- * refuses.
- *
- * @param base - The value of the omp setting `worktree.base`, or null when it is not set.
- * @param from - The env vars, platform, home directory and disk test that omp uses.
- * @returns The path of the omp worktree root.
+ * The omp worktree root as omp 19.4.0 resolves it: `$OMP_WORKTREE_DIR`, else `base` (the setting `worktree.base`), else `<omp data root>/wt`.
  */
-export const ompRootDir = (base: string | null, from: OmpDirsEnv) =>
-  ompOverride(from.env.OMP_WORKTREE_DIR, from.home) ??
-  ompOverride(base, from.home) ??
-  path.join(ompDataRoot(from), "wt");
+export const ompRootDir = (base: string | null) =>
+  ompOverride(process.env.OMP_WORKTREE_DIR) ??
+  ompOverride(base) ??
+  path.join(ompDataRoot(), "wt");
 
 /**
- * Resolves the worktree root: `$TERN_WT_HOME/worktrees` when `TERN_WT_HOME` is set, else the omp worktree root when omp is installed,
- * else `~/.tern-wt/worktrees`. It reads the omp settings in `/`, so the config of a project does not change the root.
- * Throws `omp_failed` when omp is installed but `omp config list --json` fails or prints no JSON object.
- *
- * @returns The worktree root and if it is the omp worktree root.
+ * The worktree root: `$TERN_WT_HOME/worktrees`, else the omp worktree root when omp is installed, else `~/.tern-wt/worktrees`.
+ * Throws `omp_failed` when omp is installed but its settings cannot be read.
  */
 export const worktreeRoot = async () => {
+  const own = { dir: path.join(ternWtHome(), "worktrees"), omp: false };
+
   if (envVar("TERN_WT_HOME") !== undefined) {
-    return { dir: path.join(ternWtHome(), "worktrees"), omp: false };
+    return own;
   }
 
   const probe = await ompSettings("/");
 
   if (probe.omp === null) {
-    return { dir: path.join(ternWtHome(), "worktrees"), omp: false };
+    return own;
   }
 
   if (probe.settings === null) {
@@ -288,33 +222,13 @@ export const worktreeRoot = async () => {
     );
   }
 
-  return {
-    dir: ompRootDir(probe.settings.base, {
-      env: process.env,
-      exists: existsSync,
-      home: userHome(),
-      platform: process.platform,
-    }),
-    omp: true,
-  };
+  return { dir: ompRootDir(probe.settings.base), omp: true };
 };
 
-/**
- * The directory name of the worktree of a branch: the branch with each `/` made `-`.
- *
- * @param branch - The name of the branch.
- * @returns The branch name with each `/` made `-`.
- */
+/** The directory name of the worktree of a branch: the branch with each `/` made `-`. */
 export const slug = (branch: string) => branch.replaceAll("/", "-");
 
-/**
- * The tern-managed worktree path of `branch` in the repository named `repoName`: `<root>/<repoName>/<slug>`.
- *
- * @param root - The worktree root that holds the worktree.
- * @param repoName - The name of the repository.
- * @param branch - The branch of the worktree.
- * @returns The path `<root>/<repoName>/<slug>`.
- */
+/** The tern-managed worktree path `<root>/<repoName>/<slug>` of `branch`. */
 export const worktreePath = (
   root: WorktreeRoot,
   repoName: string,
@@ -322,13 +236,8 @@ export const worktreePath = (
 ) => path.join(root.dir, repoName, slug(branch));
 
 /**
- * Who owns the worktree at `dir` of the repository with the main checkout `mainCheckout`. It is tern-managed when `dir` is `<root>/<repo>/<slug>`,
- * exactly two levels below the root, where `<repo>` is the name of the main checkout. Each other path in the omp worktree root is omp-owned.
- *
- * @param root - The worktree root.
- * @param mainCheckout - The path of the main checkout of the repository.
- * @param dir - The path of the worktree.
- * @returns The owner of the worktree: `tern`, `omp`, or null.
+ * Who owns the worktree at `dir`: `tern` at `<root>/<repo>/<slug>`, where `<repo>` is the name of `mainCheckout`, `omp` for each other path
+ * in the omp worktree root, else null.
  */
 export const worktreeOwner = (
   root: WorktreeRoot,

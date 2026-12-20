@@ -35,6 +35,11 @@ const COMMANDS: [string, string, number][] = [
   ["new-repo", "Make a GitHub repository, then clone it.", 1],
   ["config", "Print the options file with each default filled in.", 1],
   ["setup", "Link tern-wt and the skill to this package.", 1],
+  [
+    "serve",
+    "Run each JSON request line of standard input and answer it with one JSON line.",
+    1,
+  ],
 ];
 
 const OVERVIEW = [
@@ -52,6 +57,7 @@ const OVERVIEW = [
   "  new-repo   Make a GitHub repository, then clone it.",
   "  config     Print the options file with each default filled in.",
   "  setup      Link tern-wt and the skill to this package.",
+  "  serve      Run each JSON request line of standard input and answer it with one JSON line.",
   "",
   "Run tern-wt <command> --help for the arguments of a command.",
   "",

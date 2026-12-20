@@ -15,42 +15,47 @@ import path from "node:path";
 import { tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { CliError, run } from "@/core/proc/proc.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
-import { holdCheckout, lockHost } from "@/ovnfs/checkout-place.ts";
-import type { LockHost } from "@/ovnfs/checkout-place.ts";
+import { holdCheckout } from "@/ovnfs/checkout-place.ts";
 
 type FsCall = "link" | "read" | "rename" | "rm";
 
-const race = {
-  before: (_call: FsCall, _path: string) => {},
-};
+const race = vi.hoisted(() => ({
+  before: (_call: string, _path: string) => {},
+}));
 
-const racingHost: LockHost = {
-  ...lockHost,
-  link: (existing, target) => {
-    race.before("link", target);
-    lockHost.link(existing, target);
-  },
-  read: (file) => {
-    race.before("read", file);
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const actual = await importOriginal();
 
-    return lockHost.read(file);
-  },
-  rename: (from, to) => {
-    race.before("rename", from);
-    lockHost.rename(from, to);
-  },
-  remove: (file, options) => {
-    race.before("rm", file);
-    lockHost.remove(file, options);
-  },
-};
+  const racing = {
+    linkSync: ((existing, target) => {
+      race.before("link", String(target));
+      actual.linkSync(existing, target);
+    }) satisfies typeof actual.linkSync,
+    // SAFETY: the wrapper passes its arguments to `readFileSync` and gives its result.
+    readFileSync: ((file, options) => {
+      race.before("read", String(file));
+
+      return actual.readFileSync(file, options);
+    }) as typeof actual.readFileSync,
+    renameSync: ((from, to) => {
+      race.before("rename", String(from));
+      actual.renameSync(from, to);
+    }) satisfies typeof actual.renameSync,
+    rmSync: ((file, options) => {
+      race.before("rm", String(file));
+      actual.rmSync(file, options);
+    }) satisfies typeof actual.rmSync,
+  };
+
+  return { ...actual, ...racing, default: { ...actual, ...racing } };
+});
 
 const holdRacing = async <T>(
   name: string,
   work: (name: string) => Promise<T>
-) => await holdCheckout(name, work, racingHost);
+) => await holdCheckout(name, work);
 
 const holderText = async (pid: number) => {
   const ps = await run(["ps", "-o", "lstart=", "-p", String(pid)]);

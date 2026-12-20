@@ -3,7 +3,6 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
 import { expandHome } from "@/config/paths/paths.ts";
-import { inspectItems } from "@/core/inspection-pool.ts";
 import { repoKey } from "@/core/repo-ref/repo-ref.ts";
 import { repoRoot } from "@/git/layout/layout.ts";
 import { readOrigin } from "@/github/github.ts";
@@ -61,9 +60,8 @@ export const run = async (args: string[]) => {
   const all = await knownCheckouts(loadConfig());
   const unique = [...new Set(positionals)];
 
-  const resolved = await inspectItems(
-    unique,
-    async (dir) => await resolveDir(all, dir)
+  const resolved = await Promise.all(
+    unique.map(async (dir) => await resolveDir(all, dir))
   );
 
   return { repos: positionals.map((dir) => resolved[unique.indexOf(dir)]) };

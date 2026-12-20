@@ -14,7 +14,7 @@ import {
 import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
 import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
+import { cliJson, rejection } from "@/cli/test/cli.test-utils.ts";
 import { run } from "@/commands/remove/remove.ts";
 import {
   commitIn,
@@ -27,7 +27,6 @@ import {
   setUpCheckoutRemoval,
 } from "@/commands/remove/test/remove-checkout.test-utils.ts";
 import { run as runProcess } from "@/core/proc/proc.ts";
-import { rejection } from "@/core/proc/test/proc.test-utils.ts";
 import type { TernProcess } from "@/tern/tern.ts";
 
 let sandbox: Sandbox;

@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { afterEach, beforeEach, inject, vi } from "vite-plus/test";
 
-// oxlint-disable-next-line no-restricted-imports -- The harness runs the CLI in process. The black-box tests start bin/tern-wt.
 import { main } from "@/cli/cli.ts";
 
 import { gitRunner, LEAKY_ENV } from "./global-setup.ts";
