@@ -18,6 +18,9 @@ const NAME = "repo-feature";
 const fetches = () =>
   spawned().filter((call) => call[0] === "git" && call.includes("fetch"));
 
+const ancestors = () =>
+  spawned().filter((call) => call[0] === "git" && call.includes("merge-base"));
+
 const refused = (message: string) => ({
   error: { code: "not_managed", message },
 });
@@ -55,11 +58,13 @@ describe("remove of a checkout", () => {
     await expect(remove(checkout())).resolves.toStrictEqual(result());
 
     expect({
+      ancestors: ancestors(),
       fetches: fetches().length,
       gone: existsSync(checkout()),
       probes: spawned().filter((call) => call.includes("--show-toplevel")),
       rm: ovnfs.calls.filter(([verb]) => verb === "rm"),
     }).toStrictEqual({
+      ancestors: [],
       fetches: 1,
       gone: false,
       probes: [],
@@ -68,18 +73,31 @@ describe("remove of a checkout", () => {
   });
 
   it.each([
-    ["worktree", { branchDeleted: false, branchKept: "policy" }, true],
-    ["worktree+branch", {}, false],
+    ["worktree", { branchDeleted: false, branchKept: "policy" }, true, 0],
+    ["worktree+branch", {}, false, 1],
   ])(
-    "applies the policy %s to the branch of the main checkout that the checkout holds",
-    async (teardown, over, kept) => {
+    "applies the policy %s to the branch of the main checkout that the checkout holds, with no merge check",
+    async (teardown, over, kept, holdChecks) => {
       repo.config({ teardown });
       await repo.git("branch", "feature");
       fakeOvnfs(repo);
       await expect(remove(checkout())).resolves.toStrictEqual(result(over));
       await expect(hasBranch()).resolves.toBe(kept);
+      expect(ancestors()).toHaveLength(holdChecks);
     }
   );
+
+  it("asks the network about the branch of the main checkout with --force, which skips the fetch of its own commits", async () => {
+    await repo.git("branch", "feature");
+    fakeOvnfs(repo);
+    await expect(remove(checkout(), "--force")).resolves.toMatchObject({
+      branchKept: "not_merged",
+      warnings: [
+        "kept local branch feature: not merged",
+        expect.stringMatching(/^fetch failed: fatal: 'origin' /u),
+      ],
+    });
+  });
 
   it("keeps a branch that is not merged after the one fetch of its own commits, with the fetch warning", async () => {
     await repo.git("branch", "feature");
@@ -189,6 +207,9 @@ describe("remove of a checkout", () => {
       result({ branch: null, branchDeleted: false })
     );
     await expect(hasBranch()).resolves.toBeTruthy();
+    expect(
+      spawned().filter((call) => call.some((arg) => arg.includes("heads/null")))
+    ).toStrictEqual([]);
   });
 
   it("gives the result of a dry run with no fetch and no ovnfs rm", async () => {

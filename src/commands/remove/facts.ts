@@ -1,5 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+} from "node:fs";
 import path from "node:path";
 
 import { readTabs } from "@/commands/remove/tabs.ts";
@@ -223,14 +229,10 @@ const trashOf = (wtRoot: WorktreeRoot) => {
   return stat.isDirectory() ? trash : null;
 };
 
-const lockOf = (gitDir: string | null) => {
-  try {
-    return gitDir === null
-      ? null
-      : readFileSync(path.join(gitDir, "locked"), "utf-8");
-  } catch {
-    return null;
-  }
+const lockOf = (gitDir: string) => {
+  const file = path.join(gitDir, "locked");
+
+  return existsSync(file) ? readFileSync(file, "utf-8") : null;
 };
 
 /**
@@ -259,7 +261,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
         { removing: kind },
         root,
         origin.then(({ github }) => rebuildableSegments(config, github)),
-        online ? "online" : "offline"
+        online ? undefined : "offline"
       );
 
   const fetched = kind === "checkout" && work !== null && online;
@@ -325,7 +327,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
     branch: branchName,
     fetch: { done: fetched, warning: worked?.fetchWarning ?? null },
     held: holds,
-    locked: lockOf(located.kind === "linked" ? located.gitDir : null),
+    locked: located.kind === "linked" ? lockOf(located.gitDir) : null,
     mainTip: mainCommit,
     merged: inBase,
     origin: found,

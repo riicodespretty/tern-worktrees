@@ -26,6 +26,13 @@ export const failed = (code: string, message: string, extra = {}) => ({
 export const gitCalls = (word: string) =>
   spawned().filter((call) => call[0] === "git" && call.includes(word));
 
+/** The git command name of each git process of the test, sorted. */
+export const gitVerbs = () =>
+  spawned()
+    .filter((call) => call[0] === "git")
+    .map((call) => call[3])
+    .toSorted();
+
 /** The paths, the readers and the expected result of the linked worktrees of `repo`. */
 export const useWorktrees = (repo: Repo) => {
   const root = () => path.join(repo.home, "tern-wt", "worktrees");

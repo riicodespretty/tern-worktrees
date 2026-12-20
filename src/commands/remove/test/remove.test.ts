@@ -22,6 +22,7 @@ import {
   NOT_MERGED,
   failed,
   gitCalls,
+  gitVerbs,
   useWorktrees,
 } from "@/commands/remove/test/linked.fixture.ts";
 
@@ -39,22 +40,38 @@ describe("remove of a linked worktree", () => {
 
   it("moves a merged worktree to the trash with no network, deletes its branch, and leaves the folder to the background", async () => {
     const dir = await add();
-    const result = await remove(dir);
+    const removal = await remove(dir);
     const [entry] = readdirSync(trash());
     const worktrees = await listed();
 
     expect({
       entry: existsSync(path.join(trash(), entry, "README.md")),
-      fetches: gitCalls("fetch"),
       gone: existsSync(dir),
       listed: worktrees.length,
-      result,
+      result: removal,
+      sweeps: background().flat().join(" ").split("--git-dir").length - 1,
+      verbs: gitVerbs(),
     }).toStrictEqual({
       entry: true,
-      fetches: [],
       gone: false,
       listed: 2,
       result: removed(),
+      sweeps: 1,
+      verbs: [
+        "branch",
+        "ls-files",
+        "ls-files",
+        "ls-files",
+        "merge-base",
+        "remote",
+        "rev-parse",
+        "rev-parse",
+        "status",
+        "status",
+        "symbolic-ref",
+        "update-ref",
+        "worktree",
+      ],
     });
 
     await settle();
@@ -168,8 +185,48 @@ describe("remove of a linked worktree", () => {
       await commitIn(dir);
       await expect(remove(dir)).resolves.toStrictEqual(removed(over));
       await expect(hasBranch()).resolves.toBe(kept);
+      expect(
+        gitVerbs().filter((verb) =>
+          ["merge-base", "symbolic-ref"].includes(verb)
+        )
+      ).toStrictEqual([]);
     }
   );
+
+  it.each([
+    [
+      "origin/HEAD, with the main checkout on a different branch",
+      async () => await repo.git("switch", "-q", "-c", "other"),
+    ],
+    [
+      "the current branch, with no origin/HEAD and an origin that is not on GitHub",
+      async () => await repo.git("remote", "set-head", "origin", "-d"),
+    ],
+  ])("checks the merge locally against %s", async (_name, arrange) => {
+    await arrange();
+    const dir = await add();
+    await expect(remove(dir)).resolves.toStrictEqual(removed());
+    expect(gitCalls("fetch")).toStrictEqual([]);
+  });
+
+  it("removes a worktree on an unborn branch with git worktree remove, and gives its branch as not merged", async () => {
+    await repo.git("worktree", "add", "-q", "--orphan", "-b", BRANCH, wt());
+    const result = await remove(wt());
+
+    expect({
+      exists: existsSync(wt()),
+      mergeChecks: gitCalls("merge-base").length,
+      result,
+    }).toStrictEqual({
+      exists: false,
+      mergeChecks: 1,
+      result: removed({
+        branchDeleted: false,
+        branchKept: "not_merged",
+        warnings: [NOT_MERGED],
+      }),
+    });
+  });
 
   it("gives not_deleted with the reason of git when git refuses to delete the branch", async () => {
     const dir = await add();
