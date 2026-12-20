@@ -9,9 +9,9 @@ export const SUBMODULE_REFUSED =
   "recreated: git worktree move refused (fatal: working trees containing submodules cannot be moved or removed)";
 
 /**
- * The paths and the commands of the relocation tests of `repo`, a copy of the template `origin`. `withSubmodule` adds a worktree that is not
- * in the worktree root, on a new branch from `main` with the submodule `sub`, a clone of the bare `origin.git`. Each test gets its own
- * temporary folder, where relocation makes its staging folders.
+ * The paths and the commands of the relocation tests of `repo`, a copy of the template `origin` or `relocation`. `submoduleWorktree` is the
+ * worktree of the template `relocation` that is not in the worktree root: the branch `feature/s` from `main` with the submodule `sub`, a
+ * clone of the bare `origin.git`. Each test gets its own temporary folder, where relocation makes its staging folders.
  */
 export const useRelocation = (repo: Repo) => {
   const tmp = () => path.join(repo.home, "tmp");
@@ -56,14 +56,7 @@ export const useRelocation = (repo: Repo) => {
     await repo.git("fetch", "-q", "origin");
   };
 
-  const withSubmodule = async (branch = "feature/s") => {
-    const old = await outside("main", "-b", branch);
-    const source = path.join(path.dirname(repo.root), "origin.git");
-    await repo.git("-C", old, "submodule", "add", "-q", source, "sub");
-    await repo.git("-C", old, "commit", "-q", "-m", "add sub");
-
-    return old;
-  };
+  const submoduleWorktree = () => path.join(repo.home, "orca", "feature-s");
 
   return {
     create,
@@ -72,8 +65,8 @@ export const useRelocation = (repo: Repo) => {
     outside,
     pushBranch,
     staging,
+    submoduleWorktree,
     tmp,
-    withSubmodule,
     wt,
   };
 };

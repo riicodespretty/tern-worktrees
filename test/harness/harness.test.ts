@@ -98,6 +98,13 @@ describe(useRepo, () => {
     expect(result.status).toBe(127);
   });
 
+  it.each([
+    ["https://github.com/me/repo.git", "transport 'https' not allowed"],
+    ["git@github.com:me/repo.git", "Could not read from remote repository"],
+  ])("refuses the network remote %s at once", async (url, refusal) => {
+    await expect(repo.git("ls-remote", url)).rejects.toThrow(refusal);
+  });
+
   it("turns a failed git call into a git_failed envelope", async () => {
     failGit((args) => args.includes("for-each-ref"), "fatal: boom");
 

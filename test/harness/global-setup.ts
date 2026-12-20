@@ -26,7 +26,12 @@ declare module "vitest" {
 }
 
 /** The repositories that the run builds one time. Each holds `home/` (the `HOME` of a test) and the main checkout `repo/`. */
-export type TemplateName = "plain" | "origin" | "submodule" | "checkout";
+export type TemplateName =
+  | "plain"
+  | "origin"
+  | "submodule"
+  | "checkout"
+  | "relocation";
 
 /** The external tools that a test can fake. A test does not run the real one. */
 export const FAKES = ["gh", "omp", "ovnfs", "tern", "ps", "pgrep"] as const;
@@ -61,7 +66,7 @@ export const gitRunner =
   };
 
 const GIT_CONFIG =
-  '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[maintenance]\nauto = false\n[gc]\nauto = 0\n[protocol "file"]\nallow = always\n';
+  '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[maintenance]\nauto = false\n[gc]\nauto = 0\n[protocol "file"]\nallow = always\n[protocol "https"]\nallow = never\n[protocol "http"]\nallow = never\n[protocol "git"]\nallow = never\n';
 
 const COPY = {
   mode: constants.COPYFILE_FICLONE,
@@ -139,6 +144,18 @@ export const ovnfsNew = async (
   return dest;
 };
 
+const buildOrigin = async (git: Git, tree: string) => {
+  const origin = path.join(tree, "origin.git");
+  const repo = path.join(tree, "repo");
+  await git(tree, "init", "--quiet", "--bare", origin);
+  await git(tree, "clone", "--quiet", origin, repo);
+  await commitFiles(git, repo, PLAIN_FILES);
+  await git(repo, "push", "--quiet", "-u", "origin", "main");
+  await git(repo, "remote", "set-head", "origin", "main");
+
+  return repo;
+};
+
 const BUILDS: Record<TemplateName, (git: Git, tree: string) => Promise<void>> =
   {
     checkout: async (git, tree) => {
@@ -150,13 +167,14 @@ const BUILDS: Record<TemplateName, (git: Git, tree: string) => Promise<void>> =
       await git(dest, "switch", "--quiet", "-c", "feature");
     },
     origin: async (git, tree) => {
-      const origin = path.join(tree, "origin.git");
-      const repo = path.join(tree, "repo");
-      await git(tree, "init", "--quiet", "--bare", origin);
-      await git(tree, "clone", "--quiet", origin, repo);
-      await commitFiles(git, repo, PLAIN_FILES);
-      await git(repo, "push", "--quiet", "-u", "origin", "main");
-      await git(repo, "remote", "set-head", "origin", "main");
+      await buildOrigin(git, tree);
+    },
+    relocation: async (git, tree) => {
+      const repo = await buildOrigin(git, tree);
+      const old = path.join(tree, "home", "orca", "feature-s");
+      await git(repo, "worktree", "add", "-q", "-b", "feature/s", old, "main");
+      await git(old, "submodule", "add", "-q", "../origin.git", "sub");
+      await git(old, "commit", "-q", "-m", "add sub");
     },
     plain: async (git, tree) => {
       const repo = path.join(tree, "repo");
@@ -251,7 +269,15 @@ const build = async () => {
   };
 
   const git = gitRunner(realGit, () => env);
-  const names: TemplateName[] = ["plain", "origin", "submodule", "checkout"];
+
+  const names: TemplateName[] = [
+    "plain",
+    "origin",
+    "submodule",
+    "checkout",
+    "relocation",
+  ];
+
   await Promise.all(
     names.map(async (name) => {
       await buildTemplate(dir, name, git);

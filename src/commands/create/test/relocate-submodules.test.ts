@@ -20,9 +20,9 @@ import {
 } from "@/commands/create/test/relocate.fixture.ts";
 
 describe("create: relocation of a worktree with submodules", () => {
-  const repo = useRepo("origin");
+  const repo = useRepo("relocation");
 
-  const { create, head, ignore, outside, staging, tmp, withSubmodule, wt } =
+  const { create, head, ignore, outside, staging, tmp, submoduleWorktree, wt } =
     useRelocation(repo);
 
   const target = () => wt("feature-s");
@@ -63,7 +63,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("stops on a dirty worktree that git refuses to move, and stages nothing", async () => {
     ignore(".env");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     writeFileSync(path.join(old, "junk.txt"), "x\n");
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
     await expectKept(old, ["?? junk.txt"]);
@@ -86,7 +86,7 @@ describe("create: relocation of a worktree with submodules", () => {
   });
 
   it("stops on an untracked file that status.showUntrackedFiles hides", async () => {
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     await repo.git("config", "status.showUntrackedFiles", "no");
     writeFileSync(path.join(old, "notes.txt"), "x\n");
     await expectKept(old, ["?? notes.txt"]);
@@ -95,7 +95,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("carries the ignored files that are hard to rebuild into the recreated worktree", async () => {
     ignore(".env*", "node_modules", "tool.sh");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
     writeFileSync(path.join(old, "sub", ".env.local"), "LOCAL=1\n");
     writeFileSync(path.join(old, "tool.sh"), "#!/bin/sh\n", { mode: 0o700 });
@@ -134,7 +134,7 @@ describe("create: relocation of a worktree with submodules", () => {
     await useGithubOrigin(repo);
     repo.config({ rebuildable: { "me/repo": ["test-results"] } });
     ignore(".env", "test-results");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
     mkdirSync(path.join(old, "test-results"));
     writeFileSync(path.join(old, "test-results", "r.xml"), "<testsuite/>\n");
@@ -146,7 +146,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("keeps the staged copy of a carried file that the new worktree already has", async () => {
     ignore(".env", "secrets");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
     mkdirSync(path.join(old, "secrets"));
     writeFileSync(path.join(old, "secrets", "key"), "KEY\n");
@@ -176,7 +176,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("keeps the staging folder and names it when copying a file back fails", async () => {
     ignore("conf");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     mkdirSync(path.join(old, "conf"));
     writeFileSync(path.join(old, "conf", "key"), "KEY\n");
     hook("echo x > conf");
@@ -208,7 +208,8 @@ describe("create: relocation of a worktree with submodules", () => {
         : { status: 1, stderr: "fake gh: no fixture" }
     );
     ignore(".env");
-    const old = await withSubmodule("pr-7");
+    const old = submoduleWorktree();
+    await repo.git("-C", old, "branch", "-m", "pr-7");
     writeFileSync(path.join(old, ".env"), "SECRET=1\n");
 
     const { json } = await create("--pr", "7", "--relocate");
@@ -222,7 +223,7 @@ describe("create: relocation of a worktree with submodules", () => {
   });
 
   it("stops on a submodule commit that no remote holds", async () => {
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     const sub = path.join(old, "sub");
     await repo.git("-C", sub, "commit", "-q", "--allow-empty", "-m", "local");
     const commit = await repo.git("-C", sub, "rev-parse", "--short", "HEAD");
@@ -234,7 +235,7 @@ describe("create: relocation of a worktree with submodules", () => {
   });
 
   it("locks a locked worktree again when it stops", async () => {
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     await repo.git("worktree", "lock", "--reason", "on usb", old);
     writeFileSync(path.join(old, "junk.txt"), "x\n");
     await expectKept(old, ["?? junk.txt"]);
@@ -243,7 +244,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("keeps the old worktree, its lock and the staging folder when copying a file out fails", async () => {
     ignore(".env");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     await repo.git("worktree", "lock", "--reason", "on usb", old);
     const env = path.join(old, ".env");
     writeFileSync(env, "SECRET=1\n", { mode: 0o000 });
@@ -268,7 +269,7 @@ describe("create: relocation of a worktree with submodules", () => {
   });
 
   it("recreates a clean worktree that git refuses to move, with its submodules", async () => {
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     await expect(relocate()).resolves.toMatchObject({
       json: { carried: [], status: "relocated", warnings: [SUBMODULE_REFUSED] },
     });
@@ -278,7 +279,7 @@ describe("create: relocation of a worktree with submodules", () => {
   });
 
   const branchOnly = async () => {
-    await repo.git("worktree", "remove", "--force", await withSubmodule());
+    await repo.git("worktree", "remove", "--force", submoduleWorktree());
   };
 
   it("initializes the submodules of a worktree that git moves", async () => {
@@ -303,7 +304,7 @@ describe("create: relocation of a worktree with submodules", () => {
     }));
 
     writeFileSync(path.join(repo.root, ".env"), "MAIN\n");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     writeFileSync(path.join(old, ".env"), "OLD\n");
     const moved = path.join(base, "repo", "feature-s");
 
@@ -342,7 +343,7 @@ describe("create: relocation of a worktree with submodules", () => {
   });
 
   it("stops on a file in a submodule folder that is not initialized, and carries nothing", async () => {
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     await repo.git("-C", old, "submodule", "deinit", "-q", "--force", "sub");
     writeFileSync(path.join(old, "sub", "notes.md"), "notes\n");
     await expect(relocate()).resolves.toMatchObject({
@@ -365,7 +366,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("carries an ignored folder that holds a repository of its own as one folder", async () => {
     ignore("vendor-repo");
-    const old = await withSubmodule();
+    const old = submoduleWorktree();
     await repo.git("init", "-q", path.join(old, "vendor-repo"));
     writeFileSync(path.join(old, "vendor-repo", "notes.md"), "notes\n");
     await expect(relocate()).resolves.toMatchObject({

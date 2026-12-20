@@ -158,6 +158,7 @@ export const copyTemplate = async (template: TemplateName) => {
     GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
     GIT_EXEC_PATH: path.join(templates, "git-core"),
     GIT_CONFIG_NOSYSTEM: "1",
+    GIT_SSH_COMMAND: "false",
     HOME: home,
     PATH: [
       path.join(templates, "bin"),
@@ -181,7 +182,8 @@ export const copyTemplate = async (template: TemplateName) => {
 /**
  * Gives each test of the file its own copy of the template `template`, made in `beforeEach` and deleted in `afterEach`, with the env of
  * {@link copyTemplate}. While the copy is in use, a process of `gh`, `omp`, `ovnfs`, `tern`, `ps` or `pgrep` with no fake exits 127, and omp
- * and ovnfs are not found until a test fakes them.
+ * and ovnfs are not found until a test fakes them. Git uses no network: ssh runs `false`, and git refuses the `https`, `http` and `git`
+ * transports, so a test that forgets {@link useGithubOrigin} fails at once.
  *
  * @param template - The template to copy.
  * @returns The repo of the current test. Read its fields in a test or a hook.
