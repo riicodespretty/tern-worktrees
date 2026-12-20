@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { contract, useRepo } from "@test/harness/repo.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { run as setup } from "@/commands/setup/setup.ts";
@@ -305,22 +305,25 @@ describe(setup, () => {
         : path.join(repo.home, "gone", "tern-worktrees");
 
       place(oldLink(), linkTo(oldTarget));
-      const old = { path: oldLink(), target: oldTarget };
 
-      await expect(repo.cli("setup")).resolves.toMatchObject({
-        json: {
-          links: links("created"),
-          oldSkillLink: { action: "kept", ...old },
-        },
-      });
-      await expect(
-        repo.cli("setup", "--remove-old-skill-link")
-      ).resolves.toMatchObject({
-        json: {
-          links: links("kept"),
-          oldSkillLink: { action: "removed", ...old },
-        },
-      });
+      const vars = {
+        oldTarget,
+        binLink: binLink(),
+        binTarget: BIN_TARGET,
+        oldLink: oldLink(),
+        skillLink: skillLink(),
+        skillTarget: SKILL_TARGET,
+      };
+
+      const first = await repo.cli("setup");
+      rmSync(binLink());
+      rmSync(skillLink());
+      const removal = await repo.cli("setup", "--remove-old-skill-link");
+
+      expect([first.json, removal.json]).toStrictEqual([
+        contract("setup-old-skill-link", vars),
+        contract("setup-old-skill-link-removed", vars),
+      ]);
       expect([existsSync(oldTarget), existsSync(oldLink())]).toStrictEqual([
         onDisk,
         false,

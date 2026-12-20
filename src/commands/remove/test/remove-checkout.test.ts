@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { contract, useRepo } from "@test/harness/repo.ts";
 import { fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -290,6 +290,84 @@ describe("remove of a checkout", () => {
         `${outside} is not under ${path.join(repo.home, "tern-wt", "worktrees")}`
       ),
     ]);
+  });
+
+  const worktree = () => checkout("repo-feature-x");
+
+  const open = async () => {
+    const { handler } = fakeOvnfs(repo);
+    const args = ["new", repo.root, "--name", "repo-feature-x", "--rev"];
+    await handler([...args, "HEAD"], repo.root, "");
+    await repo.git("-C", worktree(), "switch", "-q", "-c", "feature/x");
+  };
+
+  describe("with the contract fixtures of a checkout of feature/x", () => {
+    it("gives remove-checkout-gone for a branch that only the checkout has, with its idle block closed", async () => {
+      await open();
+
+      const tab = { blocks: [{ cwd: worktree(), id: 2 }], id: 10 };
+      const ls = { sessions: [{ id: 1, name: "s", tabs: [tab] }] };
+      const shell = { argv: ["zsh"], cwd: null, name: "zsh", pid: 30 };
+      const process2 = { child: shell, foreground: null };
+
+      fakeTool("tern", ([verb]) => {
+        if (verb === "ls") {
+          return { stdout: JSON.stringify(ls) };
+        }
+
+        return verb === "process" ? { stdout: JSON.stringify(process2) } : {};
+      });
+      fakeTool("pgrep", () => ({ status: 1 }));
+
+      const { json } = await repo.cli("remove", worktree());
+
+      expect(json).toStrictEqual(
+        contract("remove-checkout-gone", {
+          repo: repo.root,
+          worktree: worktree(),
+        })
+      );
+    });
+
+    it("gives remove-checkout-not-held when the main checkout has commits on the branch that the checkout lacks", async () => {
+      await open();
+      await repo.git("commit", "-q", "--allow-empty", "-m", "main only");
+      await repo.git("branch", "feature/x", "HEAD");
+      await expect(remove(worktree())).resolves.toStrictEqual(
+        contract("remove-checkout-not-held", {
+          repo: repo.root,
+          worktree: worktree(),
+        })
+      );
+    });
+
+    it("gives remove-checkout-dirty for a commit that only the checkout holds", async () => {
+      await open();
+      await repo.git(
+        "-C",
+        worktree(),
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "x"
+      );
+
+      const commit = await repo.git(
+        "-C",
+        worktree(),
+        "rev-parse",
+        "--short",
+        "HEAD"
+      );
+
+      await expect(remove(worktree())).resolves.toStrictEqual(
+        contract("remove-checkout-dirty", {
+          commit: commit.trim(),
+          worktree: worktree(),
+        })
+      );
+    });
   });
 
   it("starts no ovnfs process when the options file says linked", async () => {

@@ -33,6 +33,14 @@ export interface CliRun {
   stderr: string;
 }
 
+/** A copy of a template: its folder, the env vars of a run in it, its `HOME` and its main checkout. */
+export interface TemplateCopy {
+  dir: string;
+  env: Record<string, string | undefined>;
+  home: string;
+  root: string;
+}
+
 /** A copy of a template for one test, with the env vars of the test pointed into it. */
 export interface Repo {
   /** The main checkout `repo/` of the copy. */
@@ -145,7 +153,7 @@ export const copyTemplate = async (template: TemplateName) => {
     (name) => LEAKY_ENV.test(name) && name !== "GIT_CEILING_DIRECTORIES"
   );
 
-  const env = {
+  const env: TemplateCopy["env"] = {
     ...Object.fromEntries(leaky.map((name) => [name, undefined])),
     GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
     GIT_EXEC_PATH: path.join(templates, "git-core"),

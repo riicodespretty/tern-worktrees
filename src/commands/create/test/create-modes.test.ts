@@ -281,14 +281,14 @@ describe("create in omp clone mode", () => {
   });
 });
 
-const listing = (cwd: string) => ({
+const listing = (cwd: string, id = 3) => ({
   sessions: [
     {
       id: 1,
       name: "work",
       tabs: [
         {
-          blocks: [{ cwd, id: 3, program: "zsh", title: "" }],
+          blocks: [{ cwd, id, program: "zsh", title: "" }],
           id: 2,
           name: null,
         },
@@ -403,6 +403,55 @@ describe("create with a tab", () => {
       });
     }
   );
+
+  it.each([
+    ["create-setup-open-before", true, {}],
+    ["create-setup-no-prompt", false, { status: 124 }],
+  ])("gives the contract fixture %s", async (fixture, openBefore, wait) => {
+    await withSetup();
+    const worktree = path.join(path.dirname(dir()), "feature-x");
+    const ls = openBefore ? listing(worktree, 2) : listing(repo.root);
+    fakeTool("tern", ([verb]) => {
+      if (verb === "ls") {
+        return { stdout: JSON.stringify(ls) };
+      }
+
+      if (verb === "new") {
+        return { stdout: '{"block":42}' };
+      }
+
+      return verb === "wait" ? wait : {};
+    });
+
+    const { json } = await repo.cli(
+      "create",
+      "--repo",
+      repo.root,
+      "--branch",
+      "feature/x",
+      "--new"
+    );
+
+    expect(json).toStrictEqual(
+      contract(fixture, { repo: repo.root, worktree })
+    );
+  });
+
+  it("gives the contract fixture create-main-checkout for the main checkout in an open tab", async () => {
+    useTern({ stdout: JSON.stringify(listing(repo.root, 1)) });
+
+    const { json } = await repo.cli(
+      "create",
+      "--repo",
+      repo.root,
+      "--branch",
+      "main"
+    );
+
+    expect(json).toStrictEqual(
+      contract("create-main-checkout", { repo: repo.root })
+    );
+  });
 
   it("warns when Tern fails, gives no setup to a repository without GitHub origin, and passes on other errors", async () => {
     useTern({ status: 1, stderr: "tern down" });

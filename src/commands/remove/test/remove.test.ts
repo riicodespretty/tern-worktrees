@@ -3,11 +3,12 @@ import {
   mkdirSync,
   readdirSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
 
-import { useGithubOrigin, useRepo } from "@test/harness/repo.ts";
+import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
 import {
   background,
   failGit,
@@ -131,9 +132,16 @@ describe("remove of a linked worktree", () => {
     const result = await remove(wt());
 
     expect({ result, trash: readdirSync(trash()).length }).toStrictEqual({
-      result: removed({ branch: null, branchDeleted: false }),
+      result: contract("remove-detached", { repo: repo.root, worktree: wt() }),
       trash: 1,
     });
+  });
+
+  it("removes the real worktree for a symbolic link to it", async () => {
+    const dir = await add();
+    symlinkSync(dir, wt("alias"));
+    await expect(remove(wt("alias"))).resolves.toStrictEqual(removed());
+    expect(existsSync(dir)).toBeFalsy();
   });
 
   it.each([
@@ -205,15 +213,19 @@ describe("remove of a linked worktree", () => {
   });
 
   it.each([
-    ["worktree", { branchDeleted: false, branchKept: "policy" }, true, []],
-    ["worktree+branch", {}, false, ["--verify"]],
+    ["worktree", "remove-kept-policy", true, []],
+    ["worktree+branch", null, false, ["--verify"]],
   ])(
     "applies the policy %s with no merge check, and reads the branch tip only to delete it",
-    async (teardown, over, kept, reads) => {
+    async (teardown, fixture, kept, reads) => {
       repo.config({ teardown });
       const dir = await add();
       await commitIn(dir);
-      await expect(remove(dir)).resolves.toStrictEqual(removed(over));
+      await expect(remove(dir)).resolves.toStrictEqual(
+        fixture === null
+          ? removed()
+          : contract(fixture, { repo: repo.root, worktree: dir })
+      );
       await expect(hasBranch()).resolves.toBe(kept);
       expect(
         ["merge-base", "symbolic-ref", "--verify"].filter(
@@ -272,22 +284,15 @@ describe("remove of a linked worktree", () => {
 
   it("refuses work to lose, leaves the worktree as it is, and also refuses it in a dry run", async () => {
     const dir = await add();
+    mkdirSync(path.join(repo.root, ".git", "info"), { recursive: true });
+    writeFileSync(path.join(repo.root, ".git", "info", "exclude"), ".env\n");
     writeFileSync(path.join(dir, "junk.txt"), "x");
-    writeFileSync(path.join(dir, "secret.log"), "x");
+    writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
 
-    const refusal = failed(
-      "dirty_worktree",
-      `${dir} has work that removing it would lose`,
-      {
-        changes: ["?? junk.txt"],
-        existing: dir,
-        files: ["?? junk.txt", "!! secret.log"],
-        hardToRebuild: ["secret.log"],
-      }
-    );
+    const refusal = contract("remove-dirty", { worktree: dir });
 
-    await expect(remove(dir)).resolves.toMatchObject(refusal);
-    await expect(remove(dir, "--dry-run")).resolves.toMatchObject(refusal);
+    await expect(remove(dir)).resolves.toStrictEqual(refusal);
+    await expect(remove(dir, "--dry-run")).resolves.toStrictEqual(refusal);
     const worktrees = await listed();
 
     expect({

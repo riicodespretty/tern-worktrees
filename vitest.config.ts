@@ -20,9 +20,13 @@ const reporters = () => {
   return ["default"];
 };
 
-const project = (name: string, ...include: string[]) => ({
+const project = (
+  name: string,
+  include: string[],
+  setupFiles: string[] = []
+) => ({
   extends: true,
-  test: { environment: "node", include, name },
+  test: { environment: "node", include, name, setupFiles },
 });
 
 export default defineConfig({
@@ -49,15 +53,18 @@ export default defineConfig({
     },
     globalSetup: ["test/harness/global-setup.ts"],
     projects: [
-      project("whitebox", "src/**/test/**/*.test.ts", "test/harness/*.test.ts"),
+      project(
+        "whitebox",
+        ["src/**/test/**/*.test.ts", "test/harness/*.test.ts"],
+        ["test/harness/tools.ts"]
+      ),
       ...(envSet("STRYKER_MUTATOR_WORKER")
         ? []
         : [
-            project("blackbox", "test/*.blackbox.test.ts"),
-            project("repo", "test/ci/*.test.ts"),
+            project("blackbox", ["test/*.blackbox.test.ts"]),
+            project("repo", ["test/ci/*.test.ts"]),
           ]),
     ],
     reporters: reporters(),
-    setupFiles: ["test/harness/tools.ts"],
   },
 });

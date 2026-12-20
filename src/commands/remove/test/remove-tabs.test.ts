@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { contract, useRepo } from "@test/harness/repo.ts";
 import type { Answer } from "@test/harness/tools.ts";
 import { failGit, fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -191,6 +191,35 @@ describe("remove: tabs", () => {
 
     await expect(remove()).resolves.toStrictEqual(
       removed(blocks.map(({ id }) => id))
+    );
+  });
+
+  it("gives the contract fixture remove-deleted for two idle blocks in the worktree", async () => {
+    const worktree = path.join(path.dirname(dir()), "feature-x");
+    await repo.git("worktree", "add", "-q", "-b", "feature/x", worktree);
+
+    const tab = {
+      blocks: [block(2, "zsh", worktree), block(3, "zsh", worktree)],
+      id: 10,
+      name: "t",
+    };
+
+    fakeTool("tern", (args) => {
+      if (args[0] === "ls") {
+        return {
+          stdout: JSON.stringify({
+            sessions: [{ id: 1, name: "s", tabs: [tab] }],
+          }),
+        };
+      }
+
+      return args[0] === "close" ? {} : bash;
+    });
+    fakeTool("pgrep", () => ({ status: 1 }));
+    const { json } = await repo.cli("remove", worktree);
+
+    expect(json).toStrictEqual(
+      contract("remove-deleted", { repo: repo.root, worktree })
     );
   });
 

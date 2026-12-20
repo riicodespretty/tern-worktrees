@@ -495,4 +495,19 @@ describe(worktreeRoot, () => {
       new CliError("omp_failed", `${warning}; the omp worktree root is unknown`)
     );
   });
+
+  it("gives the omp_failed envelope through the CLI, and lists nothing", async () => {
+    fakeTool("omp", () => ({ status: 2, stderr: "boom\n" }));
+    vi.stubEnv("TERN_WT_HOME", "");
+
+    const message =
+      "omp config list failed: boom; the omp worktree root is unknown";
+
+    await expect(repo.cli("list")).resolves.toStrictEqual({
+      code: 1,
+      json: { error: { code: "omp_failed", message } },
+      stderr: `${message}\n`,
+      stdout: `${JSON.stringify({ error: { code: "omp_failed", message } })}\n`,
+    });
+  });
 });
