@@ -296,11 +296,16 @@ const tearDown = async (
     warnings
   );
 
+  const { branch: name, removed, repo } = plan.result;
+
   const result: RemoveResult = {
-    ...plan.result,
-    branchDeleted: facts.branch !== null && branchKept === null,
+    branch: name,
+    branchDeleted: name !== null && branchKept === null,
     branchKept,
     closedBlocks,
+    removed,
+    repo,
+    warnings,
   };
 
   return result;
@@ -334,13 +339,19 @@ export const run = async (args: string[]) => {
   const planned = planRemove(options, config, facts);
 
   if (options["dry-run"]) {
-    return {
-      ...planned.plan.result,
+    const planResult = planned.plan.result;
+
+    const result: RemoveResult = {
+      branch: planResult.branch,
       branchDeleted: false,
       branchKept: null,
-      dryRun: true,
+      closedBlocks: [],
+      removed: planResult.removed,
+      repo: planResult.repo,
       warnings: facts.tabs.warnings,
     };
+
+    return { ...result, dryRun: true };
   }
 
   return await tearDown(

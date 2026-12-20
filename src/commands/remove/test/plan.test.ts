@@ -110,7 +110,7 @@ const outcome = ({
         : []),
       ...sweep.map((step) => `sweep ${text(step)}`),
       `branch ${branch.kind} ${"at" in branch ? branch.at : branch.kept}${tested}`,
-      `result ${result.branch} deleted=${result.branchDeleted} kept=${result.branchKept} ${result.removed} ${result.repo} ${JSON.stringify(result.warnings)}`,
+      `result ${result.branch} ${result.removed} ${result.repo} ${JSON.stringify(result.warnings)}`,
     ];
   } catch (error) {
     return error;
@@ -138,8 +138,7 @@ const CHECK = [
   `refuse ${REMOVE}`,
 ];
 
-const RESULT =
-  'result b deleted=false kept=null /w/r/b /r ["tabs not closed: x"]';
+const RESULT = 'result b /w/r/b /r ["tabs not closed: x"]';
 
 const TRASHED = [
   DETACH,
@@ -229,8 +228,8 @@ const ROWS: [string, Row, unknown][] = [
     ),
   ],
   [
-    "a dry run of a locked worktree with no reason",
-    { dryRun: true, locked: "" },
+    "a dry run of a locked worktree with a blank reason",
+    { dryRun: true, locked: " \n" },
     new CliError(
       "git_failed",
       "/w/r/b is locked. git worktree remove refuses a locked worktree without --force"
@@ -268,7 +267,7 @@ const ROWS: [string, Row, unknown][] = [
       `refuse ${REMOVE}`,
       sweep("/w/.trash/n"),
       "branch keep null",
-      'result null deleted=false kept=null /w/r/b /r ["tabs not closed: x"]',
+      'result null /w/r/b /r ["tabs not closed: x"]',
     ],
   ],
   [
@@ -277,7 +276,7 @@ const ROWS: [string, Row, unknown][] = [
     [
       ...TRASHED,
       "branch keep policy",
-      'result b deleted=false kept=policy /w/r/b /r ["tabs not closed: x"]',
+      'result b /w/r/b /r ["tabs not closed: x"]',
     ],
   ],
   [
@@ -293,11 +292,7 @@ const ROWS: [string, Row, unknown][] = [
   [
     "a checkout branch that only the checkout has",
     { ...CHECKOUT, mainTip: null },
-    [
-      RM,
-      "branch keep null",
-      'result b deleted=true kept=null /m/r-b /r ["tabs not closed: x"]',
-    ],
+    [RM, "branch keep null", 'result b /m/r-b /r ["tabs not closed: x"]'],
   ],
   [
     "a checkout that does not hold the branch of the main checkout",
@@ -305,17 +300,13 @@ const ROWS: [string, Row, unknown][] = [
     [
       RM,
       "branch keep not_deleted",
-      `result b deleted=false kept=not_deleted /m/r-b /r ${JSON.stringify([NOT_HELD, "tabs not closed: x"])}`,
+      `result b /m/r-b /r ${JSON.stringify([NOT_HELD, "tabs not closed: x"])}`,
     ],
   ],
   [
     "a checkout under the policy worktree",
     { ...CHECKOUT, teardown: "worktree" },
-    [
-      RM,
-      "branch keep policy",
-      'result b deleted=false kept=policy /m/r-b /r ["tabs not closed: x"]',
-    ],
+    [RM, "branch keep policy", 'result b /m/r-b /r ["tabs not closed: x"]'],
   ],
   [
     "a merged checkout branch, after a failed fetch",
@@ -323,7 +314,7 @@ const ROWS: [string, Row, unknown][] = [
     [
       RM,
       "branch delete c1",
-      'result b deleted=false kept=null /m/r-b /r ["tabs not closed: x","fetch failed: no"]',
+      'result b /m/r-b /r ["tabs not closed: x","fetch failed: no"]',
     ],
   ],
   [
@@ -332,17 +323,13 @@ const ROWS: [string, Row, unknown][] = [
     [
       RM,
       "branch ask-remote c1 test c1",
-      'result b deleted=false kept=null /m/r-b /r ["tabs not closed: x","fetch failed: no"]',
+      'result b /m/r-b /r ["tabs not closed: x","fetch failed: no"]',
     ],
   ],
   [
     "a held checkout branch under worktree+branch",
     { ...CHECKOUT, held: true, teardown: "worktree+branch" },
-    [
-      RM,
-      "branch delete c1",
-      'result b deleted=false kept=null /m/r-b /r ["tabs not closed: x"]',
-    ],
+    [RM, "branch delete c1", 'result b /m/r-b /r ["tabs not closed: x"]'],
   ],
 ];
 

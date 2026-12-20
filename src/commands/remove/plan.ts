@@ -36,6 +36,12 @@ export type BranchStep =
   | { kind: "delete"; at: string | null }
   | { kind: "ask-remote"; at: string | null; test: string };
 
+/** The fields of the {@link RemoveResult} that the plan gives. The runner adds the branch result and the closed blocks. */
+export type Planned = Pick<
+  RemoveResult,
+  "branch" | "removed" | "repo" | "warnings"
+>;
+
 /**
  * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal.
  * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry` and its `HEAD`
@@ -46,7 +52,7 @@ export type BranchStep =
  * `sweep` removes the folders of the trash folder in the background once the removal is done.
  */
 export interface RemovePlan {
-  plan: Plan<RemoveResult>;
+  plan: Plan<Planned>;
   branch: BranchStep;
   check: {
     entry: string;
@@ -114,13 +120,13 @@ const git = (args: string[]) =>
 
 const branchSteps = (
   target: string,
-  branch: string | null,
-  tip: string | null
+  on: { branch: string; tip: string } | null
 ) => {
-  if (branch === null || tip === null) {
+  if (on === null) {
     return { advance: [], attach: [], detach: [], head: null };
   }
 
+  const { branch, tip } = on;
   const ref = `refs/heads/${branch}`;
   const attach = git(["-C", target, "symbolic-ref", "HEAD", ref]);
 
@@ -137,7 +143,7 @@ const branchSteps = (
   };
 };
 
-const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
+const stepsOf = (facts: RemoveFacts) => {
   const { branch, located, target, tip, trash } = facts;
   const none = { background: [], check: null, sweep: [] };
 
@@ -151,16 +157,16 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
     return { ...none, fallback: null, steps: [rm] };
   }
 
-  if (args.force) {
+  if (facts.work === null) {
     return { ...none, fallback: null, steps: [] };
   }
 
   const { root } = located;
-
-  const movable = facts.locked === null && facts.work?.links.length === 0;
+  const on = branch !== null && tip !== null ? { branch, tip } : null;
+  const movable = facts.locked === null && facts.work.links.length === 0;
 
   const trashable =
-    trash !== null && movable && (branch === null || tip !== null);
+    trash !== null && movable && (branch === null || on !== null);
 
   const remove: Step = {
     ...git([
@@ -178,7 +184,7 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
     },
   };
 
-  const { advance, attach, detach, head } = branchSteps(target, branch, tip);
+  const { advance, attach, detach, head } = branchSteps(target, on);
 
   const entries = trashable
     ? [...trash.entries, trash.next]
@@ -262,30 +268,26 @@ export const planRemove = (
   }
 
   if (args["dry-run"] && !args.force && facts.locked !== null) {
-    const reason = facts.locked.trim() && `: ${facts.locked.trim()}`;
+    const reason = facts.locked.trim();
+    const why = reason === "" ? "" : `: ${reason}`;
 
     throw new CliError(
       "git_failed",
-      `${facts.target} is locked${reason}. git worktree remove refuses a locked worktree without --force`
+      `${facts.target} is locked${why}. git worktree remove refuses a locked worktree without --force`
     );
   }
 
-  const { located } = facts;
   const warnings = [...facts.tabs.warnings];
   const branch = branchStep(config, facts, warnings);
 
-  const result: RemoveResult = {
+  const result: Planned = {
     branch: facts.branch,
-    branchDeleted:
-      branch.kind === "keep" && facts.branch !== null && branch.kept === null,
-    branchKept: branch.kind === "keep" ? branch.kept : null,
-    closedBlocks: [],
     removed: facts.target,
-    repo: located.root,
+    repo: facts.located.root,
     warnings,
   };
 
-  const { check, sweep, ...steps } = stepsOf(args, facts);
+  const { check, sweep, ...steps } = stepsOf(facts);
 
   const planned: RemovePlan = {
     branch,
