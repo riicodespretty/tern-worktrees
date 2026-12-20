@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -18,8 +18,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   BRANCH,
   failed,
+  gitCalls,
   useWorktrees,
 } from "@/commands/remove/test/linked.fixture.ts";
+
+const USAGE = 129;
+
+const REFTABLE =
+  spawnSync("/usr/bin/git", ["refs", "migrate", "-h"]).status === USAGE;
 
 const UUID = "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c";
 const OTHER_UUID = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
@@ -271,6 +277,36 @@ describe("remove: the trash folder", () => {
       trash: [OTHER_UUID, "link", "slug"],
     });
   });
+
+  const formats: [string, string[], number][] = [
+    ["files", ["rev-parse", "HEAD"], 0],
+    ["reftable", ["refs", "migrate", "--ref-format=reftable"], 1],
+  ];
+
+  it.each(REFTABLE ? formats : formats.slice(0, 1))(
+    "deletes a merged branch with no warning with the %s ref format, and asks git for the moved HEAD only when its file names a ref",
+    async (_format, setup, reads) => {
+      await repo.git(...setup);
+      const dir = await add();
+
+      await expect(remove(dir)).resolves.toStrictEqual(removed());
+      await settle();
+
+      expect({
+        branch: await hasBranch(),
+        headReads: gitCalls("--verify").filter((call) =>
+          call[2]?.startsWith(trash())
+        ).length,
+        listed: await listed(),
+        trash: readdirSync(trash()),
+      }).toStrictEqual({
+        branch: false,
+        headReads: reads,
+        listed: [`worktree ${repo.root}`],
+        trash: [],
+      });
+    }
+  );
 
   it("refuses a dry run of a locked worktree as the real run does, and --force passes it", async () => {
     const dir = await add();

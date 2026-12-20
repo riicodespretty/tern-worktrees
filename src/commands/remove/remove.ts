@@ -155,6 +155,12 @@ const applyBranch = async (
   return kept;
 };
 
+const headOf = async (entry: string, headFile: string) => {
+  const text = readFileSync(headFile, "utf-8").trim();
+
+  return text.startsWith("ref: ") ? await commitIfAny(entry, "HEAD") : text;
+};
+
 const planOf = (steps: Step[], background: BackgroundStep[] = []) => ({
   background,
   steps,
@@ -182,7 +188,7 @@ const confirmClean = async (
     "top"
   );
 
-  const head = readFileSync(headFile, "utf-8").trim();
+  const head = await headOf(entry, headFile);
   const moved = tip !== null && head !== tip;
   const lost = lostWork(target, "removing", work);
 
