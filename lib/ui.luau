@@ -28,8 +28,14 @@ local function choose(cx: WindowCx, opts: PickOptions, cb: (id: string?, cx: Win
 	end))
 end
 
-local function prompt_text(cx: WindowCx, opts: PromptOptions, cb: (text: string?, cx: WindowCx, err: string?) -> ())
-	cx:prompt(opts):next(settle("Prompt failed", cb))
+-- Asks for a text with `opts`, and calls `cb` only with a text that is not empty: a dismiss, an empty text or an error
+-- (shown in a toast) ends the flow.
+local function prompt_text(cx: WindowCx, opts: PromptOptions, cb: (text: string, cx: WindowCx) -> ())
+	cx:prompt(opts):next(settle("Prompt failed", function(text: string?, cx2: WindowCx, err: string?)
+		if err == nil and text ~= nil and text ~= "" then
+			cb(text, cx2)
+		end
+	end))
 end
 
 local MAX_LISTED_FILES = 10

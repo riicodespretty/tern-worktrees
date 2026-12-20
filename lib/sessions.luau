@@ -96,11 +96,7 @@ end
 local function learn_roots(res: Types.ResolveResult)
 	for _, r in ipairs(res.repos or {}) do
 		if type(r.dir) == "string" then
-			if type(r.root) == "string" then
-				State.rootOfDir[r.dir] = r.root
-			else
-				State.rootOfDir[r.dir] = false
-			end
+			State.rootOfDir[r.dir] = if type(r.root) == "string" then r.root else false
 		end
 	end
 end

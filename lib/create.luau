@@ -8,6 +8,14 @@ local Ui = require("./ui")
 local Cli = require("./cli")
 local Tab = require("./tab")
 
+-- The progress toast of each kind of `create`, with the branch name for `%s`.
+local PROGRESS: { [Types.CreateKind]: string } = {
+	relocate = "Relocating worktree %s…",
+	main = "Opening main checkout…",
+	worktree = "Reusing worktree %s…",
+	new = "Creating worktree %s…",
+}
+
 local function create(
 	cx: WindowCx,
 	root: string?,
@@ -23,19 +31,11 @@ local function create(
 		table.insert(args, root)
 	end
 	table.insert(args, "--no-tab")
-	for _, a in ipairs(extra) do
-		table.insert(args, a)
-	end
+	table.move(extra, 1, #extra, #args + 1, args)
 	if kind == "relocate" then
 		table.insert(args, "--relocate")
-		cx:toast("info", "Relocating worktree " .. name .. "…")
-	elseif kind == "main" then
-		cx:toast("info", "Opening main checkout…")
-	elseif kind == "worktree" then
-		cx:toast("info", "Reusing worktree " .. name .. "…")
-	else
-		cx:toast("info", "Creating worktree " .. name .. "…")
 	end
+	cx:toast("info", string.format(PROGRESS[kind], name))
 	Cli.cli(args, function(res: Types.CreateResult, err, cx2)
 		if err ~= nil then
 			if err.code == "not_cloned" and notCloned ~= nil then

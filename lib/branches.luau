@@ -115,13 +115,9 @@ local function keep_last_prs(
 end
 
 local function store_of(root: string): BranchesStore
-	local existing = storeOfRoot[root]
-	if existing ~= nil then
-		return existing
-	end
-	local created: BranchesStore = { online = false }
-	storeOfRoot[root] = created
-	return created
+	local store: BranchesStore = storeOfRoot[root] or { online = false }
+	storeOfRoot[root] = store
+	return store
 end
 
 -- Registers the worktree rows of `root` from `res`: one for each pull request and each branch. A row of `root` that is

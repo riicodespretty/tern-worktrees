@@ -122,11 +122,7 @@ end
 -- Writes the managed worktrees of each tab with panes into `managed`, from the worktree index in memory.
 local function rebuild_managed(panes: { PaneInfo })
 	for tab, paths in pairs(managed_by_tab(panes)) do
-		if #paths > 0 then
-			State.managed[tab] = paths
-		else
-			State.managed[tab] = nil
-		end
+		State.managed[tab] = if #paths > 0 then paths else nil
 	end
 end
 

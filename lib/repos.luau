@@ -72,10 +72,8 @@ local function ask_name(cx: WindowCx, owner: string)
 		placeholder = "Name of the new repository under " .. owner,
 		icon = "folder-plus",
 		action = "continue",
-	}, function(text, nameCx, err)
-		if err == nil and text ~= nil and text ~= "" then
-			ask_visibility(nameCx, owner, text)
-		end
+	}, function(text, nameCx)
+		ask_visibility(nameCx, owner, text)
 	end)
 end
 

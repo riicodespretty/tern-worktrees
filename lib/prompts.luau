@@ -27,10 +27,7 @@ local function issue_branch(cx: WindowCx, root: string, issue: string, branch: s
 	Ui.prompt_text(
 		cx,
 		{ value = typedName or branch, placeholder = "Branch for " .. issue, icon = "branch", action = "create" },
-		function(text, cx2, err)
-			if err ~= nil or text == nil or text == "" then
-				return
-			end
+		function(text, cx2)
 			local extra = { "--issue", issue }
 			if text ~= branch then
 				table.insert(extra, "--branch=" .. text)
@@ -114,12 +111,10 @@ local function from_issue(_cx: WindowCx, root: string?)
 		Ui.prompt_text(
 			cx2,
 			{ value = value, placeholder = "GitHub issue URL or #number", icon = "branch", action = "continue" },
-			function(issue, _cx3, err)
-				if err == nil and issue ~= nil and issue ~= "" then
-					issue_ref(issue, Ui.toast_error, function(parsed, cx4)
-						suggest_issue(cx4, root, issue, parsed)
-					end)
-				end
+			function(issue)
+				issue_ref(issue, Ui.toast_error, function(parsed, cx4)
+					suggest_issue(cx4, root, issue, parsed)
+				end)
 			end
 		)
 	end
@@ -146,10 +141,7 @@ local function new_branch(cx: WindowCx, root: string, repoName: string, defaultB
 		placeholder = "New branch from " .. defaultBranch .. " in " .. repoName,
 		icon = "branch",
 		action = "create",
-	}, function(text, cx2, err)
-		if err ~= nil or text == nil or text == "" then
-			return
-		end
+	}, function(text, cx2)
 		Create.create(cx2, root, { "--branch=" .. text, "--new" }, text, "new", function(cx3)
 			new_branch(cx3, root, repoName, defaultBranch, text)
 		end)

@@ -87,12 +87,10 @@ local function run_remove(
 					},
 				},
 			}, function(id, cx3)
-				if id == "retry" then
-					run_remove(cx3, path, false, done, stop)
-				elseif id == "force" then
-					run_remove(cx3, path, true, done, stop)
-				else
+				if id == nil then
 					stop(cx3)
+				else
+					run_remove(cx3, path, id == "force", done, stop)
 				end
 			end)
 			return
