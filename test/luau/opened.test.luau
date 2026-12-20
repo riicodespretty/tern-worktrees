@@ -5,57 +5,37 @@ local runner = require("./runner")
 local test, eq = runner.test, runner.eq
 
 local PATH = "/wt/worktrees/app/x"
--- The `resolve` answer of the CLI for /home/u, a dir in no repository.
-local HOME_RESOLVED = Stub.answer("resolve", { repo = "/home/u" }, function(answer: any)
-	answer.repos[1].root, answer.repos[1].name = nil, nil
-end)
-local BRANCHES = Stub.fixture("branches-offline", { repo = "/r/app" })
+local BRANCHES = Stub.OFFLINE
 -- The `create` answer for branch x, with an untyped setup line.
 local CREATED = Stub.fixture("create-setup-no-tab", Stub.worktree_vars("x"))
-local ELSEWHERE = Stub.fixture("create-elsewhere", Stub.ELSEWHERE_VARS)
+local NEW_TAB = "new_tab → tab 2, pane 2; name_tab 2 x"
 
--- The titles of the toasts of `cx` after the first `skip` toasts, joined by "; ".
-local function toast_titles(cx: any, skip: number): string
-	local titles: { string } = {}
-	for i = skip + 1, #cx.toasts do
-		table.insert(titles, cx.toasts[i].title)
-	end
-	return table.concat(titles, "; ")
-end
-
-local function success_toast(cx: any): any
-	for _, t in cx.toasts do
-		if t.level == "success" then
-			return t
-		end
-	end
-	error("no success toast")
-end
-
--- The worktree row with `title`.
-local function row(plugin: Stub.Harness, title: string): any
-	for _, spec in plugin.commands do
-		if spec.group == "Worktrees" and spec.title == title then
-			return spec
-		end
-	end
-	error("no row " .. title)
-end
-
-test("a worktree row of a repository first seen after window start opens its tab in that session", function()
-	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/home/u" } }
-	local cx = Stub.cx(panes, 1)
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-	plugin.handlers.window_start(cx)
-	plugin:answer("resolve", HOME_RESOLVED, 0, cx)
-	panes[1].cwd = "/r/app"
+-- Resolves /r/app from a `cwd` event of pane 1, answers its `branches`, and runs the worktree row of x.
+local function run_row(plugin: Stub.Harness, cx: any)
 	plugin.handlers.cwd({ pane = 1, path = "/r/app" }, cx)
 	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
 	plugin:answer("branches", BRANCHES, 0, cx)
-	row(plugin, "app: x").run(cx)
+	Stub.rows(plugin)["app: x"].run(cx)
+end
+
+test("a worktree row of a repository first seen after window start opens its tab in that session", function()
+	local plugin, cx, panes = Stub.scenario({
+		panes = { { pane = 1, tab = 1, cwd = "/home/u" } },
+		start = true,
+		answers = {
+			{
+				"resolve",
+				Stub.answer("resolve", { repo = "/home/u" }, function(answer: any)
+					answer.repos[1].root, answer.repos[1].name = nil, nil
+				end),
+			},
+		},
+	})
+	panes[1].cwd = "/r/app"
+	run_row(plugin, cx)
 	plugin:answer_create(cx, CREATED)
 	eq(#cx.records, 1, "sessions")
-	eq(table.concat(cx.effects, "; "), "new_tab → tab 2, pane 2; name_tab 2 x", "effects")
+	eq(Stub.effects(cx), NEW_TAB, "effects")
 end)
 
 test("a create from the branch picker whose tab step raises still refreshes and toasts", function()
@@ -65,56 +45,49 @@ test("a create from the branch picker whose tab step raises still refreshes and 
 	end
 	plugin:pick_branch(cx, "b:x", BRANCHES)
 	plugin:answer_create(cx, CREATED)
-	eq(
-		plugin:pending_line("branches"),
-		Stub.argv("branches-offline", { repo = "/r/app" }),
-		"branches calls after the create"
-	)
-	eq(success_toast(cx).detail, PATH .. " · tab not opened: no tab", "success toast detail")
+	eq(plugin:pending_line("branches"), Stub.OFFLINE_ARGV, "branches calls after the create")
+	local success = Stub.toast_lines(cx, "created")
+	eq(success, "success Created\194\160worktree", "success toast")
+	for _, t in cx.toasts do
+		if t.level == "success" then
+			eq(t.detail, PATH .. " · tab not opened: no tab", "success toast detail")
+		end
+	end
 	plugin:tick(31000)
 	eq(#cx.typed, 0, "typed")
 	eq(#Stub.setup_toasts(cx), 0, "setup toasts")
 end)
 
 -- Each create entry, run over a `Stub.window()` up to its pending `create`.
-local ENTRIES: { { what: string, run: (plugin: Stub.Harness, cx: any) -> () } } = {
+runner.cases({
 	{
 		what = "the branch picker",
-		run = function(plugin, cx)
+		run = function(plugin: Stub.Harness, cx: any)
 			plugin:pick_branch(cx, "b:x", BRANCHES)
 		end,
 	},
-	{
-		what = "a worktree row",
-		run = function(plugin, cx)
-			plugin.handlers.cwd({ pane = 1, path = "/r/app" }, cx)
-			plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-			plugin:answer("branches", BRANCHES, 0, cx)
-			row(plugin, "app: x").run(cx)
-		end,
-	},
+	{ what = "a worktree row", run = run_row },
 	{
 		what = "Relocate",
-		run = function(plugin, cx)
+		run = function(plugin: Stub.Harness, cx: any)
 			plugin:pick_branch(cx, "b:x", BRANCHES)
-			plugin:answer("create", ELSEWHERE, 1, cx)
-			local relocate = cx.asked[#cx.asked]
-			relocate.next(Stub.item(relocate, "relocate"), nil, cx)
+			plugin:answer("create", Stub.fixture("create-elsewhere", Stub.ELSEWHERE_VARS), 1, cx)
+			Stub.pick(cx, "relocate")
 		end,
 	},
 	{
 		what = "New branch",
-		run = function(plugin, cx)
-			local picker = plugin:open_branch_picker(cx, BRANCHES)
-			picker.next(Stub.item(picker, "new"), nil, cx)
+		run = function(plugin: Stub.Harness, cx: any)
+			plugin:open_branch_picker(cx, BRANCHES)
+			Stub.pick(cx, "new")
 			cx.asked[#cx.asked].next("x", nil, cx)
 		end,
 	},
 	{
 		what = "From issue",
-		run = function(plugin, cx)
-			local picker = plugin:open_branch_picker(cx, BRANCHES)
-			picker.next(Stub.item(picker, "from-issue"), nil, cx)
+		run = function(plugin: Stub.Harness, cx: any)
+			plugin:open_branch_picker(cx, BRANCHES)
+			Stub.pick(cx, "from-issue")
 			for i, run in plugin.runs do
 				if run.argv[1] == "pbpaste" then
 					table.remove(plugin.runs, i)
@@ -125,56 +98,48 @@ local ENTRIES: { { what: string, run: (plugin: Stub.Harness, cx: any) -> () } } 
 			cx.asked[#cx.asked].next("#42", nil, cx)
 			plugin:answer("issue-ref", '{"ref":{"repo":null,"number":"42","kind":"issue"}}', 0, cx)
 			plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-			plugin:answer(
-				"create",
-				'{"branch":"x","repo":"/r/app","issue":{"number":42,"url":"u","title":"t"},"warnings":[]}',
-				0,
-				cx
-			)
+			local suggestion =
+				'{"branch":"x","repo":"/r/app","issue":{"number":42,"url":"u","title":"t"},"warnings":[]}'
+			plugin:answer("create", suggestion, 0, cx)
 			cx.asked[#cx.asked].next("x", nil, cx)
 		end,
 	},
 	{
 		what = "the Carly export",
-		run = function(plugin, cx)
+		run = function(plugin: Stub.Harness, cx: any)
 			plugin.exports.create("/r/app", "x", nil, cx, Stub.call())
 		end,
 	},
-}
-
-for _, entry in ENTRIES do
-	test(`a create from {entry.what} resolves sessions once, after it writes the index entry`, function()
-		local plugin, cx = Stub.window()
-		entry.run(plugin, cx)
-		eq(plugin:pending_line("create") ~= "", true, "create pending")
-		eq(plugin:pending_line("resolve"), "", "resolve calls before the create answer")
-		plugin:answer("create", CREATED, 0, cx)
-		eq(
-			plugin:pending_line("resolve"),
-			Stub.argv("resolve", { dir = "/r/app" }),
-			"resolve calls after the create answer"
-		)
-		local indexed = (plugin.kv.worktreeIndex or {})[PATH]
-		eq(indexed ~= nil and indexed.owner, "tern", "index entry owner before resolve answers")
-		eq(#cx.effects, 0, "effects before resolve answers")
-		plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-		eq(plugin:pending_line("resolve"), "", "resolve calls after resolve answers")
-		eq(table.concat(cx.effects, "; "), "new_tab → tab 2, pane 2; name_tab 2 x", "effects")
-	end)
-end
+}, function(entry)
+	return `a create from {entry.what} resolves sessions once, after it writes the index entry`
+end, function(entry)
+	local plugin, cx = Stub.window()
+	entry.run(plugin, cx)
+	eq(plugin:pending_line("create") ~= "", true, "create pending")
+	eq(plugin:pending_line("resolve"), "", "resolve calls before the create answer")
+	plugin:answer("create", CREATED, 0, cx)
+	eq(
+		plugin:pending_line("resolve"),
+		Stub.argv("resolve", { dir = "/r/app" }),
+		"resolve calls after the create answer"
+	)
+	local indexed = (plugin.kv.worktreeIndex or {})[PATH]
+	eq(indexed ~= nil and indexed.owner, "tern", "index entry owner before resolve answers")
+	eq(#cx.effects, 0, "effects before resolve answers")
+	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	Stub.expect(plugin, cx, { resolve = "", effects = NEW_TAB }, "after resolve answers")
+end)
 
 test("a create whose setup cannot run shows the success toast first, then the setup toast, which stays", function()
 	local plugin, cx = Stub.window({ extra = { { pane = 2, tab = 2, cwd = PATH, at_prompt = true } } })
-	local picker = plugin:open_branch_picker(cx, BRANCHES)
-	local skip = #cx.toasts
-	picker.next(Stub.item(picker, "b:x"), nil, cx)
+	plugin:open_branch_picker(cx, BRANCHES)
+	table.clear(cx.toasts)
+	Stub.pick(cx, "b:x")
 	plugin:answer_create(cx, CREATED)
 	plugin:tick(31000)
-	eq(
-		toast_titles(cx, skip),
-		"Creating worktree x…; Created\194\160worktree; Setup not run: the tab was open before",
-		"toast titles"
-	)
+	local want =
+		"info Creating worktree x…; success Created\194\160worktree; error Setup not run: the tab was open before"
+	eq(Stub.toast_lines(cx, ""), want, "toasts")
 end)
 
 runner.finish()

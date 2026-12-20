@@ -149,4 +149,188 @@ function Stub.worktree_vars(branch: string): { [string]: string }
 	return { branch = branch, repo = "/r/app", worktree = "/wt/worktrees/app/" .. branch }
 end
 
+-- The answers and argvs that several test files share. BRANCHES is the online `branches` answer for /r/app with a
+-- worktree of x and the pull request 7. OFFLINE is the offline answer for /r/app with no worktree.
+Stub.BRANCHES = Stub.fixture("branches", Stub.worktree_vars("x"))
+Stub.OFFLINE = Stub.fixture("branches-offline", { repo = "/r/app" })
+Stub.FAILED = '{"error":{"code":"git_failed","message":"fetch failed"}}'
+Stub.BRANCHES_ARGV = Stub.argv("branches", { repo = "/r/app" })
+Stub.OFFLINE_ARGV = Stub.argv("branches-offline", { repo = "/r/app" })
+Stub.CONFIG = Stub.fixture("config", { home = "/home/u" })
+
+-- The options of `Stub.scenario`. Each field is optional:
+-- - `panes` (default pane 1 in tab 1 at /r/app) and `focused` (default the first pane), `sessions`, `current`, `fail`
+--   and `settings`: the fake window, as `Stub.cx` takes them.
+-- - `kv` and `files`: the kv store and the files of the fake Tern. `index` sets kv `worktreeIndex`, and `root` sets kv
+--   `worktreeRoot`. Each index path also gets a `<path>/.git` file, so that it exists.
+-- - `env` (default `Stub.ENV`) and `file` (default window.luau).
+-- - `start`: runs `window_start`. `answers`: then answers each `{ verb, stdout, status? }` in order.
+export type Scenario = {
+	panes: { Pane }?,
+	focused: number?,
+	sessions: { SessionRecord }?,
+	current: number?,
+	fail: Fail?,
+	settings: { [string]: any }?,
+	kv: { [string]: any }?,
+	files: { [string]: string }?,
+	index: { [string]: any }?,
+	root: string?,
+	env: { [string]: string }?,
+	file: string?,
+	start: boolean?,
+	answers: { { any } }?,
+}
+
+-- Builds the window of `spec` and loads the plugin over it. Returns the harness, the cx and its panes.
+function Stub.scenario(spec: Scenario): (Harness, any, { Pane })
+	local panes: { Pane } = spec.panes or { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local kv: { [string]: any } = spec.kv or {}
+	local files: { [string]: string } = spec.files or {}
+	if spec.index ~= nil then
+		kv.worktreeIndex = spec.index
+		for path in spec.index do
+			files[path .. "/.git"] = files[path .. "/.git"] or ""
+		end
+	end
+	if spec.root ~= nil then
+		kv.worktreeRoot = spec.root
+	end
+	local cx = Stub.cx(panes, spec.focused or (if panes[1] ~= nil then panes[1].pane else nil), {
+		sessions = spec.sessions,
+		current = spec.current,
+		fail = spec.fail,
+		settings = spec.settings,
+	})
+	local plugin = Stub.load({ file = spec.file, env = spec.env or Stub.ENV, files = files, kv = kv, cx = cx })
+	if spec.start then
+		plugin.handlers.window_start(cx)
+	end
+	for _, a in (spec.answers or {}) :: { { any } } do
+		plugin:answer(a[1], a[2], a[3] or 0, cx)
+	end
+	return plugin, cx, panes
+end
+
+-- Picks the item `id` (nil for a dismiss) in the request `n` of `cx` (default the last one), with the error `err`.
+function Stub.pick(cx: any, id: string?, n: number?, err: string?)
+	local request = cx.asked[n or #cx.asked]
+	request.next(if id ~= nil then Stub.item(request, id) else nil, err, cx)
+end
+
+-- The last toast of `cx`.
+function Stub.last(cx: any): any
+	return cx.toasts[#cx.toasts]
+end
+
+-- The toasts of `cx` whose title holds `needle` (any case), each as its level and title, joined by "; ".
+function Stub.toast_lines(cx: any, needle: string): string
+	local lines: { string } = {}
+	for _, t in cx.toasts do
+		if string.find(string.lower(t.title), needle, 1, true) then
+			table.insert(lines, t.level .. " " .. t.title)
+		end
+	end
+	return table.concat(lines, "; ")
+end
+
+-- The effects of `cx`, joined by "; ".
+function Stub.effects(cx: any): string
+	return table.concat(cx.effects, "; ")
+end
+
+-- The pane `id` of `cx`. Raises when it has none.
+function Stub.pane(cx: any, id: number): Pane
+	for _, p in cx.session:panes() do
+		if p.pane == id then
+			return p
+		end
+	end
+	error("no pane " .. id)
+end
+
+-- The worktree rows that `plugin` registered, by title.
+function Stub.rows(plugin: Harness): { [string]: any }
+	local found: { [string]: any } = {}
+	for _, spec in plugin.commands do
+		if spec.group == "Worktrees" then
+			found[spec.title] = spec
+		end
+	end
+	return found
+end
+
+local OBSERVERS: { [string]: (plugin: Harness, cx: any) -> any } = {
+	asked = function(_plugin, cx)
+		return #cx.asked
+	end,
+	kind = function(_plugin, cx)
+		return cx.asked[#cx.asked].kind
+	end,
+	placeholder = function(_plugin, cx)
+		return cx.asked[#cx.asked].opts.placeholder
+	end,
+	value = function(_plugin, cx)
+		return cx.asked[#cx.asked].opts.value
+	end,
+	title = function(_plugin, cx)
+		return Stub.last(cx).title
+	end,
+	level = function(_plugin, cx)
+		return Stub.last(cx).level
+	end,
+	detail = function(_plugin, cx)
+		return Stub.last(cx).detail
+	end,
+	toasts = function(_plugin, cx)
+		return #cx.toasts
+	end,
+	effects = function(_plugin, cx)
+		return Stub.effects(cx)
+	end,
+	tabs = function(_plugin, cx)
+		return #cx.session:tabs()
+	end,
+	typed = function(_plugin, cx)
+		return #cx.typed
+	end,
+	runs = function(plugin, _cx)
+		return #plugin.runs
+	end,
+}
+
+-- Checks each key of `want` against what the window and the harness show: `asked` (the count of pickers and
+-- prompts), `kind`, `placeholder` and `value` (of the last request), `title`, `level` and `detail` (of the last
+-- toast), `toasts` (the count), `effects` (joined), `tabs`, `typed` and `runs` (counts). Any other key is a CLI verb,
+-- checked against `plugin:pending_line(verb)`.
+function Stub.expect(plugin: Harness, cx: any, want: { [string]: any }, label: string?)
+	local keys: { string } = {}
+	for key in want do
+		table.insert(keys, key)
+	end
+	table.sort(keys)
+	for _, key in keys do
+		local observe = OBSERVERS[key]
+		local actual = if observe ~= nil then observe(plugin, cx) else plugin:pending_line(key)
+		local expected = want[key]
+		if expected == false then
+			expected = nil
+		end
+		if actual ~= expected then
+			local show = function(v: any): string
+				return if type(v) == "string" then string.format("%q", v) else tostring(v)
+			end
+			error(`{if label then label .. ": " else ""}{key}: expected {show(expected)}, got {show(actual)}`, 2)
+		end
+	end
+end
+
+-- Runs the Carly `remove` of `path` over `cx` and answers it with `answer`. Returns the replies.
+function Stub.remove(plugin: Harness, cx: any, path: string, answer: string, status: number?): { any }
+	local call = Stub.call()
+	plugin.exports.remove(path, nil, cx, call)
+	plugin:answer("remove", answer, status or 0, cx)
+	return call.replies
+end
+
 return Stub

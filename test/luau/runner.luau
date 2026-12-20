@@ -26,6 +26,31 @@ function Runner.eq(actual: any, expected: any, label: string)
 	end
 end
 
+-- Checks that `actual` and `expected` hold the same keys and values, tables compared key by key at each depth.
+function Runner.same(actual: any, expected: any, label: string)
+	if type(actual) ~= "table" or type(expected) ~= "table" then
+		Runner.eq(actual, expected, label)
+		return
+	end
+	for key, value in expected do
+		Runner.same(actual[key], value, label .. "." .. tostring(key))
+	end
+	for key, value in actual do
+		if expected[key] == nil then
+			Runner.eq(value, nil, label .. "." .. tostring(key))
+		end
+	end
+end
+
+-- Runs one test for each of `rows`, named by `name(row)`, with `fn(row)` as its body.
+function Runner.cases(rows: { any }, name: (row: any) -> string, fn: (row: any) -> ())
+	for _, row in rows do
+		Runner.test(name(row), function()
+			fn(row)
+		end)
+	end
+end
+
 function Runner.finish()
 	print(string.format("%d tests, %d failed", count, failures))
 	if failures > 0 then

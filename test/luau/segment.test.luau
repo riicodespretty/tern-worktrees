@@ -2,11 +2,13 @@
 
 local Stub = require("./stub")
 local runner = require("./runner")
-local test, eq = runner.test, runner.eq
+local test, eq, same = runner.test, runner.eq, runner.same
 
 local NEW = "plugin.tern-worktrees.new"
 local FEAT = "/wt/worktrees/app/feat"
 local OMP = "/wt/7-abc1234"
+local CLEAN = "/wt/worktrees/app/clean"
+local DETACHED = "/wt/8-def5678"
 
 -- A `list --all` answer with the given rows, each `{path, branch, changed, owner}`. A nil branch means a detached
 -- `HEAD`. Each row is a copy of the first worktree of the `list-all` fixture, with these values set.
@@ -27,16 +29,18 @@ end
 local LISTED = listed({
 	{ FEAT, "feat", 2, "tern" },
 	{ OMP, "omp/fix", 1, "omp" },
-	{ "/wt/worktrees/app/clean", "clean", 0, "tern" },
-	{ "/wt/8-def5678", nil, 0, "omp" },
+	{ CLEAN, "clean", 0, "tern" },
+	{ DETACHED, nil, 0, "omp" },
 })
 
 -- Starts a window with one pane in `cwd` (default FEAT/src), and answers its `list --all` with `answer`.
 local function started(answer: string, cwd: string?): (Stub.Harness, any)
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = cwd or FEAT .. "/src" } }, 1, { fail = { new_tab = true } })
-	local plugin = Stub.load({ env = Stub.ENV })
-	plugin.handlers.window_start(cx)
-	plugin:answer("list", answer, 0, cx)
+	local plugin, cx = Stub.scenario({
+		panes = { { pane = 1, tab = 1, cwd = cwd or FEAT .. "/src" } },
+		fail = { new_tab = true },
+		start = true,
+		answers = { { "list", answer } },
+	})
 	return plugin, cx
 end
 
@@ -47,23 +51,56 @@ local function segment_of(plugin: Stub.Harness, cwd: string): any
 	return segments[1]
 end
 
-test("a managed worktree shows its branch and its number of changed files", function()
-	local plugin = started(LISTED)
-	local seg = segment_of(plugin, FEAT)
-	eq(seg.text, "feat · 2", "text")
-	eq(seg.icon, "branch", "icon")
-	eq(seg.tone, "warn", "tone")
-	eq(seg.command, NEW, "command")
-end)
+-- The view of each worktree of LISTED, which the worktree segment and the worktree widget both show.
+local function view(text: string, tone: string): { [string]: string }
+	return { text = text, icon = "branch", tone = tone, command = NEW }
+end
+local VIEWS: { [string]: { [string]: string } } = {
+	[FEAT] = view("feat · 2", "warn"),
+	[OMP] = view("omp/fix · 1", "warn"),
+	[CLEAN] = view("clean", "muted"),
+	[DETACHED] = view("detached", "muted"),
+}
+
+for _, surface in
+	{
+		{
+			read = segment_of,
+			names = {
+				{ "a managed worktree shows its branch and its number of changed files", { FEAT } },
+				{ "an omp-owned worktree shows its branch and its number of changed files", { OMP } },
+				{ "a worktree without changed files shows its branch alone, muted", { CLEAN, DETACHED } },
+			} :: { { any } },
+		},
+		{
+			read = function(plugin: Stub.Harness, cwd: string): any
+				return plugin:view("worktree", cwd)
+			end,
+			names = {
+				{ "the Worktree widget shows the branch and the number of changed files", { FEAT, OMP } },
+				{ "the Worktree widget shows a clean or detached worktree muted", { CLEAN, DETACHED } },
+			} :: { { any } },
+		},
+	} :: { any }
+do
+	for _, row in surface.names do
+		test(row[1], function()
+			local plugin = started(LISTED)
+			for _, cwd in row[2] do
+				same(surface.read(plugin, cwd), VIEWS[cwd], cwd)
+			end
+		end)
+	end
+end
 
 test("clicking the worktree segment opens the focused pane's repository", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = FEAT } }, 2)
-	local plugin = Stub.load({ env = Stub.ENV })
-	plugin.handlers.window_start(cx)
-	plugin:answer("list", LISTED, 0, cx)
-	plugin:answer("resolve", '{"repos":[]}', 0, cx)
-	local segment = segment_of(plugin, FEAT)
-	local command = string.match(segment.command, "^plugin%.tern%-worktrees%.(.+)$") :: string
+	local plugin, cx = Stub.scenario({
+		panes = { { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = FEAT } },
+		focused = 2,
+		start = true,
+		answers = { { "list", LISTED }, { "resolve", '{"repos":[]}' } },
+	})
+	local command = string.match(segment_of(plugin, FEAT).command, "^plugin%.tern%-worktrees%.(.+)$") :: string
 	plugin.commands[command].run(cx)
 	plugin:answer(
 		"resolve",
@@ -71,32 +108,13 @@ test("clicking the worktree segment opens the focused pane's repository", functi
 		0,
 		cx
 	)
-	eq(plugin:pending("branches")[1], Stub.argv("branches", { repo = "/r/app" }), "clicked repository branches")
-end)
-
-test("an omp-owned worktree shows its branch and its number of changed files", function()
-	local plugin = started(LISTED)
-	local seg = segment_of(plugin, OMP)
-	eq(seg.text, "omp/fix · 1", "text")
-	eq(seg.icon, "branch", "icon")
-	eq(seg.tone, "warn", "tone")
-	eq(seg.command, NEW, "command")
-end)
-
-test("a worktree without changed files shows its branch alone, muted", function()
-	local plugin = started(LISTED)
-	local clean = segment_of(plugin, "/wt/worktrees/app/clean")
-	eq(clean.text, "clean", "text of the clean worktree")
-	eq(clean.tone, "muted", "tone of the clean worktree")
-	local detached = segment_of(plugin, "/wt/8-def5678")
-	eq(detached.text, "detached", "text of the detached worktree")
-	eq(detached.tone, "muted", "tone of the detached worktree")
+	eq(plugin:pending_line("branches"), Stub.BRANCHES_ARGV, "clicked repository branches")
 end)
 
 test("the formatter and the widget render never call refresh", function()
 	local plugin = started(LISTED)
 	local before = plugin.refreshes
-	for _, cwd in { FEAT, FEAT .. "/src", OMP, "/wt/8-def5678", "/home/u" } do
+	for _, cwd in { FEAT, FEAT .. "/src", OMP, DETACHED, "/home/u" } do
 		plugin:status(cwd)
 		plugin:view("worktree", cwd)
 	end
@@ -108,25 +126,6 @@ test("the Worktree widget offers its name and branch icon", function()
 	local plugin = started(LISTED)
 	eq(plugin.widgets.worktree.name, "Worktree", "name")
 	eq(plugin.widgets.worktree.icon, "branch", "icon")
-end)
-
-test("the Worktree widget shows the branch and the number of changed files", function()
-	local plugin = started(LISTED)
-	local view = plugin:view("worktree", FEAT)
-	eq(view.text, "feat · 2", "text")
-	eq(view.tone, "warn", "tone")
-	eq(view.command, NEW, "command")
-	eq(plugin:view("worktree", OMP).text, "omp/fix · 1", "text of the omp worktree")
-end)
-
-test("the Worktree widget shows a clean or detached worktree muted", function()
-	local plugin = started(LISTED)
-	local clean = plugin:view("worktree", "/wt/worktrees/app/clean")
-	eq(clean.text, "clean", "text of the clean worktree")
-	eq(clean.tone, "muted", "tone of the clean worktree")
-	local detached = plugin:view("worktree", "/wt/8-def5678")
-	eq(detached.text, "detached", "text of the detached worktree")
-	eq(detached.tone, "muted", "tone of the detached worktree")
 end)
 
 test("the Worktree widget shows nothing outside the index or with no focused pane", function()
@@ -142,7 +141,7 @@ end)
 
 local ONCE, NEVER = { count = 1, word = "once" }, { count = 0, word = "never" }
 
-for _, case in
+runner.cases(
 	{
 		{ what = "a count change", refresh = ONCE, rows = { { FEAT, "feat", 3, "tern" } } },
 		{ what = "a branch change", refresh = ONCE, rows = { { FEAT, "other", 2, "tern" } } },
@@ -153,46 +152,44 @@ for _, case in
 		},
 		{ what = "a removed entry", refresh = ONCE, rows = {} },
 		{ what = "an identical index", refresh = NEVER, rows = { { FEAT, "feat", 2, "tern" } } },
-	} :: { { what: string, refresh: { count: number, word: string }, rows: { { any } } } }
-do
-	test(`refresh runs {case.refresh.word} after {case.what} in list --all`, function()
+	} :: { { what: string, refresh: { count: number, word: string }, rows: { { any } } } },
+	function(case)
+		return `refresh runs {case.refresh.word} after {case.what} in list --all`
+	end,
+	function(case)
 		local plugin, cx = started(listed({ { FEAT, "feat", 2, "tern" } }))
 		local before = plugin.refreshes
 		plugin:tick(2000)
 		plugin.handlers.command_finished({ pane = 1 }, cx)
 		plugin:answer("list", listed(case.rows), 0, cx)
 		eq(plugin.refreshes - before, case.refresh.count, "refreshes")
-	end)
-end
+	end
+)
 
 test("refresh runs once after a create adds an entry", function()
 	local plugin, cx = started(LISTED, "/r/app")
-	plugin:pick_branch(cx, "b:x", Stub.fixture("branches-offline", { repo = "/r/app" }))
+	plugin:pick_branch(cx, "b:x", Stub.OFFLINE)
 	local before = plugin.refreshes
 	plugin:answer("create", Stub.fixture("create-created", Stub.worktree_vars("x")), 0, cx)
 	eq(plugin.refreshes - before, 1, "refreshes")
 	eq(segment_of(plugin, "/wt/worktrees/app/x").text, "x", "text in the new worktree")
 end)
 
-for _, case in
-	{
-		{ what = "a worktree in the index", path = FEAT, refresh = ONCE },
-		{ what = "a path the index lacks", path = "/wt/worktrees/app/gone", refresh = NEVER },
-	}
-do
-	test(`refresh runs {case.refresh.word} after a remove of {case.what}`, function()
-		local plugin, cx = started(LISTED)
-		local call = Stub.call()
-		local before = plugin.refreshes
-		plugin.exports.remove(case.path, nil, cx, call)
-		local removed = Stub.answer(
-			"remove-kept-policy",
-			{ repo = "/r/app", worktree = case.path },
-			{ branch = "feat" }
-		)
-		plugin:answer("remove", removed, 0, cx)
-		eq(plugin.refreshes - before, case.refresh.count, "refreshes")
-	end)
-end
+runner.cases({
+	{ what = "a worktree in the index", path = FEAT, refresh = ONCE },
+	{ what = "a path the index lacks", path = "/wt/worktrees/app/gone", refresh = NEVER },
+}, function(case)
+	return `refresh runs {case.refresh.word} after a remove of {case.what}`
+end, function(case)
+	local plugin, cx = started(LISTED)
+	local before = plugin.refreshes
+	Stub.remove(
+		plugin,
+		cx,
+		case.path,
+		Stub.answer("remove-kept-policy", { repo = "/r/app", worktree = case.path }, { branch = "feat" })
+	)
+	eq(plugin.refreshes - before, case.refresh.count, "refreshes")
+end)
 
 runner.finish()

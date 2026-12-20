@@ -6,61 +6,60 @@ local test, eq = runner.test, runner.eq
 
 local ROOT = "/wt/worktrees"
 local WORKTREE = "/wt/worktrees/app/feat"
-local CONFIG = Stub.fixture("config", { home = "/home/u" })
-local BRANCHES = Stub.fixture("branches-offline", { repo = "/r/app" })
 local CREATE_X_VARS = Stub.worktree_vars("x")
--- Counts the teardown pickers that a close of tab 2 opens, after the plugin made tab 2 from a `create` answer with
--- `owner`.
-local function pickers_after_close_of_created_tab(owner: string): number
-	local X = CREATE_X_VARS.worktree
-	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
-	local cx = Stub.cx(panes, 1)
-	local plugin = Stub.load({ env = Stub.ENV, files = { [X .. "/.git"] = "" }, kv = { worktreeRoot = ROOT } })
-	plugin:pick_branch(cx, "b:x", BRANCHES)
-	plugin:answer_create(cx, Stub.answer("create-created", CREATE_X_VARS, { owner = owner }))
-	local after = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-	local before = #after.asked
-	plugin.handlers.tab_closed({ tab = 2 }, after)
-	plugin:answer("config", CONFIG, 0, after)
-	return #after.asked - before
+local X = CREATE_X_VARS.worktree
+
+-- A window with pane 1 in `cwd` (default /r/app), the kept worktree root ROOT and the files `files`.
+local function window(cwd: string?, files: { [string]: string }?): (Stub.Harness, any)
+	local plugin, cx =
+		Stub.scenario({ panes = { { pane = 1, tab = 1, cwd = cwd or "/r/app" } }, root = ROOT, files = files })
+	return plugin, cx
+end
+
+-- Picks x in the branch picker and answers its `create` with `answer`, then the `resolve` after it.
+local function create_x(answer: string): (Stub.Harness, any)
+	local plugin, cx = window(nil, { [X .. "/.git"] = "" })
+	plugin:pick_branch(cx, "b:x", Stub.OFFLINE)
+	plugin:answer_create(cx, answer)
+	return plugin, cx
+end
+
+-- Closes `tab`, with one pane left in `cwd`, and returns the cx of that window, after it answers `config`.
+local function close_tab(plugin: Stub.Harness, tab: number, cwd: string): any
+	local after = Stub.cx({ { pane = 3, tab = 3, cwd = cwd } }, 3)
+	plugin.handlers.tab_closed({ tab = tab }, after)
+	plugin:answer("config", Stub.CONFIG, 0, after)
+	return after
 end
 
 test("a create answer with owner tern makes a worktree tab, and owner omp does not", function()
-	eq(pickers_after_close_of_created_tab("tern"), 1, "pickers after a close of the tab of owner tern")
-	eq(pickers_after_close_of_created_tab("omp"), 0, "pickers after a close of the tab of owner omp")
+	for _, row in { { "tern", 1 }, { "omp", 0 } } :: { { any } } do
+		local plugin = create_x(Stub.answer("create-created", CREATE_X_VARS, { owner = row[1] }))
+		eq(#close_tab(plugin, 2, "/r/app").asked, row[2], "pickers after a close of the tab of owner " .. row[1])
+	end
 end)
 
 test("a create answer with kind checkout writes kind checkout to the worktree index", function()
-	local X = CREATE_X_VARS.worktree
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, files = { [X .. "/.git"] = "" }, kv = { worktreeRoot = ROOT } })
-	plugin:pick_branch(cx, "b:x", BRANCHES)
-	plugin:answer_create(cx, Stub.fixture("create-checkout", CREATE_X_VARS))
+	local plugin = create_x(Stub.fixture("create-checkout", CREATE_X_VARS))
 	local entry = plugin.kv.worktreeIndex[X]
-	eq(entry.kind, "checkout", "kind of the created entry")
-	eq(entry.owner, "tern", "owner of the created entry")
-	eq(entry.branch, "x", "branch of the created entry")
+	runner.same({ entry.kind, entry.owner, entry.branch }, { "checkout", "tern", "x" }, "created entry")
 end)
 
 -- Picks `main` in the branch picker of a window with pane 1 in `cwd`, a dir of /r/app, then answers the `create` with
 -- the main checkout of /r/app and the `resolve` after it.
 local function create_main_checkout(cwd: string): (Stub.Harness, any)
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = cwd } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, files = { ["/r/app/.git"] = "" }, kv = { worktreeRoot = ROOT } })
+	local plugin, cx = window(cwd, { ["/r/app/.git"] = "" })
 	local resolved = `\{"repos":[\{"dir":"{cwd}","root":"/r/app","name":"app"}]}`
-	plugin:pick_branch(cx, "b:main", BRANCHES, resolved)
+	plugin:pick_branch(cx, "b:main", Stub.OFFLINE, resolved)
 	plugin:answer_create(cx, Stub.fixture("create-main-checkout", { repo = "/r/app" }), resolved)
 	return plugin, cx
 end
 
--- The last toast of `cx` as `level title · detail`.
-local function last_toast(cx: any): string
-	local t = cx.toasts[#cx.toasts]
-	return `{t.level} {t.title} · {t.detail}`
-end
-
--- Closes `tab`, with one pane left in /tmp, and checks that the close runs no `config` and opens no picker.
-local function expect_no_close_picker(plugin: Stub.Harness, tab: number)
+-- Checks the effects, the toast and the missing index entry of a create of the main checkout, then that a close of
+-- `tab` runs no `config` and opens no picker.
+local function main_opened(plugin: Stub.Harness, cx: any, effects: string, tab: number)
+	Stub.expect(plugin, cx, { effects = effects, level = "success", title = "Opened main checkout", detail = "/r/app" })
+	eq((plugin.kv.worktreeIndex or {})["/r/app"], nil, "index entry of the main checkout")
 	local after = Stub.cx({ { pane = 3, tab = 3, cwd = "/tmp" } }, 3)
 	local configs = #plugin:pending("config")
 	plugin.handlers.tab_closed({ tab = tab }, after)
@@ -70,117 +69,59 @@ end
 
 test("a create answer with owner main focuses the tab of the main checkout and writes no index entry", function()
 	local plugin, cx = create_main_checkout("/r/app")
-	eq(table.concat(cx.effects, "; "), "focus 1", "effects")
-	eq((plugin.kv.worktreeIndex or {})["/r/app"], nil, "index entry of the main checkout")
-	eq(last_toast(cx), "success Opened main checkout · /r/app", "toast")
 	eq(plugin.overrides.close_tab(cx), false, "close_tab result")
-	expect_no_close_picker(plugin, 1)
+	main_opened(plugin, cx, "focus 1", 1)
 end)
 
 test("a create answer with owner main opens a tab for the main checkout when no tab shows it", function()
 	local plugin, cx = create_main_checkout(WORKTREE)
-	eq(table.concat(cx.effects, "; "), "new_tab → tab 2, pane 2; name_tab 2 main", "effects")
-	eq((plugin.kv.worktreeIndex or {})["/r/app"], nil, "index entry of the main checkout")
-	eq(last_toast(cx), "success Opened main checkout · /r/app", "toast")
-	expect_no_close_picker(plugin, 2)
+	main_opened(plugin, cx, "new_tab → tab 2, pane 2; name_tab 2 main", 2)
 end)
 
 test("the Carly create export replies with the main checkout answer and writes no index entry", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = ROOT } })
+	local plugin, cx = window()
 	local call = Stub.call()
 	plugin.exports.create("/r/app", "main", nil, cx, call)
 	plugin:answer_create(cx, Stub.fixture("create-main-checkout", { repo = "/r/app" }))
 	local replied = call.replies[1]
 	eq(replied ~= nil and `{replied.owner} {replied.path} {replied.status}`, "main /r/app reused", "reply")
 	eq((plugin.kv.worktreeIndex or {})["/r/app"], nil, "index entry of the main checkout")
-	eq(table.concat(cx.effects, "; "), "focus 1", "effects")
+	eq(Stub.effects(cx), "focus 1", "effects")
 end)
 
--- The argv that each Carly export sends, and the argv with each optional flag that the export takes.
-for _, case in
-	{
-		{
-			what = "create export passes the branch as one --branch=<name> argument",
-			verb = "create",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.create("/r/app", "-x", nil, cx, Stub.call())
-			end,
-			argv = Stub.argv("create-branch", { repo = "/r/app", branch = "-x" }),
-		},
-		{
-			what = "create export with new true adds --new",
-			verb = "create",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.create("/r/app", "y", true, cx, Stub.call())
-			end,
-			argv = Stub.argv("create-branch-new", { repo = "/r/app", branch = "y" }),
-		},
-		{
-			what = "list export sends list",
-			verb = "list",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.list(cx, Stub.call())
-			end,
-			argv = Stub.argv("list", {}),
-		},
-		{
-			what = "remove export sends remove",
-			verb = "remove",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.remove(WORKTREE, nil, cx, Stub.call())
-			end,
-			argv = Stub.argv("remove", { worktree = WORKTREE }),
-		},
-		{
-			what = "remove export with force true adds --force",
-			verb = "remove",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.remove(WORKTREE, true, cx, Stub.call())
-			end,
-			argv = Stub.argv("remove-force", { worktree = WORKTREE }),
-		},
-		{
-			what = "remove export with closeBusyTabs true adds --close-busy-tabs",
-			verb = "remove",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.remove(WORKTREE, nil, true, cx, Stub.call())
-			end,
-			argv = Stub.argv("remove-close-busy-tabs", { worktree = WORKTREE }),
-		},
-		{
-			what = "remove export with closeBusyTabs false sends remove",
-			verb = "remove",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.remove(WORKTREE, nil, false, cx, Stub.call())
-			end,
-			argv = Stub.argv("remove", { worktree = WORKTREE }),
-		},
-		{
-			what = "remove export with the string true as closeBusyTabs sends remove",
-			verb = "remove",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.remove(WORKTREE, nil, "true", cx, Stub.call())
-			end,
-			argv = Stub.argv("remove", { worktree = WORKTREE }),
-		},
-		{
-			what = "remove export with force and closeBusyTabs true adds both flags",
-			verb = "remove",
-			run = function(plugin: Stub.Harness, cx: any)
-				plugin.exports.remove(WORKTREE, true, true, cx, Stub.call())
-			end,
-			argv = Stub.argv("remove-force-close-busy-tabs", { worktree = WORKTREE }),
-		},
-	}
-do
-	test(`the Carly {case.what}`, function()
-		local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-		local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = ROOT } })
-		case.run(plugin, cx)
-		eq(plugin:pending_line(case.verb), case.argv, `{case.verb} argv`)
-	end)
+-- The argv that each Carly export sends, and the argv with each optional flag that the export takes. Each row: what
+-- it checks, the argv name in argv.json, and the arguments of the export before the cx.
+local function row(what: string, argv: string, ...: any): any
+	return { what = what, argv = argv, args = table.pack(...) }
 end
+local W = WORKTREE
+runner.cases({
+	row("create export passes the branch as one --branch=<name> argument", "create-branch", "/r/app", "-x", nil),
+	row("create export with new true adds --new", "create-branch-new", "/r/app", "y", true),
+	row("list export sends list", "list"),
+	row("remove export sends remove", "remove", W, nil),
+	row("remove export with force true adds --force", "remove-force", W, true),
+	row("remove export with closeBusyTabs true adds --close-busy-tabs", "remove-close-busy-tabs", W, nil, true),
+	row("remove export with closeBusyTabs false sends remove", "remove", W, nil, false),
+	row("remove export with the string true as closeBusyTabs sends remove", "remove", W, nil, "true"),
+	row(
+		"remove export with force and closeBusyTabs true adds both flags",
+		"remove-force-close-busy-tabs",
+		W,
+		true,
+		true
+	),
+}, function(case)
+	return `the Carly {case.what}`
+end, function(case)
+	local plugin, cx = window()
+	local verb = string.match(case.what, "^(%a+)") :: string
+	local args, n = case.args, case.args.n
+	args[n + 1], args[n + 2] = cx, Stub.call()
+	plugin.exports[verb](table.unpack(args, 1, n + 2))
+	local vars = if verb == "create" then { repo = "/r/app", branch = args[2] } else { worktree = WORKTREE }
+	eq(plugin:pending_line(verb), Stub.argv(case.argv, vars), `{verb} argv`)
+end)
 
 -- A `branches` answer where the main checkout holds feat, the head branch of pull request 7, and a worktree holds x.
 local CHECKOUTS = Stub.answer("branches", Stub.worktree_vars("x"), function(answer: any)
@@ -188,16 +129,6 @@ local CHECKOUTS = Stub.answer("branches", Stub.worktree_vars("x"), function(answ
 	answer.prs[1].title, answer.prs[1].branch = "T", "feat"
 	answer.worktrees[1].branch = "feat"
 end)
-
--- The `level title` of the last toast after `start` runs the pending `create` of a window with pane 1 in /r/app.
-local function progress_toast(start: (plugin: Stub.Harness, cx: any) -> ()): string
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, kv = { worktreeRoot = ROOT } })
-	start(plugin, cx)
-	eq(#plugin:pending("create"), 1, "create calls")
-	local t = cx.toasts[#cx.toasts]
-	return `{t.level} {t.title}`
-end
 
 -- Picks the item `id` in the branch picker of /r/app with CHECKOUTS.
 local function pick(id: string): (plugin: Stub.Harness, cx: any) -> ()
@@ -212,11 +143,7 @@ local function run_row(title: string): (plugin: Stub.Harness, cx: any) -> ()
 		plugin.handlers.cwd({ pane = 1, path = "/r/app" }, cx)
 		plugin:answer("resolve", Stub.RESOLVED, 0, cx)
 		plugin:answer("branches", CHECKOUTS, 0, cx)
-		for _, spec in plugin.commands do
-			if spec.group == "Worktrees" and spec.title == title then
-				spec.run(cx)
-			end
-		end
+		Stub.rows(plugin)[title].run(cx)
 	end
 end
 
@@ -225,40 +152,25 @@ end
 local function relocate(plugin: Stub.Harness, cx: any)
 	pick("b:x")(plugin, cx)
 	plugin:answer("create", Stub.fixture("create-elsewhere", Stub.ELSEWHERE_VARS), 1, cx)
-	local picker = cx.asked[#cx.asked]
-	picker.next(Stub.item(picker, "relocate"), nil, cx)
+	Stub.pick(cx, "relocate")
 end
 
-for _, case in
-	{
-		{
-			what = "the branch of the main checkout in the branch picker",
-			start = pick("b:feat"),
-			toast = "info Opening main checkout…",
-		},
-		{
-			what = "a pull request of that branch in the branch picker",
-			start = pick("pr:7"),
-			toast = "info Opening main checkout…",
-		},
-		{
-			what = "the worktree row of that branch",
-			start = run_row("app: feat"),
-			toast = "info Opening main checkout…",
-		},
-		{
-			what = "the worktree row of that pull request",
-			start = run_row("app: #7 T"),
-			toast = "info Opening main checkout…",
-		},
-		{ what = "a branch with a worktree", start = pick("b:x"), toast = "info Reusing worktree x…" },
-		{ what = "a branch with no checkout", start = pick("b:main"), toast = "info Creating worktree main…" },
-		{ what = "a branch after the Relocate pick", start = relocate, toast = "info Relocating worktree x…" },
-	}
-do
-	test(`a create of {case.what} toasts "{case.toast}" before the answer`, function()
-		eq(progress_toast(case.start), case.toast, "progress toast")
-	end)
-end
+local OPENING = "Opening main checkout…"
+runner.cases({
+	{ what = "the branch of the main checkout in the branch picker", start = pick("b:feat"), toast = OPENING },
+	{ what = "a pull request of that branch in the branch picker", start = pick("pr:7"), toast = OPENING },
+	{ what = "the worktree row of that branch", start = run_row("app: feat"), toast = OPENING },
+	{ what = "the worktree row of that pull request", start = run_row("app: #7 T"), toast = OPENING },
+	{ what = "a branch with a worktree", start = pick("b:x"), toast = "Reusing worktree x…" },
+	{ what = "a branch with no checkout", start = pick("b:main"), toast = "Creating worktree main…" },
+	{ what = "a branch after the Relocate pick", start = relocate, toast = "Relocating worktree x…" },
+}, function(case)
+	return `a create of {case.what} toasts "info {case.toast}" before the answer`
+end, function(case)
+	local plugin, cx = window()
+	case.start(plugin, cx)
+	eq(#plugin:pending("create"), 1, "create calls")
+	Stub.expect(plugin, cx, { level = "info", title = case.toast }, "progress toast")
+end)
 
 runner.finish()
