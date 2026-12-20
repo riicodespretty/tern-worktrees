@@ -6,13 +6,13 @@
   },
   "type": "module",
   "scripts": {
-    "prepare": "vp config && vale sync",
+    "prepare": "vp config && { cmp -s .vale.ini styles/.synced.ini || { vale sync && cp .vale.ini styles/.synced.ini; }; }",
     "fmt:luau": "stylua .",
     "check:luau": "stylua --check . && sh scripts/check-luau.sh",
     "test:luau": "sh -c 'for f in test/luau/*.test.luau; do lune run \"$f\" || exit 1; done'",
     "lint:prose": "git ls-files -co --exclude-standard -- '*.md' '*.ts' ':!:styles/**' | xargs vale --minAlertLevel=error",
     "test": "vp test",
-    "test.mutation": "sh -c '[ \"$1\" != -- ] || shift; iso=$(mktemp -d) && trap \"rm -rf \\\"$iso\\\"\" EXIT && HOME=\"$iso\" TERN_WT_HOME=\"$iso/tern-wt\" TERN_WT_OMP=\"$iso/no-omp\" TERN_WT_OVNFS=\"$iso/no-ovnfs\" TERN_CONFIG_DIR=\"$iso/tern-config\" TERN_PLUGIN_DATA=\"$iso/plugin-data\" TERN_DAEMON_SOCKET=\"$iso/no-daemon.sock\" TERN_BIN=\"$PWD/test/fixtures/bin/tern\" TERN_EXE=\"$PWD/test/fixtures/bin/tern\" TERN_PANE= XDG_STATE_HOME=\"$iso/state\" XDG_CONFIG_HOME=\"$iso/config\" stryker run \"$@\"' sh",
+    "test.mutation": "sh -c '[ \"$1\" != -- ] || shift; iso=$(mktemp -d) && trap \"rm -rf \\\"$iso\\\"\" EXIT && HOME=\"$iso\" TERN_WT_HOME=\"$iso/tern-wt\" TERN_WT_OMP=\"$iso/no-omp\" TERN_WT_OVNFS=\"$iso/no-ovnfs\" TERN_CONFIG_DIR=\"$iso/tern-config\" TERN_PLUGIN_DATA=\"$iso/plugin-data\" TERN_DAEMON_SOCKET=\"$iso/no-daemon.sock\" TERN_PANE= XDG_STATE_HOME=\"$iso/state\" XDG_CONFIG_HOME=\"$iso/config\" stryker run \"$@\"' sh",
     "smoke": "bun scripts/smoke.ts",
     "check": "ultracite check",
     "fix": "ultracite fix"
@@ -24,7 +24,6 @@
     "@types/node": "^22.13.5",
     "@vitest/coverage-v8": "5.1.2",
     "@vvago/vale": "^3.17.1",
-    "confbox": "^0.3.1",
     "eslint-plugin-github": "6.1.2",
     "eslint-plugin-jsdoc": "^65.4.12",
     "eslint-plugin-sonarjs": "^4.2.2",
@@ -34,7 +33,6 @@
     "oxlint-tsgolint": "^7.0.2008",
     "typescript": "^5.9.3",
     "ultracite": "8.3.2",
-    "valibot": "^1.5.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4000",
     "vite-plus": "1.11.0",
     "vitest": "5.1.2"

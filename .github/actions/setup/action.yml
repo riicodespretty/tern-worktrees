@@ -1,12 +1,54 @@
 name: Setup toolchain
-description: Install Vite+ with the bun lockfile cache. The token lets the patched vale install script download its binary with the rate limit of the job.
+description: Install Vite+ and the dependencies with the bun lockfile cache, and the cached check tools. The token lets the patched vale install script download its binary with the rate limit of the job.
+
+inputs:
+  tools:
+    description: "none: no install scripts and no check tools. use: the Luau tools, the Tern types and the synced Vale styles from the cache, downloaded on a miss. warm: fill that cache on a miss only, so that pull requests into the branch restore it."
+    default: none
 
 runs:
   using: composite
   steps:
+    - id: tools
+      if: inputs.tools != 'none'
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.local/bin
+          types
+          styles
+          !styles/Simplify
+          !styles/config
+        key: tools-${{ hashFiles('.vale.ini', 'scripts/check-luau.sh', '.github/actions/setup/action.yml') }}
+        lookup-only: ${{ inputs.tools == 'warm' }}
+
+    # NOTE: the install scripts download the vale binary and run "prepare", which syncs the Vale styles when .vale.ini differs from styles/.synced.ini.
     - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
       env:
         GITHUB_TOKEN: ${{ github.token }}
       with:
         node-version: 22
         cache: true
+        run-install: "${{ (inputs.tools == 'use' || (inputs.tools == 'warm' && steps.tools.outputs.cache-hit != 'true')) && 'true' || '{ args: [--ignore-scripts] }' }}"
+
+    - name: Luau tools and Tern types
+      if: inputs.tools != 'none' && steps.tools.outputs.cache-hit != 'true'
+      shell: sh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -eu
+        dl="$RUNNER_TEMP/luau"
+        gh release download v2.7.0 --repo JohnnyMorganz/StyLua --pattern stylua-linux-x86_64.zip --dir "$dl"
+        gh release download 1.71.0 --repo JohnnyMorganz/luau-lsp --pattern luau-lsp-linux-x86_64.zip --dir "$dl"
+        gh release download v0.11.0 --repo lune-org/lune --pattern lune-0.11.0-linux-x86_64.zip --dir "$dl"
+        gh release download 0.33.0 --repo Kampfkarren/selene --pattern selene-0.33.0-linux.zip --dir "$dl"
+        mkdir -p "$HOME/.local/bin"
+        for zip in "$dl"/*.zip; do unzip -o "$zip" -d "$HOME/.local/bin"; done
+        chmod +x "$HOME/.local/bin/stylua" "$HOME/.local/bin/luau-lsp" "$HOME/.local/bin/lune" "$HOME/.local/bin/selene"
+        url=$(sed -n 's#.*\(https://[^ ]*/tern\.d\.luau\).*#\1#p' scripts/check-luau.sh)
+        curl -fsSL --create-dirs -o types/tern.d.luau "$url"
+
+    - if: inputs.tools == 'use'
+      shell: sh
+      run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
