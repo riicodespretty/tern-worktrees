@@ -27,6 +27,21 @@ const snapshot = (child: Proc | null, foreground: Proc | null = null) => ({
 
 const bash = snapshot({ name: "bash", pid: 30 });
 
+const SHELLS = [
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "ksh",
+  "tcsh",
+  "csh",
+  "nu",
+  "pwsh",
+  "powershell",
+  "cmd.exe",
+];
+
 const inspectFailed = (cause: string) => ({
   error: { code: "tern_failed", message: `Cannot inspect block 2: ${cause}` },
 });
@@ -154,6 +169,31 @@ describe("remove: tabs", () => {
     });
   });
 
+  it("takes each known shell at its prompt with no job as idle", async () => {
+    const blocks = SHELLS.map((_name, index) => block(index + 20));
+
+    fakeTool("tern", (args) => {
+      if (args[0] === "ls") {
+        const tab = { blocks, id: 10, name: "t" };
+
+        return {
+          stdout: JSON.stringify({
+            sessions: [{ id: 1, name: "s", tabs: [tab] }],
+          }),
+        };
+      }
+
+      return args[0] === "close"
+        ? {}
+        : snapshot({ name: SHELLS[Number(args[1]) - 20], pid: 30 });
+    });
+    fakeTool("pgrep", () => ({ status: 1 }));
+
+    await expect(remove()).resolves.toStrictEqual(
+      removed(blocks.map(({ id }) => id))
+    );
+  });
+
   it("closes idle shells and a browser block, keeps the pane of this remove open, and names the job of a shell", async () => {
     vi.stubEnv("TERN_PANE", "5");
     const zsh = { name: "zsh", pid: 30 };
@@ -171,14 +211,23 @@ describe("remove: tabs", () => {
     );
     expect({
       closed: tern.calls.filter(([verb]) => verb === "close"),
-      pgrep: pgrep.calls.length,
+      inspected: tern.calls
+        .filter(([verb]) => !["ls", "close"].includes(verb))
+        .map(([, id]) => id)
+        .toSorted(),
+      pgrep: pgrep.calls,
     }).toStrictEqual({
       closed: [
         ["close", "2", "--json"],
         ["close", "3", "--json"],
         ["close", "4", "--json"],
       ],
-      pgrep: 3,
+      inspected: ["2", "4", "5"],
+      pgrep: [
+        ["-l", "-P", "30"],
+        ["-l", "-P", "30"],
+        ["-l", "-P", "30"],
+      ],
     });
   });
 

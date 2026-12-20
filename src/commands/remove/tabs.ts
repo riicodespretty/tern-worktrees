@@ -26,21 +26,6 @@ export interface Tabs {
   warnings: string[];
 }
 
-const SHELLS = new Set([
-  "sh",
-  "bash",
-  "zsh",
-  "fish",
-  "dash",
-  "ksh",
-  "tcsh",
-  "csh",
-  "nu",
-  "pwsh",
-  "powershell",
-  "cmd.exe",
-]);
-
 const jobOf = async (block: number, pid: number) => {
   const listed = await runProcess(["pgrep", "-l", "-P", String(pid)]);
 
@@ -72,9 +57,24 @@ const busyProcess = async (
   block: number,
   { child, foreground }: TernProcessSnapshot
 ) => {
+  const shells = [
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd.exe",
+  ];
+
   const atPrompt =
     child !== null &&
-    SHELLS.has(child.name) &&
+    shells.includes(child.name) &&
     [undefined, child.pid, process.pid].includes(foreground?.pid);
 
   return atPrompt ? await jobOf(block, child.pid) : (foreground ?? child);
