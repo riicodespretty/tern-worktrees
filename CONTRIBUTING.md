@@ -39,7 +39,7 @@ CI runs the tests, each job for one event:
 | Job | Runs for | Runs |
 | --- | --- | --- |
 | `ci` | A pull request into `develop`, and a push or a manual run (`workflow_dispatch`) of a `hotfix/**` branch. | The gates of the next section, except the mutation tests. |
-| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 16 shards. |
+| `Mutation shard (N)` and `Mutation testing` | A push to `develop`, and a manual run of a branch other than `wiki-sync`, `release/**` and `hotfix/**`. | The mutation tests, in 15 shards. |
 | `Release gate` or `Pull request gate` | Each run. A push run and a manual run give the name `Release gate`, and a pull request run gives `Pull request gate`. | No test. It gives the result for the branch: on `release/**`, `scripts/release-paths.sh` permits only `*.md` files and `plugin.toml`, and `scripts/release-gate.sh` passes only when the `develop` commit that the release started from has a green `Mutation testing` check. On `hotfix/**` and for a pull request into `develop` it follows `ci`. On `wiki-sync` it passes only when the branch changed only `docs/`. On each other branch it follows `Mutation testing` of the same run. |
 
 A push to `main` runs no job. Thus run the gates on your machine before you open a pull request. A mutant that survives in `develop` stops the next release, so also run the mutation tests on the files that you changed.
@@ -144,11 +144,12 @@ CI splits the mutation run into shard jobs, and the job `Mutation testing` is gr
 
 - A shard names folders only, with a glob of the form `src/<dir>/*.ts` or `src/<dir>/**/*.ts`. It names no single file, no line range and no negation.
 - Each source file of `src/` is in exactly one shard.
-- CI has 16 shards. Each `include` entry of the `mutation` job of `.github/workflows/ci.yml` has a `mutate` value: a comma list of globs.
+- CI has 15 shards. Each `include` entry of the `mutation` job of `.github/workflows/ci.yml` has a `mutate` value: a comma list of globs.
 - A new folder of `src/` is in no shard until a `mutate` value names it, and `test/ci/mutation-shards.test.ts` fails until then.
 - To add a folder, append its glob to the `mutate` value of the shard with the smallest mean job seconds over the last CI runs.
 - When that shard then has the largest mean, balance the shards again with the steps of [the mutation shards section](docs/README.md#mutation-shards).
 - When the parent folder of the new folder uses `src/<dir>/**/*.ts`, the new folder is in that shard with no change.
+- A mutant that ends as `Timeout` shows a loop that one mutation can make endless. Limit the loop by data, so that a test fails. Do not lower `timeoutMS` of `stryker.config.json`.
 - Balance the shards with the job seconds of trial runs on CI. Run each candidate layout 3 times, and compare the mean of each shard over all runs with the same globs. Do not use counts of mutants or an estimate from the `duration` values of a different layout.
 
 ## Luau
