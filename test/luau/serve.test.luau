@@ -148,7 +148,7 @@ test("a call with no answer after 120 s fails as a killed process, and its late 
 end)
 
 test("unload kills the serve child of the window", function()
-	local plugin, cx = Stub.window()
+	local plugin, cx = Stub.scenario({})
 	plugin:press(cx)
 	plugin.handlers.unload(cx)
 	eq(plugin.children[1].killed, "terminate", "signal")
@@ -168,7 +168,7 @@ test("no waiting call answers after stop, by its answer, the exit of the child o
 end)
 
 test("the Carly exports run tern-wt as one process while a serve child runs", function()
-	local plugin, cx = Stub.window()
+	local plugin, cx = Stub.scenario({})
 	plugin:press(cx)
 	local lines = #plugin.children[1].lines
 	plugin.exports.list(cx, Stub.call())

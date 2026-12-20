@@ -39,7 +39,7 @@ test("a worktree row of a repository first seen after window start opens its tab
 end)
 
 test("a create from the branch picker whose tab step raises still refreshes and toasts", function()
-	local plugin, cx = Stub.window()
+	local plugin, cx = Stub.scenario({})
 	cx.layout.new_tab = function(_self: any, _opts: any): number?
 		error("no tab", 0)
 	end
@@ -58,7 +58,7 @@ test("a create from the branch picker whose tab step raises still refreshes and 
 	eq(#Stub.setup_toasts(cx), 0, "setup toasts")
 end)
 
--- Each create entry, run over a `Stub.window()` up to its pending `create`.
+-- Each create entry, run over a `Stub.scenario({})` up to its pending `create`.
 runner.cases({
 	{
 		what = "the branch picker",
@@ -111,7 +111,7 @@ runner.cases({
 		end,
 	},
 }, function(entry)
-	local plugin, cx = Stub.window()
+	local plugin, cx = Stub.scenario({})
 	entry.run(plugin, cx)
 	eq(plugin:pending_line("create") ~= "", true, "create pending")
 	eq(plugin:pending_line("resolve"), "", "resolve calls before the create answer")
@@ -135,14 +135,14 @@ end, function(entry)
 end)
 
 test("a create resolves only the pane folders whose root is not known", function()
-	local plugin, cx = Stub.window({ extra = { { pane = 2, tab = 2, cwd = "/r/other" } } })
+	local plugin, cx = Stub.scenario({ extra = { { pane = 2, tab = 2, cwd = "/r/other" } } })
 	plugin:pick_branch(cx, "b:x", BRANCHES, Stub.fixture("resolve", { repo = "/r/app" }))
 	plugin:answer("create", CREATED, 0, cx)
 	eq(plugin:pending_line("resolve"), Stub.argv("resolve", { dir = "/r/other" }), "resolve after the create answer")
 end)
 
 test("a create whose setup cannot run shows the success toast first, then the setup toast, which stays", function()
-	local plugin, cx = Stub.window({ extra = { { pane = 2, tab = 2, cwd = PATH, at_prompt = true } } })
+	local plugin, cx = Stub.scenario({ extra = { { pane = 2, tab = 2, cwd = PATH, at_prompt = true } } })
 	plugin:open_branch_picker(cx, BRANCHES)
 	table.clear(cx.toasts)
 	Stub.pick(cx, "b:x")

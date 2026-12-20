@@ -27,9 +27,6 @@ export type Harness = StubLoad.Harness
 -- The overrides of `Stub.answer`: top-level keys and their values, or a function that changes the decoded answer.
 export type Fields = { [string]: any } | (res: any) -> ()
 
--- The options of `Stub.window`: the panes after pane 1, the effects that fail, and the values of `cx.settings`.
-export type WindowOptions = { extra: { Pane }?, fail: Fail?, settings: { [string]: any }? }
-
 local Stub = {}
 
 -- Returns a fake WindowCx for the panes in `panes`. See `StubCx.cx` in stub_cx.luau.
@@ -104,20 +101,6 @@ function Stub.load(opts: Options): Harness
 	return StubLoad.load(opts, Stub.RESOLVED)
 end
 
--- A window with pane 1 in tab 1 at /r/app, then `opts.extra`, with pane 1 focused. The effects of `opts.fail` fail, and
--- `cx.settings` holds `opts.settings`. Loads the window half with `Stub.ENV` over that cx. Returns the harness, the
--- cx and its panes.
-function Stub.window(opts: WindowOptions?): (Harness, any, { Pane })
-	local options: WindowOptions = opts or {}
-	local panes: { Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
-	local extra: { Pane } = options.extra or {}
-	for _, p in extra do
-		table.insert(panes, p)
-	end
-	local cx = Stub.cx(panes, 1, { fail = options.fail, settings = options.settings })
-	return Stub.load({ env = Stub.ENV, cx = cx }), cx, panes
-end
-
 -- The toasts of `cx` whose title starts with "Setup not run".
 function Stub.setup_toasts(cx: any): { any }
 	local found: { any } = {}
@@ -160,14 +143,15 @@ Stub.WARM_ARGV = Stub.argv("warm", { repo = "/r/app" })
 Stub.CONFIG = Stub.fixture("config", { home = "/home/u" })
 
 -- The options of `Stub.scenario`. Each field is optional:
--- - `panes` (default pane 1 in tab 1 at /r/app) and `focused` (default the first pane), `sessions`, `current`, `fail`
---   and `settings`: the fake window, as `Stub.cx` takes them.
+-- - `panes` (default pane 1 in tab 1 at /r/app), then the panes of `extra`, and `focused` (default the first pane),
+--   `sessions`, `current`, `fail` and `settings`: the fake window, as `Stub.cx` takes them.
 -- - `kv` and `files`: the kv store and the files of the fake Tern. `index` sets kv `worktreeIndex`, and `root` sets kv
 --   `worktreeRoot`. Each index path also gets a `<path>/.git` file, so that it exists.
 -- - `env` (default `Stub.ENV`) and `file` (default window.luau).
 -- - `start`: runs `window_start`. `answers`: then answers each `{ verb, stdout, status? }` in order.
 export type Scenario = {
 	panes: { Pane }?,
+	extra: { Pane }?,
 	focused: number?,
 	sessions: { SessionRecord }?,
 	current: number?,
@@ -183,9 +167,16 @@ export type Scenario = {
 	answers: { { any } }?,
 }
 
+-- The panes of `spec`: `panes` (default pane 1 in tab 1 at /r/app), then `extra`.
+local function scenario_panes(spec: Scenario): { Pane }
+	local panes: { Pane } = spec.panes or { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local extra: { Pane } = spec.extra or {}
+	return table.move(extra, 1, #extra, #panes + 1, panes)
+end
+
 -- Builds the window of `spec` and loads the plugin over it. Returns the harness, the cx and its panes.
 function Stub.scenario(spec: Scenario): (Harness, any, { Pane })
-	local panes: { Pane } = spec.panes or { { pane = 1, tab = 1, cwd = "/r/app" } }
+	local panes = scenario_panes(spec)
 	local kv: { [string]: any } = spec.kv or {}
 	local files: { [string]: string } = spec.files or {}
 	if spec.index ~= nil then

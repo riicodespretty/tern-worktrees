@@ -17,22 +17,22 @@ end
 -- The `create` answer for branch x. Its setup line is LINE, from the fixture, and is not typed.
 local UNTYPED = Stub.fixture("create-setup-no-tab", CREATE_VARS)
 
--- The shell pane of the new tab that a create opens in a `Stub.window()`, not yet at the prompt.
+-- The shell pane of the new tab that a create opens in a `Stub.scenario({})`, not yet at the prompt.
 local SHELL = 2
 
--- A `Stub.window(opts)` whose branch picker picked x and whose `create` got `answer` (default UNTYPED), then the
+-- A `Stub.scenario(opts or {})` whose branch picker picked x and whose `create` got `answer` (default UNTYPED), then the
 -- `resolve` of the create.
-local function created(answer: string?, opts: Stub.WindowOptions?): (Stub.Harness, any, { Stub.Pane })
-	local plugin, cx, panes = Stub.window(opts)
+local function created(answer: string?, opts: Stub.Scenario?): (Stub.Harness, any, { Stub.Pane })
+	local plugin, cx, panes = Stub.scenario(opts or {})
 	plugin:pick_branch(cx, "b:x", Stub.OFFLINE)
 	plugin:answer_create(cx, answer or UNTYPED)
 	return plugin, cx, panes
 end
 
--- Runs the Carly `create` export for branch x in a `Stub.window(opts)`. Returns the harness, the cx and the replies.
+-- Runs the Carly `create` export for branch x in a `Stub.scenario(opts or {})`. Returns the harness, the cx and the replies.
 -- The setup step is the same code for the Carly export and the branch picker; the reply shows its result.
-local function carly_create(opts: Stub.WindowOptions?): (Stub.Harness, any, { any })
-	local plugin, cx = Stub.window(opts)
+local function carly_create(opts: Stub.Scenario?): (Stub.Harness, any, { any })
+	local plugin, cx = Stub.scenario(opts or {})
 	local call = Stub.call()
 	plugin.exports.create("/r/app", "x", nil, cx, call)
 	plugin:answer_create(cx, UNTYPED)
@@ -159,7 +159,7 @@ runner.cases({
 end)
 
 test("a Carly create whose tab fails to open types nothing", function()
-	local plugin, cx = Stub.window()
+	local plugin, cx = Stub.scenario({})
 	cx.layout.new_tab = function(_self: any, _opts: any): number?
 		error("no tab", 0)
 	end
