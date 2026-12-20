@@ -158,7 +158,7 @@ const placeCheckout = async (
       const checkouts = await listCheckouts(created.bin);
       const managed = await readManaged(checkouts, root);
       const fresh = { ...facts, checkouts, managed };
-      const again = planCheckout(fresh, created.bin, []);
+      const again = planCheckout(fresh, created.bin, created.prune);
 
       if (again.via === "reuse") {
         return again.placed;
@@ -262,10 +262,7 @@ const place = async (
   }
 
   const placed = await placeNew(facts, created, warnings, lockStart);
-
-  if (placed.status === "created") {
-    warnings.push(...(await updateSubmodules(facts.root, placed.path)));
-  }
+  warnings.push(...(await updateSubmodules(facts.root, placed.path)));
 
   return placed;
 };

@@ -82,7 +82,7 @@ export interface CreateFacts {
   ompPrHeadRef: string | null;
   origin: Origin;
   ovnfs: string | null;
-  pool: { head: string | null; path: string } | null;
+  pool: { head: string; path: string } | null;
   refCommits: ReadonlyMap<string, string>;
   remote: boolean;
   root: string;
@@ -145,13 +145,19 @@ const readRefs = async (dir: string, branch: string) => {
   };
 };
 
-const poolHead = (pool: string) => {
+const readPool = (pool: string, root: string) => {
   try {
+    if (linkedMainOf(pool) !== root) {
+      return null;
+    }
+
     const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
     const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
-    const head = readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim();
 
-    return head.startsWith("ref: ") ? null : head;
+    return {
+      head: readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim(),
+      path: pool,
+    };
   } catch {
     return null;
   }
@@ -309,9 +315,7 @@ const startReads = (dir: string, named: string | null) => {
     origin: readOrigin(dir),
   };
 
-  for (const read of Object.values(reads)) {
-    void read?.catch(() => null);
-  }
+  void Promise.allSettled([reads.located]);
 
   return reads;
 };
@@ -342,7 +346,7 @@ export const gatherCreate = async (
     dir === input.repo ? guessed : startReads(dir, named);
 
   const { commonDir, root } = await located;
-  const managed = ovnfs === null ? [] : readManaged(checkouts, root);
+  const managed = readManaged(checkouts, root);
 
   const [wtRoot, probe, read] = await Promise.all([
     worktreeRoot(),
@@ -383,7 +387,6 @@ export const gatherCreate = async (
   const worktrees = listWorktrees(listed, root, wtRoot, target.path);
   const needsDefault = base.isNew || base.forkPr !== null;
   const pool = poolPath(wtRoot, root);
-  const pooled = linkedMainOf(pool) === root;
 
   return {
     checkouts,
@@ -403,7 +406,7 @@ export const gatherCreate = async (
     local: refs.local,
     managed: managedRead,
     origin: read,
-    pool: pooled ? { head: poolHead(pool), path: pool } : null,
+    pool: readPool(pool, root),
     refCommits: new Map([
       ...worktrees.flatMap(({ branch, head }) =>
         branch === null ? [] : [[branch, head] as const]

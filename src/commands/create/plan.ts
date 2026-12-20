@@ -197,7 +197,7 @@ const assertPlaceable = (facts: CreateFacts) => {
 
 const claimSteps = (
   facts: CreateFacts,
-  pool: { head: string | null; path: string },
+  pool: { head: string; path: string },
   spec: AddSpec
 ) => {
   const { root, target } = facts;
@@ -205,11 +205,7 @@ const claimSteps = (
   const undo = gitStep(root, ["worktree", "move", target.path, pool.path]);
   const name = spec.newBranch;
 
-  if (
-    name === null ||
-    pool.head === null ||
-    facts.refCommits.get(spec.start) !== pool.head
-  ) {
+  if (name === null || facts.refCommits.get(spec.start) !== pool.head) {
     return [{ ...claim, undo }, branchStep(target, spec, target.path)];
   }
 

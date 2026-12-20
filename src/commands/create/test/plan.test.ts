@@ -324,7 +324,7 @@ const ROWS: [string, Row, unknown][] = [
     "a new branch with a pool that is not detached",
     {
       local: false,
-      pool: { head: null, path: POOL_DIR },
+      pool: { head: "ref: refs/heads/main", path: POOL_DIR },
       target: { isNew: true },
     },
     [
