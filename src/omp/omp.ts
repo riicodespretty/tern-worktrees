@@ -1,7 +1,12 @@
-import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 
-import { CliError, isJsonObject, isString, run } from "@/core/proc/proc.ts";
+import {
+  CliError,
+  isExecutableFile,
+  isJsonObject,
+  isString,
+  run,
+} from "@/core/proc/proc.ts";
 
 /** The omp settings that `tern-wt` reads: `base`, the string `worktree.base`, and `clone`, true when `worktree.clone` is true. */
 export interface OmpSettings {
@@ -19,17 +24,6 @@ interface OmpListing {
   "worktree.base"?: { value?: unknown } | null;
   "worktree.clone"?: { value?: unknown } | null;
 }
-
-/** Tells if `file` is a regular file, or a link to one, that the user can run. */
-export const isExecutableFile = (file: string) => {
-  try {
-    accessSync(file, constants.X_OK);
-
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-};
 
 /** The executable `$<envVar>` when it is set and not empty, else `name` in the absolute directories of `PATH`, else null. */
 export const findExecutable = (envVar: string, name: string) => {

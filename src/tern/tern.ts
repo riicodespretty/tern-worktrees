@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { envVar, isUnder } from "@/config/paths/paths.ts";
 import {
   CliError,
+  isExecutableFile,
   isJsonObject,
   isString,
   isStringList,
@@ -10,7 +11,6 @@ import {
   run,
 } from "@/core/proc/proc.ts";
 import { repoRoot } from "@/git/layout/layout.ts";
-import { isExecutableFile } from "@/omp/omp.ts";
 import { sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 

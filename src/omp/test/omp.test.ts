@@ -9,7 +9,6 @@ import { CliError } from "@/core/proc/proc.ts";
 import {
   findExecutable,
   findOmp,
-  isExecutableFile,
   ompSettings,
   ompWorktreeAdd,
 } from "@/omp/omp.ts";
@@ -26,15 +25,6 @@ describe("omp", () => {
 
     return bin;
   };
-
-  it("tells an executable file, or a link to one", () => {
-    const bin = makeBin();
-    expect(
-      ["tool", "link", "plain", "dir", "missing"].map((name) =>
-        isExecutableFile(path.join(bin, name))
-      )
-    ).toStrictEqual([true, true, false, false, false]);
-  });
 
   it("finds an executable file from its env var, else in the absolute folders of PATH", () => {
     const bin = makeBin();

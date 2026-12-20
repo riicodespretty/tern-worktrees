@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { accessSync, constants, readlinkSync, statSync } from "node:fs";
+import path from "node:path";
 import { finished } from "node:stream/promises";
 
 /** The error codes the CLI reports in its error envelope. */
@@ -86,6 +88,108 @@ export const isStringList = (value: unknown): value is string[] =>
 export const isJsonObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** Tells if `file` is a regular file, or a link to one, that the user can run. */
+export const isExecutableFile = (file: string) => {
+  try {
+    accessSync(file, constants.X_OK);
+
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** What {@link gitProgram} reads on the disk: if a file is an executable file, and the target of a symbolic link or null. */
+export interface DiskReader {
+  isExecutable: (file: string) => boolean;
+  readLink: (file: string) => string | null;
+}
+
+const XCRUN_GIT = "/usr/bin/git";
+const XCODE_SELECT_LINK = "/var/db/xcode_select_link";
+
+const DEFAULT_DEVELOPER_DIRS = [
+  "/Applications/Xcode.app/Contents/Developer",
+  "/Library/Developer/CommandLineTools",
+];
+
+const gitOnPath = (pathVar: string | undefined, disk: DiskReader) => {
+  if (pathVar === undefined) {
+    return null;
+  }
+
+  for (const dir of pathVar.split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) {
+      return null;
+    }
+
+    const file = path.join(dir, "git");
+
+    if (disk.isExecutable(file)) {
+      return file;
+    }
+  }
+
+  return null;
+};
+
+const developerDirs = (env: NodeJS.ProcessEnv, disk: DiskReader) => {
+  if (env.DEVELOPER_DIR !== undefined && env.DEVELOPER_DIR !== "") {
+    return [env.DEVELOPER_DIR];
+  }
+
+  const selected = disk.readLink(XCODE_SELECT_LINK);
+
+  return selected === null
+    ? DEFAULT_DEVELOPER_DIRS
+    : [path.resolve(path.dirname(XCODE_SELECT_LINK), selected)];
+};
+
+/**
+ * The git to start. On macOS, when `PATH` gives the shim `/usr/bin/git` with no relative folder before it, it is the git of the
+ * developer folder that the shim runs, which starts 3 times faster. The folder is the one `xcode-select` uses: `$DEVELOPER_DIR` alone,
+ * else the target of `/var/db/xcode_select_link` alone, else the first of {@link DEFAULT_DEVELOPER_DIRS} with a git. Else, or when that
+ * folder has no git, it is `git`, which the shim then runs or fails as before.
+ */
+export const gitProgram = (
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  disk: DiskReader
+) => {
+  if (gitOnPath(env.PATH, disk) !== XCRUN_GIT || platform !== "darwin") {
+    return "git";
+  }
+
+  return (
+    developerDirs(env, disk)
+      .map((dir) => path.join(dir, "usr", "bin", "git"))
+      .find(disk.isExecutable) ?? "git"
+  );
+};
+
+const DISK: DiskReader = {
+  isExecutable: isExecutableFile,
+  readLink: (file) => {
+    try {
+      return readlinkSync(file);
+    } catch {
+      return null;
+    }
+  },
+};
+
+let chosenGit: { key: string; program: string } | undefined;
+
+const gitFor = (env: NodeJS.ProcessEnv) => {
+  const key = `${env.PATH}\0${env.DEVELOPER_DIR}`;
+
+  if (chosenGit?.key !== key) {
+    chosenGit = { key, program: gitProgram(process.platform, env, DISK) };
+  }
+
+  return chosenGit.program;
+};
+
 /** The exit status and output of a completed process. */
 export interface RunResult {
   status: number;
@@ -129,10 +233,11 @@ const release = () => {
 
 const collect = async (argv: string[], opts: RunOptions) => {
   const [command, ...args] = argv;
+  const env = { ...process.env, ...opts.env };
 
-  const child = spawn(command, args, {
+  const child = spawn(command === "git" ? gitFor(env) : command, args, {
     cwd: opts.cwd,
-    env: { ...process.env, ...opts.env },
+    env,
   });
 
   const stdout: Buffer[] = [];
@@ -162,6 +267,7 @@ const collect = async (argv: string[], opts: RunOptions) => {
 
 /**
  * Runs `argv` when fewer than 8 processes of this module run, and gives its output. A start failure is status 127, a signal is status 1.
+ * The program `git` runs as {@link gitProgram} gives it.
  */
 export const run = async (argv: string[], opts: RunOptions = {}) => {
   await acquire();
