@@ -118,6 +118,7 @@ Each row is one run of `ci.yml`. The column "Last shard" gives the seconds from 
 | 15 shards of commit `5d209b6` | `50503773311` | 15 | 150 to 321 | 331 | 359 |
 | 16 shards of commit `2fa3be7` | `50538241478` | 16 | 130 to 255 | 263 | 294 |
 | 15 shards of commit `c49fbaf` | `50600631954` | 15 | 136 to 251 | 259 | 293 |
+| The same 15 shards, push run on `develop` (`71f1802`) | `50609126324` | 15 | 130 to 310 | 317 | 354 |
 
 The 10-shard layout came from local measured times of each directory. In trial B, the shard jobs waited for runners, so its last shard job stopped late.
 
@@ -185,6 +186,8 @@ The shards hold 3882 mutants together, the total of a full run. In each of the 3
 The largest mean of the 3 runs divided by the smallest is 1.52 (169 to 257 s). With all runs of the same globs, 3 to 6 runs for each shard, it is 1.44 (177 to 255 s). Thus the 3 runs of the layout alone do not meet the limit of 1.5. A check of that limit needs more than 3 runs, because the speed of the runner alone gives a ratio of about 1.4 (cause 2). In one run, the largest shard job was 1.6 to 2.4 times the smallest: 144 to 252 s, 162 to 256 s and 131 to 308 s.
 
 In run `50600631954`, a single run of the current layout, the shard jobs ran for 136 to 251 s. The last shard job completed 259 s after the start of the run, and the run completed after 293 s, against 399 s and 441 s for the 10 shards.
+
+The first push run on `develop`, run `50609126324`, had 3882 mutants, each killed. Its shard jobs ran for 130 to 310 s, the last shard job completed after 317 s, and the run completed after 354 s.
 
 GitHub Actions runs at most 20 jobs at the same time for a free user account, and a matrix has at most 256 jobs. The 15 shard jobs run at the same time. `Mutation testing` starts after them, and `Release gate` after that. No other job of the workflow runs for a push to `develop`.
 
