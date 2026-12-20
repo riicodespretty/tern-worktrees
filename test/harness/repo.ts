@@ -5,7 +5,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import { afterEach, beforeEach, inject, vi } from "vite-plus/test";
@@ -211,11 +211,9 @@ const useCopy = (
   hold: (copy: TemplateCopy) => void
 ) => {
   const stubs = path.join(inject("templates"), "stubs");
-  let dir = "";
 
   beforeEach(async () => {
     const copy = await make();
-    ({ dir } = copy);
     hold(copy);
 
     for (const [name, value] of Object.entries(copy.env)) {
@@ -236,16 +234,15 @@ const useCopy = (
     }
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     harnessState.active = false;
     harnessState.onFake = null;
     vi.unstubAllEnvs();
-    await rm(dir, { force: true, recursive: true });
   });
 };
 
 /**
- * Gives each test of the file its own copy of the template `template`, made in `beforeEach` and deleted in `afterEach`, with the env of
+ * Gives each test of the file its own copy of the template `template`, made in `beforeEach`, with the env of
  * {@link copyTemplate}. While the copy is in use, a process of `gh`, `omp`, `ovnfs`, `tern`, `ps` or `pgrep` with no fake exits 127, and omp
  * and ovnfs are not found until a test fakes them. Git uses no network: ssh runs `false`, and git refuses the `https`, `http` and `git`
  * transports, so a test that forgets {@link useGithubOrigin} fails at once.

@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { constants } from "node:fs";
 import {
   chmod,
@@ -288,7 +288,8 @@ const build = async () => {
 };
 
 /**
- * Builds the templates one time for the run (Vitest runs the global setup of the root config one time for all projects) and deletes them at the end.
+ * Builds the templates one time for the run (Vitest runs the global setup of the root config one time for all projects). At the end it starts
+ * the removal of the templates and of each copy in their folder, which the run does not wait for: no test pays for the removal of a copy.
  *
  * @param project - The test project that gets the folder of the templates.
  * @returns The teardown that deletes the templates.
@@ -297,7 +298,7 @@ export default async function setup(project: TestProject) {
   const dir = await build();
   project.provide("templates", dir);
 
-  return async () => {
-    await rm(dir, { force: true, recursive: true });
+  return () => {
+    spawn("/bin/rm", ["-rf", dir], { detached: true, stdio: "ignore" }).unref();
   };
 }

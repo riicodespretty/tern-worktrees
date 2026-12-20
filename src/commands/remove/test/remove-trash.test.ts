@@ -13,8 +13,9 @@ import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { background, failGit, settle } from "@test/harness/tools.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
+import { TRASH_GRACE_MS } from "@/commands/remove/plan.ts";
 import {
   BRANCH,
   failed,
@@ -25,11 +26,25 @@ import {
 const UUID = "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c";
 const OTHER_UUID = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
 
-const before = (word: string, action: () => void) => {
+const has = (word: string) => (args: string[]) => args.includes(word);
+
+const lateCommit = (dir: string) => () => {
+  execFileSync("/usr/bin/git", [
+    "-C",
+    dir,
+    "commit",
+    "-q",
+    "--allow-empty",
+    "-m",
+    "late",
+  ]);
+};
+
+const before = (match: (args: string[]) => boolean, action: () => void) => {
   let done = false;
 
   failGit((args) => {
-    if (!done && args.includes(word)) {
+    if (!done && match(args)) {
       done = true;
       action();
     }
@@ -61,6 +76,12 @@ describe("remove: the trash folder", () => {
     };
   };
 
+  const addNamed = async (name: string) => {
+    await repo.git("worktree", "add", "-q", "-b", name, wt(name));
+
+    return wt(name);
+  };
+
   const kept = {
     background: [],
     branch: true,
@@ -69,121 +90,145 @@ describe("remove: the trash folder", () => {
   };
 
   it.each([
-    ["an untracked file", (dir: string) => path.join(dir, "new.txt")],
-    ["a changed tracked file", (dir: string) => path.join(dir, "README.md")],
+    ["an untracked file", "new.txt", ["?? new.txt"], []],
+    ["a changed tracked file", "README.md", [" M README.md"], []],
+    ["a hard-to-rebuild ignored file", ".env", [], [".env"]],
   ])(
-    "refuses %s written after the facts read with the text of git, and leaves the worktree, its branch and HEAD as they were",
-    async (_name, file) => {
+    "refuses %s written after the facts read as the facts read does, and leaves the worktree, its branch and HEAD as they were",
+    async (_name, file, changes, hardToRebuild) => {
       const dir = await add();
-      before("move", () => {
-        writeFileSync(file(dir), "late work\n");
+      mkdirSync(path.join(repo.root, ".git", "info"), { recursive: true });
+      appendFileSync(path.join(repo.root, ".git", "info", "exclude"), ".env\n");
+      before(has("move"), () => {
+        writeFileSync(path.join(dir, file), "late work\n");
       });
 
       await expect(remove(dir)).resolves.toStrictEqual(
         failed(
-          "git_failed",
-          `fatal: '${dir}' contains modified or untracked files, use --force to delete it`
+          "dirty_worktree",
+          `${dir} has work that removing it would lose`,
+          {
+            changes,
+            hardToRebuild,
+            existing: dir,
+            files: [...changes, ...hardToRebuild.map((name) => `!! ${name}`)],
+          }
         )
       );
-
-      expect({
-        file: existsSync(file(dir)),
-        state: await state(dir),
-      }).toStrictEqual({ file: true, state: kept });
+      await expect(state(dir)).resolves.toStrictEqual(kept);
     }
   );
 
-  it("refuses a hard-to-rebuild ignored file written after the facts read with dirty_worktree", async () => {
-    const dir = await add();
-    mkdirSync(path.join(repo.root, ".git", "info"), { recursive: true });
-    appendFileSync(path.join(repo.root, ".git", "info", "exclude"), ".env\n");
-    before("move", () => {
-      writeFileSync(path.join(dir, ".env"), "KEY=1\n");
-    });
+  it.each([
+    [
+      "a folder",
+      (dir: string) => {
+        mkdirSync(path.join(dir, "mine"), { recursive: true });
+      },
+    ],
+    [
+      "a file",
+      (dir: string) => {
+        writeFileSync(dir, "mine");
+      },
+    ],
+  ])(
+    "keeps a commit of the detached HEAD on the branch and the moved worktree locked in the trash folder when %s takes its path",
+    async (_name, take) => {
+      const dir = await add();
+      before(has("move"), lateCommit(dir));
+      before(
+        (args) => args[0] === "-C" && args[1].startsWith(trash()),
+        () => {
+          take(dir);
+        }
+      );
+      vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
+      const run = await remove(dir);
 
-    await expect(remove(dir)).resolves.toMatchObject(
-      failed("dirty_worktree", `${dir} has work that removing it would lose`, {
-        hardToRebuild: [".env"],
-      })
+      const [entry] = readdirSync(trash()).map((name) =>
+        path.join(trash(), name)
+      );
+
+      await remove(await addNamed("next"));
+      await settle();
+      vi.useRealTimers();
+      const log = await repo.git("log", "-1", "--format=%s", BRANCH);
+      const worktrees = await repo.git("worktree", "list", "--porcelain");
+
+      expect({
+        run,
+        log: log.trim(),
+        taken: readdirSync(path.dirname(dir)),
+      }).toStrictEqual({
+        log: "late",
+        run: failed(
+          "git_failed",
+          `cannot move ${entry} back to ${dir}: the path exists. The worktree stays at ${entry}, locked`
+        ),
+        taken: ["feature-x"],
+      });
+      expect(worktrees).toContain(
+        `worktree ${entry}\nHEAD ${await repo.git("rev-parse", BRANCH).then((hash) => hash.trim())}\ndetached\nlocked tern-wt remove could not move it back to ${dir}\n`
+      );
+    }
+  );
+
+  it("sweeps the entry of a different run only once the grace period has passed since its move", async () => {
+    await remove(await add());
+
+    const [entry] = readdirSync(trash()).map((name) =>
+      path.join(trash(), name)
     );
 
-    expect({
-      file: existsSync(path.join(dir, ".env")),
-      state: await state(dir),
-    }).toStrictEqual({ file: true, state: kept });
+    await remove(await other("second"));
+
+    const sweeps = () =>
+      background().filter((call) => call.join(" ").includes(`${entry}/.git`))
+        .length;
+
+    expect(sweeps()).toBe(1);
+    vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
+    await remove(await other("third"));
+    vi.useRealTimers();
+    expect(sweeps()).toBe(2);
   });
 
-  it("removes the worktree and keeps the branch when a commit lands after the facts read", async () => {
-    const dir = await add();
-    before("update-ref", () => {
-      execFileSync("/usr/bin/git", [
-        "-C",
-        dir,
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "late",
-      ]);
-    });
+  it.each([
+    ["on the branch, before HEAD is detached", "update-ref"],
+    ["on the detached HEAD, before the move", "move"],
+  ])(
+    "removes the worktree and keeps on the branch a commit made %s",
+    async (_name, word) => {
+      const dir = await add();
+      before(has(word), lateCommit(dir));
 
-    await expect(remove(dir)).resolves.toStrictEqual(
-      removed({
-        branchDeleted: false,
-        branchKept: "not_deleted",
-        warnings: [
-          `branch ${BRANCH} not deleted: it moved during the teardown`,
-        ],
-      })
-    );
+      await expect(remove(dir)).resolves.toStrictEqual(
+        removed({
+          branchDeleted: false,
+          branchKept: "not_deleted",
+          warnings: [
+            `branch ${BRANCH} not deleted: it moved during the teardown`,
+          ],
+        })
+      );
+      await settle();
 
-    const log = await repo.git("log", "-1", "--format=%s", BRANCH);
+      const log = await repo.git("log", "-1", "--format=%s", BRANCH);
 
-    expect({ gone: existsSync(dir), log: log.trim() }).toStrictEqual({
-      gone: false,
-      log: "late",
-    });
-  });
-
-  it("puts on the branch a commit that lands on the detached HEAD before the move, removes the worktree, and keeps the branch", async () => {
-    const dir = await add();
-    before("move", () => {
-      execFileSync("/usr/bin/git", [
-        "-C",
-        dir,
-        "commit",
-        "-q",
-        "--allow-empty",
-        "-m",
-        "late",
-      ]);
-    });
-
-    await expect(remove(dir)).resolves.toStrictEqual(
-      removed({
-        branchDeleted: false,
-        branchKept: "not_deleted",
-        warnings: [
-          `branch ${BRANCH} not deleted: it moved during the teardown`,
-        ],
-      })
-    );
-    await settle();
-
-    const log = await repo.git("log", "-1", "--format=%s", BRANCH);
-
-    expect({
-      exists: existsSync(dir),
-      listed: await listed(),
-      log: log.trim(),
-      trash: readdirSync(trash()),
-    }).toStrictEqual({
-      exists: false,
-      listed: [`worktree ${repo.root}`],
-      log: "late",
-      trash: [],
-    });
-  });
+      expect({
+        exists: existsSync(dir),
+        listed: await listed(),
+        log: log.trim(),
+        trash: readdirSync(trash()),
+      }).toStrictEqual({
+        exists: false,
+        listed: [`worktree ${repo.root}`],
+        log: "late",
+        trash: [],
+      });
+    }
+  );
 
   it.each([
     [
@@ -255,7 +300,9 @@ describe("remove: the trash folder", () => {
     await repo.git("-C", other, "worktree", "add", "-q", "--detach", theirs);
     symlinkSync(wt("live"), path.join(trash(), "link"));
 
+    vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
     await remove(await add());
+    vi.useRealTimers();
     await settle();
 
     const others = await repo.git("-C", other, "worktree", "list");

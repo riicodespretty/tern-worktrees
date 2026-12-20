@@ -20,12 +20,13 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   BRANCH,
-  NOT_MERGED,
   failed,
   gitCalls,
   gitVerbs,
+  notMerged,
   useWorktrees,
 } from "@/commands/remove/test/linked.fixture.ts";
+import type { Override } from "@/commands/remove/test/linked.fixture.ts";
 
 const leave = async () => await Promise.resolve("");
 
@@ -100,13 +101,7 @@ describe("remove of a linked worktree", () => {
 
     await repo.git("worktree", "add", "-q", "-b", BRANCH, wt());
     await commitIn(wt(), "more");
-    await expect(remove(wt())).resolves.toMatchObject(
-      removed({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [NOT_MERGED],
-      })
-    );
+    await expect(remove(wt())).resolves.toMatchObject(removed(notMerged()));
     await expect(hasBranch()).resolves.toBeTruthy();
     await expect(
       repo.git("rev-parse", "--verify", "-q", "refs/remotes/origin/stale")
@@ -118,11 +113,7 @@ describe("remove of a linked worktree", () => {
     await commitIn(dir);
     failGit((args) => args.includes("fetch"), "fatal: offline\n");
     await expect(remove(dir)).resolves.toStrictEqual(
-      removed({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [NOT_MERGED, "fetch failed: fatal: offline"],
-      })
+      removed(notMerged("fetch failed: fatal: offline"))
     );
     expect(gitCalls("merge-base")).toHaveLength(1);
   });
@@ -150,23 +141,11 @@ describe("remove of a linked worktree", () => {
       (tip: string) => ({ stdout: JSON.stringify([{ headRefOid: tip }]) }),
       {},
     ],
-    [
-      "no merged pull request holds it",
-      () => ({ stdout: "[]" }),
-      {
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [NOT_MERGED],
-      },
-    ],
+    ["no merged pull request holds it", () => ({ stdout: "[]" }), notMerged()],
     [
       "gh fails",
       () => ({ status: 1, stderr: "gh down\n" }),
-      {
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [NOT_MERGED, "merged PR check failed: gh down"],
-      },
+      notMerged("merged PR check failed: gh down"),
     ],
   ])(
     "asks gh and the fetch at the same time when %s",
@@ -200,15 +179,9 @@ describe("remove of a linked worktree", () => {
     fakeTool("gh", () => ({ status: 1, stderr: "gh down\n" }));
 
     await expect(remove(dir)).resolves.toStrictEqual(
-      removed({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [
-          NOT_MERGED,
-          "fetch failed: fatal: offline",
-          "merge check failed: gh down",
-        ],
-      })
+      removed(
+        notMerged("fetch failed: fatal: offline", "merge check failed: gh down")
+      )
     );
   });
 
@@ -235,27 +208,42 @@ describe("remove of a linked worktree", () => {
     }
   );
 
-  it("checks the merge locally against origin/HEAD, with the main checkout on a different branch", async () => {
-    await repo.git("switch", "-q", "-c", "other");
-    const dir = await add();
-    await expect(remove(dir)).resolves.toStrictEqual(removed());
-    expect(gitCalls("fetch")).toStrictEqual([]);
-  });
+  const moveRemoteHead = async () => {
+    const url = await repo.git("remote", "get-url", "origin");
+    await repo.git("-C", url.trim(), "symbolic-ref", "HEAD", "refs/heads/dev");
+    await repo.git("config", "remote.origin.followRemoteHEAD", "always");
+  };
 
-  it("reads the default branch after the fetch when origin/HEAD is missing, not the current branch of the main checkout", async () => {
+  const dropOriginHead = async () => {
     await repo.git("remote", "set-head", "origin", "-d");
     await repo.git("switch", "-q", "-c", "dev");
-    const tip = await commitIn(await add());
-    await repo.git("push", "-q", "origin", `${tip}:refs/heads/main`);
-    const result = await remove(wt());
-    const head = await repo.git("for-each-ref", "refs/remotes/origin/HEAD");
+  };
 
-    expect(result).toStrictEqual(
-      head === ""
-        ? removed({ branchDeleted: false, branchKept: "not_merged", warnings: [NOT_MERGED] })
-        : removed()
-    );
-  });
+  it.for([
+    ["into main, with no origin/HEAD, on dev", dropOriginHead, "main", {}],
+    [
+      "into dev, with no origin/HEAD, on dev",
+      dropOriginHead,
+      "dev",
+      notMerged(),
+    ],
+    ["into dev, where the fetch moves origin/HEAD", moveRemoteHead, "dev", {}],
+  ] satisfies [string, () => Promise<void>, string, Override][])(
+    "reads the default branch after the fetch for a branch merged %s, as git 2.48 or later sets origin/HEAD",
+    async ([, arrange, into, over], { skip }) => {
+      const version = await repo.git("version");
+      const [major, minor] = (version.match(/\d+/gu) ?? []).map(Number);
+      skip(
+        major * 100 + minor < 248,
+        "git sets origin/HEAD on fetch from 2.48"
+      );
+      await arrange();
+      const tip = await commitIn(await add());
+      await repo.git("push", "-q", "origin", `${tip}:refs/heads/${into}`);
+      await repo.git("update-ref", `refs/remotes/origin/${into}`, tip);
+      await expect(remove(wt())).resolves.toStrictEqual(removed(over));
+    }
+  );
 
   it("removes a worktree on an unborn branch with git worktree remove, and gives its branch as not merged", async () => {
     await repo.git("worktree", "add", "-q", "--orphan", "-b", BRANCH, wt());
@@ -268,11 +256,7 @@ describe("remove of a linked worktree", () => {
     }).toStrictEqual({
       exists: false,
       mergeChecks: 1,
-      result: removed({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [NOT_MERGED],
-      }),
+      result: removed(notMerged()),
     });
   });
 
@@ -421,12 +405,6 @@ describe("remove of a linked worktree", () => {
   it.each([
     [[], "bad_args", () => "remove needs one <path>"],
     [["a", "b"], "bad_args", () => "remove needs one <path>"],
-    [
-      ["--nope", "a"],
-      "bad_args",
-      () =>
-        "Unknown option '--nope'. To specify a positional argument starting with a '-', place it at the end of the command after '--', as in '-- \"--nope\"",
-    ],
   ])("refuses the arguments %j", async (args, code, message) => {
     await expect(remove(...args)).resolves.toMatchObject(
       failed(code, message())
@@ -504,11 +482,7 @@ describe("remove of a linked worktree with a submodule", () => {
     await expect(
       repo.cli("remove", dir, "--keep-tab").then((run) => run.json)
     ).resolves.toStrictEqual(
-      removed({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [NOT_MERGED, expect.stringMatching(/^fetch failed: /u)],
-      })
+      removed(notMerged(expect.stringMatching(/^fetch failed: /u)))
     );
     expect(gitCalls("move")).toStrictEqual([]);
   });

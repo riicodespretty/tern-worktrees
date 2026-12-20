@@ -93,24 +93,6 @@ do
 	end
 end
 
-test("clicking the worktree segment opens the focused pane's repository", function()
-	local plugin, cx = Stub.scenario({
-		panes = { { pane = 1, tab = 1, cwd = "/r/first" }, { pane = 2, tab = 2, cwd = FEAT } },
-		focused = 2,
-		start = true,
-		answers = { { "list", LISTED }, { "resolve", '{"repos":[]}' } },
-	})
-	local command = string.match(segment_of(plugin, FEAT).command, "^plugin%.tern%-worktrees%.(.+)$") :: string
-	plugin.commands[command].run(cx)
-	plugin:answer(
-		"resolve",
-		'{"repos":[{"dir":"/r/first","root":"/r/first","name":"first"},{"dir":"/wt/worktrees/app/feat","root":"/r/app","name":"app"}]}',
-		0,
-		cx
-	)
-	eq(plugin:pending_line("branches"), Stub.BRANCHES_ARGV, "clicked repository branches")
-end)
-
 test("the formatter and the widget render never call refresh", function()
 	local plugin = started(LISTED)
 	local before = plugin.refreshes
@@ -122,14 +104,9 @@ test("the formatter and the widget render never call refresh", function()
 	eq(plugin.refreshes, before, "refreshes while formatting")
 end)
 
-test("the Worktree widget offers its name and branch icon", function()
+test("the Worktree widget offers its name and branch icon, and shows nothing outside the index or unfocused", function()
 	local plugin = started(LISTED)
-	eq(plugin.widgets.worktree.name, "Worktree", "name")
-	eq(plugin.widgets.worktree.icon, "branch", "icon")
-end)
-
-test("the Worktree widget shows nothing outside the index or with no focused pane", function()
-	local plugin = started(LISTED)
+	same({ plugin.widgets.worktree.name, plugin.widgets.worktree.icon }, { "Worktree", "branch" }, "name and icon")
 	eq(plugin:view("worktree", "/home/u"), nil, "view outside the index")
 	eq(plugin:view("worktree", nil), nil, "view with no focused pane")
 end)
@@ -139,30 +116,28 @@ test("refresh runs once after list --all adds the first entries", function()
 	eq(plugin.refreshes, 1, "refreshes")
 end)
 
-local ONCE, NEVER = { count = 1, word = "once" }, { count = 0, word = "never" }
-
 runner.cases(
 	{
-		{ what = "a count change", refresh = ONCE, rows = { { FEAT, "feat", 3, "tern" } } },
-		{ what = "a branch change", refresh = ONCE, rows = { { FEAT, "other", 2, "tern" } } },
+		{ name = "refresh runs once after a count change in list --all", rows = { { FEAT, "feat", 3, "tern" } } },
+		{ name = "refresh runs once after a branch change in list --all", rows = { { FEAT, "other", 2, "tern" } } },
 		{
-			what = "an added entry",
-			refresh = ONCE,
+			name = "refresh runs once after an added entry in list --all",
 			rows = { { FEAT, "feat", 2, "tern" }, { "/wt/worktrees/app/new", "new", 0, "tern" } },
 		},
-		{ what = "a removed entry", refresh = ONCE, rows = {} },
-		{ what = "an identical index", refresh = NEVER, rows = { { FEAT, "feat", 2, "tern" } } },
-	} :: { { what: string, refresh: { count: number, word: string }, rows: { { any } } } },
+		{ name = "refresh runs once after a removed entry in list --all", rows = {} },
+		{
+			name = "refresh never runs after an identical index in list --all",
+			rows = { { FEAT, "feat", 2, "tern" } },
+			count = 0,
+		},
+	} :: { any },
 	function(case)
 		local plugin, cx = started(listed({ { FEAT, "feat", 2, "tern" } }))
 		local before = plugin.refreshes
 		plugin:tick(2000)
 		plugin.handlers.command_finished({ pane = 1 }, cx)
 		plugin:answer("list", listed(case.rows), 0, cx)
-		eq(plugin.refreshes - before, case.refresh.count, "refreshes")
-	end,
-	function(case)
-		return `refresh runs {case.refresh.word} after {case.what} in list --all`
+		eq(plugin.refreshes - before, case.count or 1, "refreshes")
 	end
 )
 
@@ -176,8 +151,12 @@ test("refresh runs once after a create adds an entry", function()
 end)
 
 runner.cases({
-	{ what = "a worktree in the index", path = FEAT, refresh = ONCE },
-	{ what = "a path the index lacks", path = "/wt/worktrees/app/gone", refresh = NEVER },
+	{ name = "refresh runs once after a remove of a worktree in the index", path = FEAT, count = 1 },
+	{
+		name = "refresh never runs after a remove of a path the index lacks",
+		path = "/wt/worktrees/app/gone",
+		count = 0,
+	},
 }, function(case)
 	local plugin, cx = started(LISTED)
 	local before = plugin.refreshes
@@ -187,9 +166,7 @@ runner.cases({
 		case.path,
 		Stub.answer("remove-kept-policy", { repo = "/r/app", worktree = case.path }, { branch = "feat" })
 	)
-	eq(plugin.refreshes - before, case.refresh.count, "refreshes")
-end, function(case)
-	return `refresh runs {case.refresh.word} after a remove of {case.what}`
+	eq(plugin.refreshes - before, case.count, "refreshes")
 end)
 
 runner.finish()

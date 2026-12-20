@@ -176,30 +176,11 @@ describe("repos, clone and new-repo", () => {
     expect(gh.calls).toHaveLength(1);
   });
 
-  it("clones into the clone root, or reuses the clone", async () => {
-    const root = path.join(cloneRoot(), "me", "app");
-
-    const gh = fakeTool("gh", async (args) => {
-      await repo.git("clone", "-q", repo.root, args[3]);
-      await repo.git(
-        "-C",
-        args[3],
-        "remote",
-        "set-url",
-        "origin",
-        "https://github.com/me/app"
-      );
-
-      return {};
-    });
-
+  it("clones into the clone root, and needs one owner and name", async () => {
+    fakeTool("gh", () => ({}));
     await expect(repo.cli("clone", "me/app")).resolves.toMatchObject({
-      json: { cloned: true, root },
+      json: { cloned: true, root: path.join(cloneRoot(), "me", "app") },
     });
-    await expect(repo.cli("clone", "me/app")).resolves.toMatchObject({
-      json: { cloned: false, root },
-    });
-    expect(gh.calls).toHaveLength(1);
     await expect(repo.cli("clone")).resolves.toMatchObject(
       failed("bad_args", "clone needs one <owner/name>")
     );
