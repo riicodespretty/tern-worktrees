@@ -1,8 +1,17 @@
 import { CliError, tool } from "@/core/proc/proc.ts";
-import type { RunResult } from "@/core/proc/proc.ts";
+import type { RunOptions, RunResult } from "@/core/proc/proc.ts";
 
 /** Runs git, whose failure is `git_failed`. Each call starts with `-C <dir>`, so git reports a missing folder in its own words. */
 export const git = tool("git", "git_failed");
+
+/** The {@link git} calls in `dir`: each one starts with `-C <dir>`. */
+export const gitAt = (dir: string) => ({
+  must: async (args: string[], opts?: RunOptions) =>
+    await git.must(["-C", dir, ...args], opts),
+  ok: async (args: string[]) => await git.ok(["-C", dir, ...args]),
+  run: async (args: string[], opts?: RunOptions) =>
+    await git.run(["-C", dir, ...args], opts),
+});
 
 /** The lines of `output` that are not empty. */
 export const lines = (output: string) =>
@@ -38,9 +47,7 @@ export const fetchesRef = (specs: readonly string[], ref: string) =>
 
 /** Tells if a fetch of `origin` in the repository at `dir` writes `ref`, by the refspecs of `remote.origin.fetch` ({@link fetchesRef}). */
 export const originFetches = async (dir: string, ref: string) => {
-  const config = await git.run([
-    "-C",
-    dir,
+  const config = await gitAt(dir).run([
     "config",
     "--get-all",
     "remote.origin.fetch",
@@ -51,22 +58,22 @@ export const originFetches = async (dir: string, ref: string) => {
 
 /** Tells if `ref` names an object in the repository at `dir`. */
 export const hasRef = async (dir: string, ref: string) =>
-  await git.ok(["-C", dir, "rev-parse", "--verify", "--quiet", ref]);
+  await gitAt(dir).ok(["rev-parse", "--verify", "--quiet", ref]);
 
 /** Tells if `commit` is an ancestor of `of` in the repository at `dir`, or the same commit. */
 export const isAncestor = async (dir: string, commit: string, of: string) =>
-  await git.ok(["-C", dir, "merge-base", "--is-ancestor", commit, of]);
+  await gitAt(dir).ok(["merge-base", "--is-ancestor", commit, of]);
 
 /** Throws `bad_args` when `branch` is not a valid branch name for the repository at `dir`. */
 export const requireBranchName = async (dir: string, branch: string) => {
-  if (!(await git.ok(["-C", dir, "check-ref-format", "--branch", branch]))) {
+  if (!(await gitAt(dir).ok(["check-ref-format", "--branch", branch]))) {
     throw new CliError("bad_args", `bad branch name ${branch}`);
   }
 };
 
 /** The branch checked out at `dir`, or null for a detached `HEAD`. A tag of the same name does not change it. */
 export const currentBranch = async (dir: string) => {
-  const result = await git.run(["-C", dir, "symbolic-ref", "-q", "HEAD"]);
+  const result = await gitAt(dir).run(["symbolic-ref", "-q", "HEAD"]);
   const ref = result.stdout.trim();
 
   return ref === "" ? null : ref.slice("refs/heads/".length);
@@ -74,9 +81,7 @@ export const currentBranch = async (dir: string) => {
 
 /** The full hash of the commit that `rev` names in the repository at `dir`. Throws `git_failed` when it names no commit. */
 export const commitOf = async (dir: string, rev: string) => {
-  const stdout = await git.must([
-    "-C",
-    dir,
+  const stdout = await gitAt(dir).must([
     "rev-parse",
     "--verify",
     `${rev}^{commit}`,
@@ -87,9 +92,7 @@ export const commitOf = async (dir: string, rev: string) => {
 
 /** The full hash of the commit that `rev` names in the repository at `dir`, or null when it names no commit. */
 export const commitIfAny = async (dir: string, rev: string) => {
-  const result = await git.run([
-    "-C",
-    dir,
+  const result = await gitAt(dir).run([
     "rev-parse",
     "--verify",
     "--quiet",
@@ -106,9 +109,7 @@ export const commitIfAny = async (dir: string, rev: string) => {
 export const fetchOrigin = async (root: string, prune: boolean) => {
   const flags = prune ? ["--prune"] : [];
 
-  const error = errorOf(
-    await git.run(["-C", root, "fetch", ...flags, "origin"])
-  );
+  const error = errorOf(await gitAt(root).run(["fetch", ...flags, "origin"]));
 
   return error === null ? null : `fetch failed: ${error}`;
 };

@@ -6,7 +6,7 @@ import {
   repoKey,
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { git, requireBranchName } from "@/git/git.ts";
+import { gitAt, requireBranchName } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout/layout.ts";
 import { clonePath, gh, readOrigin } from "@/github/github.ts";
 import { checkoutsByBranch, sourceDirOf } from "@/ovnfs/ovnfs.ts";
@@ -217,9 +217,7 @@ const issueBranches = async (
   root: string,
   checkouts: readonly OvnfsCheckout[]
 ) => {
-  const output = await git.must([
-    "-C",
-    root,
+  const output = await gitAt(root).must([
     "for-each-ref",
     "--format=%(refname)",
     "refs/heads",
@@ -254,9 +252,7 @@ const namesIssue = (ternIssue: string, input: IssueInput) => {
 };
 
 const ternIssueOf = async (dir: string, branch: string) => {
-  const result = await git.run([
-    "-C",
-    dir,
+  const result = await gitAt(dir).run([
     "config",
     "--get",
     `branch.${branch}.ternIssue`,
@@ -373,13 +369,7 @@ export const recordIssue = async (
   branch: string
 ) => {
   const { created } = source.issue;
-  await git.must([
-    "-C",
-    dir,
-    "config",
-    `branch.${branch}.ternIssue`,
-    created.url,
-  ]);
+  await gitAt(dir).must(["config", `branch.${branch}.ternIssue`, created.url]);
 
   return { issue: created };
 };

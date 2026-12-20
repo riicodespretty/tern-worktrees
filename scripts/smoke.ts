@@ -18,7 +18,7 @@ import type { ListResult } from "@/commands/list/list.ts";
 import { userHome } from "@/config/paths/paths.ts";
 import { run } from "@/core/proc/proc.ts";
 import type { RunOptions } from "@/core/proc/proc.ts";
-import { git } from "@/git/git.ts";
+import { gitAt } from "@/git/git.ts";
 import { blocksUnder, ls, ternBin } from "@/tern/tern.ts";
 
 import { within } from "./exit-wait.ts";
@@ -65,7 +65,7 @@ const cliWith = async <T>(opts: RunOptions, ...args: string[]) => {
 const cli = async <T>(...args: string[]) => await cliWith<T>({}, ...args);
 
 const gitIn = async (dir: string, ...args: string[]) =>
-  await git.must(["-C", dir, ...args]);
+  await gitAt(dir).must([...args]);
 
 const makeClone = async () => {
   const repo = await buildRepo(gitIn, tempRoot, smokeName, "smoke\n");
@@ -101,9 +101,7 @@ const waitForBlock = async (dir: string) => {
 const smoke = async () => {
   const repo = await makeClone();
   const clone = repo.dir;
-  await git.must([
-    "-C",
-    clone,
+  await gitAt(clone).must([
     "remote",
     "set-url",
     "origin",
@@ -159,7 +157,7 @@ const smoke = async () => {
     listed.worktrees.length === 1,
     `list: ${listed.worktrees.length} worktrees, not 1`
   );
-  await git.must(["-C", clone, "remote", "set-url", "origin", repo.origin]);
+  await gitAt(clone).must(["remote", "set-url", "origin", repo.origin]);
   await cli("remove", created.path);
   check(!existsSync(created.path), `remove: ${created.path} still exists`);
   const blocksLeft = blocksUnder(await ls(), created.path);
@@ -194,20 +192,16 @@ const checkoutSmoke = async ({
   mkdirSync(mainBase, { recursive: true });
   const sub = await buildRepo(gitIn, subBase, "sub", "sub\n");
   const repo = await buildRepo(gitIn, mainBase, smokeName, "smoke\n");
-  await git.must([
-    "-C",
-    repo.dir,
+  await gitAt(repo.dir).must([
     "submodule",
     "--quiet",
     "add",
     sub.origin,
     "sub",
   ]);
-  await git.must(["-C", repo.dir, "commit", "--quiet", "-m", "add sub"]);
-  await git.must(["-C", repo.dir, "push", "--quiet", "origin", "main"]);
-  await git.must([
-    "-C",
-    repo.dir,
+  await gitAt(repo.dir).must(["commit", "--quiet", "-m", "add sub"]);
+  await gitAt(repo.dir).must(["push", "--quiet", "origin", "main"]);
+  await gitAt(repo.dir).must([
     "remote",
     "set-url",
     "origin",
@@ -243,9 +237,7 @@ const checkoutSmoke = async ({
   );
   const key = `branch.${created.branch}.ternIssue`;
 
-  const issueInCheckout = await git.must([
-    "-C",
-    created.path,
+  const issueInCheckout = await gitAt(created.path).must([
     "config",
     "--get",
     key,
@@ -270,7 +262,7 @@ const checkoutSmoke = async ({
     `create --issue: ${key} is in the main checkout`
   );
   const subDir = path.join(created.path, "sub");
-  const subTop = await git.must(["-C", subDir, "rev-parse", "--show-toplevel"]);
+  const subTop = await gitAt(subDir).must(["rev-parse", "--show-toplevel"]);
   check(
     subTop.trim() === subDir,
     `create --issue: the submodule ${subDir} is not initialized`
@@ -287,16 +279,14 @@ const checkoutSmoke = async ({
     ),
     `list: no checkout row for ${created.path}`
   );
-  await git.must([
-    "-C",
-    created.path,
+  await gitAt(created.path).must([
     "commit",
     "--quiet",
     "--allow-empty",
     "-m",
     "only in the checkout",
   ]);
-  await git.must(["-C", repo.dir, "remote", "set-url", "origin", repo.origin]);
+  await gitAt(repo.dir).must(["remote", "set-url", "origin", repo.origin]);
   const refused = await run([CLI, "remove", created.path], opts);
   check(
     refused.status === 1 && refused.stdout.includes('"dirty_worktree"'),
@@ -312,7 +302,7 @@ const checkoutSmoke = async ({
     listing.status === 0 && !listing.stdout.includes(created.path),
     `remove --force: ovnfs ls still lists ${created.path}`
   );
-  const remotes = await git.must(["-C", repo.dir, "remote"]);
+  const remotes = await gitAt(repo.dir).must(["remote"]);
   check(
     !remotes.includes("ovnfs/"),
     `remove --force: the main checkout keeps the remotes ${remotes.trim()}`

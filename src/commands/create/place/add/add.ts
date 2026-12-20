@@ -15,7 +15,7 @@ import {
 } from "@/config/paths/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
-import { git, hasRef, requireBranchName } from "@/git/git.ts";
+import { gitAt, hasRef, requireBranchName } from "@/git/git.ts";
 import { requireLinkable } from "@/git/layout/layout.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
@@ -192,9 +192,7 @@ const addArgs = (spec: AddSpec) => [
 
 const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
   if (ctx.clone === null) {
-    await git.must([
-      "-C",
-      ctx.root,
+    await gitAt(ctx.root).must([
       "worktree",
       "add",
       ...(spec.track ? ["--track"] : []),
@@ -219,9 +217,7 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
     return;
   }
 
-  await git.must([
-    "-C",
-    ctx.root,
+  await gitAt(ctx.root).must([
     "branch",
     ...(spec.track ? ["--track"] : []),
     spec.newBranch,
@@ -236,7 +232,7 @@ const addWith = async (ctx: Context, target: Target, spec: AddSpec) => {
       ]))
     );
   } catch (error) {
-    await git.must(["-C", ctx.root, "branch", "-D", spec.newBranch]);
+    await gitAt(ctx.root).must(["branch", "-D", spec.newBranch]);
     throw error;
   }
 };
@@ -277,14 +273,7 @@ export const addWorktree = async (ctx: Context, target: Target) => {
       { cwd: target.path }
     );
   } catch (error) {
-    await git.must([
-      "-C",
-      ctx.root,
-      "worktree",
-      "remove",
-      "--force",
-      target.path,
-    ]);
+    await gitAt(ctx.root).must(["worktree", "remove", "--force", target.path]);
     throw error;
   }
 };
@@ -338,9 +327,7 @@ export const reuseOmpPrCheckout = async (
     return null;
   }
 
-  const headRef = await git.run([
-    "-C",
-    ctx.root,
+  const headRef = await gitAt(ctx.root).run([
     "config",
     "--get",
     `branch.${branch}.ompPrHeadRef`,

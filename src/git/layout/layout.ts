@@ -2,7 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 
 import { CliError } from "@/core/proc/proc.ts";
-import { git, lines } from "@/git/git.ts";
+import { gitAt, lines } from "@/git/git.ts";
 
 /**
  * Where a folder is in its repository, from one `git rev-parse`. A field is undefined when git does not print it: each field for a folder
@@ -34,9 +34,7 @@ export const parseLayout = (output: string) => {
 
 /** The {@link Layout} of `dir` from one git process. */
 export const readLayout = async (dir: string) => {
-  const result = await git.run([
-    "-C",
-    dir,
+  const result = await gitAt(dir).run([
     "rev-parse",
     "--path-format=absolute",
     "--git-common-dir",

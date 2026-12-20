@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import { currentBranch, git, lines } from "@/git/git.ts";
+import { currentBranch, git, gitAt, lines } from "@/git/git.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
 export interface Worktree {
@@ -67,7 +67,7 @@ export const parseWorktrees = (output: string, root: string) =>
 /** The worktrees of the repository at `root` ({@link parseWorktrees}). */
 export const worktrees = async (root: string) =>
   parseWorktrees(
-    await git.must(["-C", root, "worktree", "list", "--porcelain", "-z"]),
+    await gitAt(root).must(["worktree", "list", "--porcelain", "-z"]),
     root
   );
 
@@ -99,9 +99,7 @@ export const parseStatus = (output: string) => {
  */
 export const dirtyFiles = async (dir: string) =>
   lines(
-    await git.must([
-      "-C",
-      dir,
+    await gitAt(dir).must([
       "status",
       "--porcelain",
       "--untracked-files=all",
@@ -186,9 +184,7 @@ export const ignoredEntries = async (
   dir: string,
   rebuildable: readonly string[]
 ) => {
-  const output = await git.must([
-    "-C",
-    dir,
+  const output = await gitAt(dir).must([
     "ls-files",
     "-z",
     "--others",

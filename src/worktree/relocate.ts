@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { git } from "@/git/git.ts";
+import { gitAt } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
@@ -99,9 +99,7 @@ const moveOrClear = async (
   target: RelocateTarget,
   existing: Worktree
 ) => {
-  const moved = await git.run([
-    "-C",
-    site.root,
+  const moved = await gitAt(site.root).run([
     "worktree",
     "move",
     existing.path,
@@ -126,9 +124,7 @@ const moveOrClear = async (
 
   await afterStaging(carry, async () => {
     copyAll(existing.path, carry.staging, carry.files);
-    await git.must([
-      "-C",
-      site.root,
+    await gitAt(site.root).must([
       "worktree",
       "remove",
       "--force",
@@ -186,7 +182,7 @@ export const relocate = async (
   const lockReason = existing.locked;
 
   if (lockReason !== null) {
-    await git.must(["-C", site.root, "worktree", "unlock", existing.path]);
+    await gitAt(site.root).must(["worktree", "unlock", existing.path]);
   }
 
   let cleared: Cleared | null;
@@ -195,9 +191,7 @@ export const relocate = async (
     cleared = await moveOrClear(site, target, existing);
   } catch (error) {
     if (lockReason !== null) {
-      await git.must([
-        "-C",
-        site.root,
+      await gitAt(site.root).must([
         "worktree",
         "lock",
         "--reason",

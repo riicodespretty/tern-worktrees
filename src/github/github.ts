@@ -11,7 +11,7 @@ import {
   repoKey,
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { errorOf, git } from "@/git/git.ts";
+import { errorOf, gitAt } from "@/git/git.ts";
 import { checkoutAt } from "@/git/layout/layout.ts";
 
 /** Runs the GitHub CLI, whose failure is `gh_failed`. */
@@ -76,7 +76,7 @@ export interface Origin {
 
 /** Reads the `origin` remote of the repository at `dir` with one `git remote get-url origin`. */
 export const readOrigin = async (dir: string) => {
-  const result = await git.run(["-C", dir, "remote", "get-url", "origin"]);
+  const result = await gitAt(dir).run(["remote", "get-url", "origin"]);
   const url = result.stdout.trim();
 
   return { github: parseGithubUrl(url), present: url !== "" } satisfies Origin;
@@ -89,9 +89,7 @@ export const defaultBranch = async (
   root: string,
   repoRef: GithubRepoRef | null
 ) => {
-  const head = await git.run([
-    "-C",
-    root,
+  const head = await gitAt(root).run([
     "symbolic-ref",
     "--short",
     "refs/remotes/origin/HEAD",
@@ -103,7 +101,7 @@ export const defaultBranch = async (
 
   const name =
     repoRef === null
-      ? await git.must(["-C", root, "branch", "--show-current"])
+      ? await gitAt(root).must(["branch", "--show-current"])
       : await gh.must([
           "repo",
           "view",

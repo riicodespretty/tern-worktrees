@@ -1,7 +1,7 @@
 import { constants, cpSync, existsSync, lstatSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { git, lines } from "@/git/git.ts";
+import { gitAt, lines } from "@/git/git.ts";
 
 /** The values of a `git config -z --get-regexp` output, in which each entry is the key, a line break and the value. */
 export const configValues = (output: string) =>
@@ -11,9 +11,7 @@ export const configValues = (output: string) =>
     .map((entry) => entry.slice(entry.indexOf("\n") + 1));
 
 const gitmodulesPaths = async (top: string, base: string) => {
-  const result = await git.run([
-    "-C",
-    top,
+  const result = await gitAt(top).run([
     "config",
     "-z",
     "-f",
@@ -35,7 +33,7 @@ const brokenGitfilesUnder = async (top: string, base: string) => {
 
       const broken =
         lstatSync(gitfile, { throwIfNoEntry: false })?.isFile() === true &&
-        !(await git.ok(["-C", subDir, "rev-parse", "--git-dir"]));
+        !(await gitAt(subDir).ok(["rev-parse", "--git-dir"]));
 
       const nested: string[] = await brokenGitfilesUnder(top, subDir);
 
@@ -60,9 +58,7 @@ const repairClonedSubmodules = async (root: string, dir: string) => {
     const [from, to] = await Promise.all(
       [root, dir].map(
         async (checkout) =>
-          await git.must([
-            "-C",
-            checkout,
+          await gitAt(checkout).must([
             "rev-parse",
             "--path-format=absolute",
             "--git-path",
@@ -108,9 +104,7 @@ export const updateSubmodules = async (root: string, dir: string) => {
 
   const warnings = await repairClonedSubmodules(root, dir);
 
-  const result = await git.run([
-    "-C",
-    dir,
+  const result = await gitAt(dir).run([
     "submodule",
     "update",
     "--init",
@@ -130,9 +124,7 @@ export const updateSubmodules = async (root: string, dir: string) => {
  */
 export const submodules = async (dir: string) =>
   lines(
-    await git.must([
-      "-C",
-      dir,
+    await gitAt(dir).must([
       "submodule",
       "foreach",
       "--quiet",

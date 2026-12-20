@@ -10,7 +10,7 @@ import type {
 } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { fetchOrigin, git, lines } from "@/git/git.ts";
+import { fetchOrigin, gitAt, lines } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout/layout.ts";
 import { worktrees } from "@/git/worktrees/worktrees.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
@@ -96,9 +96,7 @@ const listBranches = async (root: string, originPresent: boolean) => {
     ? ["refs/remotes/origin", "refs/heads"]
     : ["refs/heads"];
 
-  const output = await git.must([
-    "-C",
-    root,
+  const output = await gitAt(root).must([
     "for-each-ref",
     "--format=%(committerdate:unix) %(refname)",
     ...patterns,

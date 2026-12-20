@@ -15,7 +15,13 @@ import path from "node:path";
 import { ternWtHome } from "@/config/paths/paths.ts";
 import { CliError, run } from "@/core/proc/proc.ts";
 import { heldCommits } from "@/git/commits/history.ts";
-import { commitOf, git, hasRef, isAncestor, originFetches } from "@/git/git.ts";
+import {
+  commitOf,
+  gitAt,
+  hasRef,
+  isAncestor,
+  originFetches,
+} from "@/git/git.ts";
 import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
@@ -319,9 +325,7 @@ export interface LeftPlace {
 }
 
 const commitOnlyInCheckout = async (dir: string, main: string, ref: string) => {
-  const own = await git.run([
-    "-C",
-    dir,
+  const own = await gitAt(dir).run([
     "rev-parse",
     "--verify",
     "--quiet",
@@ -344,9 +348,7 @@ const copyStartRef = async (
   start: string,
   fetched: boolean
 ) => {
-  const printed = await git.must([
-    "-C",
-    main,
+  const printed = await gitAt(main).must([
     "rev-parse",
     "--symbolic-full-name",
     start,
@@ -362,9 +364,7 @@ const copyStartRef = async (
   const force = only === null ? "+" : "";
 
   try {
-    await git.must([
-      "-C",
-      dir,
+    await gitAt(dir).must([
       "fetch",
       "--no-tags",
       main,
@@ -429,7 +429,7 @@ export const finishLeft = async (
   const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
 
   if (hasOwn && place.isNew) {
-    await git.must(["-C", dir, "branch", "-D", "--", place.branch]);
+    await gitAt(dir).must(["branch", "-D", "--", place.branch]);
   }
 
   if (!hasOwn || place.isNew) {
@@ -438,10 +438,10 @@ export const finishLeft = async (
     return [];
   }
 
-  await git.must(["-C", dir, "switch", "--quiet", place.branch]);
+  await gitAt(dir).must(["switch", "--quiet", place.branch]);
 
   if (await isAncestor(dir, "HEAD", commit)) {
-    await git.must(["-C", dir, "merge", "--ff-only", "--quiet", commit]);
+    await gitAt(dir).must(["merge", "--ff-only", "--quiet", commit]);
 
     return [];
   }
