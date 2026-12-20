@@ -7,7 +7,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { useHome } from "@test/harness/repo.ts";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { gitProgram, isExecutableFile, run } from "@/core/proc/proc.ts";
@@ -59,7 +59,7 @@ const shimFirst = process.env.PATH?.split(path.delimiter)
   .find(isExecutableFile);
 
 describe(gitProgram, () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
   it.each<
     [
@@ -181,7 +181,7 @@ describe(gitProgram, () => {
   });
 
   it("tells an executable file, or a link to one", () => {
-    const bin = path.join(repo.home, "bin");
+    const bin = path.join(user.home, "bin");
     mkdirSync(path.join(bin, "dir"), { recursive: true });
     writeFileSync(path.join(bin, "tool"), "#!/bin/sh\n", { mode: 0o755 });
     writeFileSync(path.join(bin, "plain"), "");
@@ -195,9 +195,9 @@ describe(gitProgram, () => {
 
   it("runs git from DEVELOPER_DIR, else as xcode-select gives it, on macOS when PATH gives the shim", async () => {
     onPlatform("darwin");
-    script(path.join(repo.home, "d", "usr", "bin"), "developer");
-    vi.stubEnv("PATH", `/usr/bin:${repo.home}`);
-    vi.stubEnv("DEVELOPER_DIR", path.join(repo.home, "d"));
+    script(path.join(user.home, "d", "usr", "bin"), "developer");
+    vi.stubEnv("PATH", `/usr/bin:${user.home}`);
+    vi.stubEnv("DEVELOPER_DIR", path.join(user.home, "d"));
     const developer = await run(["git", "a"]);
     vi.stubEnv("DEVELOPER_DIR", undefined);
     const selected = await run(["git", "--version"]);
@@ -207,8 +207,8 @@ describe(gitProgram, () => {
   });
 
   it("finds the git again only when PATH or DEVELOPER_DIR changes", async () => {
-    script(path.join(repo.home, "fake"), "fake");
-    vi.stubEnv("PATH", path.join(repo.home, "fake"));
+    script(path.join(user.home, "fake"), "fake");
+    vi.stubEnv("PATH", path.join(user.home, "fake"));
     const fake = await run(["git", "x"]);
     const reads = gitReads();
     await run(["git", "y"]);
@@ -216,7 +216,7 @@ describe(gitProgram, () => {
     expect(fake.stdout).toBe("fake x\n");
     expect(gitReads()).toBe(reads);
 
-    vi.stubEnv("DEVELOPER_DIR", repo.home);
+    vi.stubEnv("DEVELOPER_DIR", user.home);
     await run(["git", "z"]);
     expect(gitReads()).toBeGreaterThan(reads);
   });

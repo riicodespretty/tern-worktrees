@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { PassThrough, Readable } from "node:stream";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { useHome } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -43,9 +43,13 @@ const swap = (
 };
 
 describe("serve", () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
-  const serve = async (lines: string[], out = new PassThrough()) => {
+  const serve = async (
+    lines: string[],
+    out = new PassThrough(),
+    start: () => Promise<unknown> = async () => await user.cli("serve")
+  ) => {
     swap("stdin", Readable.from(lines.map((line) => `${line}\n`)));
     swap("stdout", out);
     const chunks: string[] = [];
@@ -53,7 +57,7 @@ describe("serve", () => {
       chunks.push(chunk.toString());
     });
 
-    const result = await repo.cli("serve");
+    const result = await start();
     const written = chunks.join("").split("\n").filter(Boolean);
 
     // SAFETY: `serve` writes one reply object on each line.
@@ -111,24 +115,16 @@ describe("serve", () => {
     onTestFinished(() => {
       echo.on = false;
     });
-    const out = new PassThrough();
-    swap(
-      "stdin",
-      Readable.from([
-        '{"id":1,"argv":["x"]}\n',
-        '{"id":2,"argv":["x"],"input":"x"}\n',
-      ])
+
+    const { replies } = await serve(
+      ['{"id":1,"argv":["x"]}', '{"id":2,"argv":["x"],"input":"x"}'],
+      new PassThrough(),
+      async () => await serveRun([])
     );
-    swap("stdout", out);
-    const chunks: string[] = [];
-    out.on("data", (chunk: Buffer) => {
-      chunks.push(chunk.toString());
-    });
-    await serveRun([]);
-    expect(chunks.join("").split("\n")).toStrictEqual([
-      '{"id":1,"code":0,"stdout":"","stderr":""}',
-      '{"id":2,"code":0,"stdout":"x","stderr":""}',
-      "",
+
+    expect(replies).toStrictEqual([
+      { code: 0, id: 1, stderr: "", stdout: "" },
+      { code: 0, id: 2, stderr: "", stdout: "x" },
     ]);
   });
 

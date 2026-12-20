@@ -5,22 +5,11 @@ import { parseRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { errorOf, lines } from "@/git/git.ts";
 import { clonePath, gh } from "@/github/github.ts";
 
-/** A GitHub repository. `local` is its clone in the clone root, or null when the clone path has no clone of this repository. */
-export interface GithubRepo {
+interface GhRepo {
   nameWithOwner: string;
   isPrivate: boolean;
   description: string;
-  local: string | null;
 }
-
-/** The GitHub repositories of the user and of each organization of the user. */
-export interface ReposResult {
-  owners: string[];
-  repos: GithubRepo[];
-  warnings: string[];
-}
-
-type GhRepo = Omit<GithubRepo, "local">;
 
 const localClone = async (cloneRoot: string, text: string) => {
   const repoRef = parseRepoRef(text);
@@ -31,7 +20,8 @@ const localClone = async (cloneRoot: string, text: string) => {
 
 /**
  * `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. When the repository list
- * of an organization fails, the result does not include that organization and has a warning.
+ * of an organization fails, the result does not include that organization and has a warning. `local` is the clone of a repository in the clone
+ * root, or null when the clone path has no clone of this repository.
  */
 export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });
@@ -88,5 +78,5 @@ export const run = async (args: string[]) => {
     owners: listed.map((entry) => entry.owner),
     repos,
     warnings,
-  } satisfies ReposResult;
+  };
 };

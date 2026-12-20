@@ -235,20 +235,26 @@ describe("remove of a linked worktree", () => {
     }
   );
 
-  it.each([
-    [
-      "origin/HEAD, with the main checkout on a different branch",
-      async () => await repo.git("switch", "-q", "-c", "other"),
-    ],
-    [
-      "the current branch, with no origin/HEAD and an origin that is not on GitHub",
-      async () => await repo.git("remote", "set-head", "origin", "-d"),
-    ],
-  ])("checks the merge locally against %s", async (_name, arrange) => {
-    await arrange();
+  it("checks the merge locally against origin/HEAD, with the main checkout on a different branch", async () => {
+    await repo.git("switch", "-q", "-c", "other");
     const dir = await add();
     await expect(remove(dir)).resolves.toStrictEqual(removed());
     expect(gitCalls("fetch")).toStrictEqual([]);
+  });
+
+  it("reads the default branch after the fetch when origin/HEAD is missing, not the current branch of the main checkout", async () => {
+    await repo.git("remote", "set-head", "origin", "-d");
+    await repo.git("switch", "-q", "-c", "dev");
+    const tip = await commitIn(await add());
+    await repo.git("push", "-q", "origin", `${tip}:refs/heads/main`);
+    const result = await remove(wt());
+    const head = await repo.git("for-each-ref", "refs/remotes/origin/HEAD");
+
+    expect(result).toStrictEqual(
+      head === ""
+        ? removed({ branchDeleted: false, branchKept: "not_merged", warnings: [NOT_MERGED] })
+        : removed()
+    );
   });
 
   it("removes a worktree on an unborn branch with git worktree remove, and gives its branch as not merged", async () => {

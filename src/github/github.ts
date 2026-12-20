@@ -17,18 +17,6 @@ import { checkoutAt } from "@/git/layout/layout.ts";
 /** Runs the GitHub CLI, whose failure is `gh_failed`. */
 export const gh = tool("gh", "gh_failed");
 
-/** The path of a clone of a GitHub repository. `cloned` is true when this call ran `gh repo clone`, false when it reused a clone. */
-export interface GithubClone {
-  root: string;
-  cloned: boolean;
-}
-
-/** The clone path of a GitHub repository: `clone` holds a clone of it, `conflict` holds something else, and null is nothing at the path. */
-export interface ClonePath {
-  root: string;
-  state: "clone" | "conflict" | null;
-}
-
 /** A pull request as `gh pr list --json` and `gh pr view --json` print it. Each command asks for some of the fields. */
 export interface GhPullRequest {
   number: number;
@@ -136,14 +124,15 @@ export const parseNameWithOwner = (command: string, positionals: string[]) => {
 };
 
 /**
- * The clone path `<cloneRoot>/<owner>/<name>` of `repoRef` and its {@link ClonePath} state. The path is a clone when it is a main checkout
- * with an `origin` that names the same GitHub repository, by {@link repoKey}.
+ * The clone path `<cloneRoot>/<owner>/<name>` of `repoRef` and its state: `clone` holds a clone of it, `conflict` holds something else, and
+ * null is nothing at the path. The path is a clone when it is a main checkout with an `origin` that names the same GitHub repository, by
+ * {@link repoKey}.
  */
 export const clonePath = async (repoRef: GithubRepoRef, cloneRoot: string) => {
   const root = path.join(cloneRoot, repoRef.owner, repoRef.name);
 
   if (!existsSync(root)) {
-    return { root, state: null } satisfies ClonePath;
+    return { root, state: null };
   }
 
   const [checkout, origin] = await Promise.all([
@@ -156,9 +145,7 @@ export const clonePath = async (repoRef: GithubRepoRef, cloneRoot: string) => {
     origin.github !== null &&
     repoKey(origin.github) === repoKey(repoRef);
 
-  const found: ClonePath = { root, state: isClone ? "clone" : "conflict" };
-
-  return found;
+  return { root, state: isClone ? ("clone" as const) : ("conflict" as const) };
 };
 
 /** Like {@link clonePath} with the clone root of the options file, but throws `path_conflict` when the path holds something else. */
@@ -176,17 +163,20 @@ export const cloneDestination = async (repoRef: GithubRepoRef) => {
   return { root: found.root, state: found.state };
 };
 
-/** Clones `repoRef` to `<cloneRoot>/<owner>/<name>`, or reuses the clone there. Throws `path_conflict` when the path holds something else. */
+/**
+ * Clones `repoRef` to `<cloneRoot>/<owner>/<name>`, or reuses the clone there. Throws `path_conflict` when the path holds something else.
+ * `cloned` is true when this call ran `gh repo clone`, false when it reused a clone.
+ */
 export const cloneRepo = async (repoRef: GithubRepoRef) => {
   const { root, state } = await cloneDestination(repoRef);
 
   if (state === "clone") {
-    return { cloned: false, root } satisfies GithubClone;
+    return { cloned: false, root };
   }
 
   makeTernWtHome(root);
   mkdirSync(path.dirname(root), { recursive: true });
   await gh.must(["repo", "clone", nameWithOwner(repoRef), root]);
 
-  return { cloned: true, root } satisfies GithubClone;
+  return { cloned: true, root };
 };

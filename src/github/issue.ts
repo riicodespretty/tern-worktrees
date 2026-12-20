@@ -72,17 +72,7 @@ export type IssueStart =
       warnings: string[];
     };
 
-const STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "for",
-  "in",
-  "of",
-  "on",
-  "the",
-  "to",
-]);
+const STOP_WORDS = new Set("a an and for in of on the to".split(" "));
 
 /**
  * The branch name of an issue: `fix/<number>-<words>` when the issue type is `Bug` or a label is in `fixLabels`, else `feat/<number>-<words>`.
@@ -337,19 +327,12 @@ export const chooseIssueBranch = async (
     config.issueBranch.fixLabels
   );
 
-  const suffixed = Array.from(
-    { length: folders.size },
-    (_, index) => `${base}-${index + 2}`
-  );
-
   let branch = base;
+  let suffix = 1;
 
-  for (const next of suffixed) {
-    if (!folders.has(branch)) {
-      break;
-    }
-
-    branch = next;
+  while (folders.has(branch)) {
+    suffix += 1;
+    branch = `${base}-${suffix}`;
   }
 
   return { branch, isNew: true };

@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { contract, useRepo } from "@test/harness/repo.ts";
+import { contract, useHome } from "@test/harness/repo.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { run as setup } from "@/commands/setup/setup.ts";
@@ -88,14 +88,14 @@ const conflict = async (blocked: string, reason: string) => {
 };
 
 describe(setup, () => {
-  const repo = useRepo("plain");
-  const binLink = () => path.join(repo.home, ".local", "bin", "tern-wt");
+  const user = useHome();
+  const binLink = () => path.join(user.home, ".local", "bin", "tern-wt");
 
   const skillLink = () =>
-    path.join(repo.home, ".agents", "skills", "tern-worktrees");
+    path.join(user.home, ".agents", "skills", "tern-worktrees");
 
   const oldLink = () =>
-    path.join(repo.home, ".omp", "agent", "skills", "tern-worktrees");
+    path.join(user.home, ".omp", "agent", "skills", "tern-worktrees");
 
   const links = (bin: string, skill = bin) => [
     { action: bin, path: binLink(), target: BIN_TARGET },
@@ -103,7 +103,7 @@ describe(setup, () => {
   ];
 
   const skillFolder = (name: string, withSkill: boolean) => {
-    const dir = path.join(repo.home, name, "tern-worktrees");
+    const dir = path.join(user.home, name, "tern-worktrees");
     mkdirSync(dir, { recursive: true });
 
     if (withSkill) {
@@ -114,19 +114,19 @@ describe(setup, () => {
   };
 
   it("makes both links, then keeps them, and replaces a link to another target", async () => {
-    await expect(repo.cli("setup")).resolves.toMatchObject({
+    await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("created") },
     });
     race.before.set("symlink", () => {
       throw new Error("setup made a link that it keeps");
     });
-    await expect(repo.cli("setup")).resolves.toMatchObject({
+    await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("kept") },
     });
     race.before.clear();
     place(binLink(), linkTo(OTHER));
     place(skillLink(), linkTo(OTHER));
-    await expect(repo.cli("setup")).resolves.toMatchObject({
+    await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("replaced") },
     });
     expect([readlinkSync(binLink()), readlinkSync(skillLink())]).toStrictEqual([
@@ -150,7 +150,7 @@ describe(setup, () => {
       race.before.set(call, () => {
         place(binLink(), linkTo(BIN_TARGET));
       });
-      await expect(repo.cli("setup")).resolves.toMatchObject({
+      await expect(user.cli("setup")).resolves.toMatchObject({
         json: { links: links("kept", "created") },
       });
     }
@@ -268,7 +268,7 @@ describe(setup, () => {
   ])(
     "refuses %s before it changes anything",
     async (_name, blocked, occupy, reason) => {
-      const at = path.join(repo.home, blocked);
+      const at = path.join(user.home, blocked);
       place(at, occupy);
       await conflict(at, reason);
       expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
@@ -279,16 +279,16 @@ describe(setup, () => {
   );
 
   it("keeps both links when their folders are read-only, and links through a folder link", async () => {
-    const real = path.join(repo.home, "real-agents");
+    const real = path.join(user.home, "real-agents");
     mkdirSync(real);
-    symlinkSync(real, path.join(repo.home, ".agents"));
-    await repo.cli("setup");
+    symlinkSync(real, path.join(user.home, ".agents"));
+    await user.cli("setup");
     expect(readlinkSync(path.join(real, "skills", "tern-worktrees"))).toBe(
       SKILL_TARGET
     );
     chmodSync(path.dirname(binLink()), 0o500);
     chmodSync(path.join(real, "skills"), 0o500);
-    const second = await repo.cli("setup");
+    const second = await user.cli("setup");
     chmodSync(path.dirname(binLink()), 0o700);
     chmodSync(path.join(real, "skills"), 0o700);
     expect(second.json).toStrictEqual({ links: links("kept") });
@@ -302,7 +302,7 @@ describe(setup, () => {
     async (_name, onDisk) => {
       const oldTarget = onDisk
         ? skillFolder("old", true)
-        : path.join(repo.home, "gone", "tern-worktrees");
+        : path.join(user.home, "gone", "tern-worktrees");
 
       place(oldLink(), linkTo(oldTarget));
 
@@ -315,10 +315,10 @@ describe(setup, () => {
         skillTarget: SKILL_TARGET,
       };
 
-      const first = await repo.cli("setup");
+      const first = await user.cli("setup");
       rmSync(binLink());
       rmSync(skillLink());
-      const removal = await repo.cli("setup", "--remove-old-skill-link");
+      const removal = await user.cli("setup", "--remove-old-skill-link");
 
       expect([first.json, removal.json]).toStrictEqual([
         contract("setup-old-skill-link", vars),
@@ -329,7 +329,7 @@ describe(setup, () => {
         false,
       ]);
       await expect(
-        repo.cli("setup", "--remove-old-skill-link")
+        user.cli("setup", "--remove-old-skill-link")
       ).resolves.toMatchObject({
         json: { links: links("kept") },
       });
@@ -348,12 +348,12 @@ describe(setup, () => {
     ],
     [
       "a dangling link to another name",
-      () => linkTo(path.join(repo.home, "gone-x")),
+      () => linkTo(path.join(user.home, "gone-x")),
     ],
   ])("does not report %s at the old path", async (_name, occupy) => {
     place(oldLink(), occupy());
 
-    const { json } = await repo.cli("setup", "--remove-old-skill-link");
+    const { json } = await user.cli("setup", "--remove-old-skill-link");
     expect(json).toStrictEqual({ links: links("created") });
     expect(
       existsSync(oldLink()) || lstatSync(oldLink()).isSymbolicLink()
@@ -372,11 +372,11 @@ describe(setup, () => {
     place(from, linkTo(to));
     place(skillLink(), linkTo(skillFolder("old", true)));
     await expect(
-      repo.cli("setup", "--remove-old-skill-link")
+      user.cli("setup", "--remove-old-skill-link")
     ).resolves.toMatchObject({
       json: { links: links("created", "replaced") },
     });
-    await expect(repo.cli("setup")).resolves.toMatchObject({
+    await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("kept") },
     });
   });

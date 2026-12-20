@@ -37,22 +37,6 @@ export interface ListedWorktree {
   kind: WorktreeKind;
 }
 
-/**
- * The output of `list`. `warnings` names each worktree in the output where git could not count the changed files, with the git error, and a failed `ovnfs status`.
- * `checkoutRoot` is the folder that holds the ovnfs checkouts, or null when checkouts are off.
- */
-export interface ListResult {
-  checkoutRoot: string | null;
-  root: string;
-  warnings: string[];
-  worktrees: ListedWorktree[];
-}
-
-interface Found {
-  warning: string | null;
-  worktree: ListedWorktree;
-}
-
 const subdirs = (dir: string) => {
   const entries = existsSync(dir)
     ? readdirSync(dir, { withFileTypes: true })
@@ -113,13 +97,11 @@ const readWorktree = async (root: WorktreeRoot, dir: string, all: boolean) => {
 };
 
 const mainCheckoutsOf = async (all: readonly OvnfsCheckout[]) => {
-  const sources = new Set<string>();
-
-  for (const checkout of all) {
-    if (checkout.name.startsWith(managedPrefix(checkout.source))) {
-      sources.add(checkout.source);
-    }
-  }
+  const sources = new Set(
+    all.flatMap(({ name, source }) =>
+      name.startsWith(managedPrefix(source)) ? [source] : []
+    )
+  );
 
   const roots = await Promise.all(
     [...sources].map(async (source) => await repoRoot(sourceDirOf(all, source)))
@@ -151,20 +133,16 @@ const readCheckouts = async (
   );
 };
 
-interface CheckoutRoot {
-  checkoutRoot: string | null;
-  warnings: string[];
-}
-
 const readCheckoutRoot = async (
-  bin: string,
+  bin: string | null,
   checkouts: readonly OvnfsCheckout[]
 ) => {
+  if (bin === null) {
+    return { checkoutRoot: null, warnings: [] };
+  }
+
   try {
-    return {
-      checkoutRoot: await checkoutMount(bin),
-      warnings: [],
-    } satisfies CheckoutRoot;
+    return { checkoutRoot: await checkoutMount(bin), warnings: [] };
   } catch (error) {
     // SAFETY: `checkoutMount` throws a CliError only.
     const warnings = [`ovnfs status failed: ${(error as CliError).message}`];
@@ -173,12 +151,12 @@ const readCheckoutRoot = async (
       checkoutRoot:
         checkouts.length === 0 ? null : path.dirname(checkouts[0].path),
       warnings,
-    } satisfies CheckoutRoot;
+    };
   }
 };
 
 /**
- * `list [--repo <dir>] [--all]`: the managed worktrees of all repositories, linked worktrees and then managed checkouts, or only of the repository that
+ * `list [--repo <dir>] [--all]`: the managed worktrees (`worktrees`, each a {@link ListedWorktree}) of all repositories, linked worktrees and then managed checkouts, or only of the repository that
  * contains `dir`. A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
  * It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
  *
@@ -186,7 +164,8 @@ const readCheckoutRoot = async (
  * with `.`. When git cannot count the changed files of a worktree, for example because a submodule has a broken `.git` file, the
  * worktree stays in the list with the count that does not include the submodules, and gets a warning. Without `--repo`, it runs git only for
  * an ovnfs checkout with a name that starts with the folder name of its source and `-`. When `ovnfs status` fails, `checkoutRoot` is the
- * folder of the first checkout, or null when there is none, with a warning that starts with `ovnfs status failed:`.
+ * folder of the first checkout, or null when there is none, with a warning that starts with `ovnfs status failed:`. `checkoutRoot` is the folder
+ * that holds the ovnfs checkouts, or null when checkouts are off, and `root` is the worktree root.
  *
  * @param args - The command-line arguments that `list` gets.
  * @returns The rows of the worktrees, the root folders and the warnings.
@@ -202,7 +181,6 @@ export const run = async (args: string[]) => {
 
   const root = await worktreeRoot();
   const config = loadConfig();
-  const bin = checkoutBackend(config);
   const checkouts = await knownCheckouts(config);
 
   const mainCheckout =
@@ -210,10 +188,7 @@ export const run = async (args: string[]) => {
       ? null
       : await requireRepoRoot(sourceDirOf(checkouts, repo));
 
-  const rootRead =
-    bin === null
-      ? { checkoutRoot: null, warnings: [] }
-      : readCheckoutRoot(bin, checkouts);
+  const rootRead = readCheckoutRoot(checkoutBackend(config), checkouts);
 
   const startDir =
     mainCheckout === null || all
@@ -224,10 +199,11 @@ export const run = async (args: string[]) => {
     walk(startDir).map(async (dir) => await readWorktree(root, dir, all))
   );
 
-  const linked = found.filter(
-    (entry): entry is Found =>
-      entry !== null &&
-      (mainCheckout === null || entry.worktree.repo === mainCheckout)
+  const linked = found.flatMap((entry) =>
+    entry !== null &&
+    (mainCheckout === null || entry.worktree.repo === mainCheckout)
+      ? [entry]
+      : []
   );
 
   const listed = [...linked, ...(await readCheckouts(checkouts, mainCheckout))];
@@ -243,5 +219,5 @@ export const run = async (args: string[]) => {
       ...warnings,
     ],
     worktrees: listed.map((entry) => entry.worktree),
-  } satisfies ListResult;
+  };
 };

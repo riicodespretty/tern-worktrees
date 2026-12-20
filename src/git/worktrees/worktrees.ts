@@ -15,10 +15,6 @@ export interface Worktree {
   prunable: boolean;
 }
 
-/** Tells if a whole segment of the path `entry` is in `segments`. */
-export const hasSegmentIn = (entry: string, segments: readonly string[]) =>
-  entry.split("/").some((segment) => segments.includes(segment));
-
 /** Tells if `name` is the name of a folder of the trash folder of `remove`: a random UUID. */
 export const isTrashName = (name: string) =>
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(name);
@@ -118,36 +114,24 @@ export const dirtyFiles = async (dir: string) =>
     ])
   );
 
-/** The branch and the changed-file count of a worktree, and `error`, the git error when git cannot count the changes of the submodules. */
-export interface WorktreeStatus {
-  branch: string | null;
-  count: number;
-  error: string | null;
-}
-
 /**
- * The {@link WorktreeStatus} of the worktree at `dir` from one `git status`, with no throw. When git fails, for example on a submodule with a
- * broken `.git` file, it counts again without the submodules, and gives count 0 when that fails too.
+ * The branch and the changed-file count of the worktree at `dir` from one `git status`, with no throw, and `error`, the git error when git
+ * cannot count the changes of the submodules. When git fails, for example on a submodule with a broken `.git` file, it counts again without
+ * the submodules, and gives count 0 when that fails too.
  */
 export const worktreeStatus = async (dir: string) => {
   const full = await git.run(statusArgs(dir, "none"));
 
   if (full.status === 0) {
-    return {
-      ...parseStatus(full.stdout),
-      error: null,
-    } satisfies WorktreeStatus;
+    return { ...parseStatus(full.stdout), error: null };
   }
 
   const error = full.stderr.trim();
   const outer = await git.run(statusArgs(dir, "all"));
 
-  const status: WorktreeStatus =
-    outer.status === 0
-      ? { ...parseStatus(outer.stdout), error }
-      : { branch: await currentBranch(dir), count: 0, error };
-
-  return status;
+  return outer.status === 0
+    ? { ...parseStatus(outer.stdout), error }
+    : { branch: await currentBranch(dir), count: 0, error };
 };
 
 const readFolder = (folder: string) => {
@@ -209,7 +193,11 @@ export const ignoredEntries = async (
 
   const entries = output
     .split("\0")
-    .filter((entry) => entry !== "" && !hasSegmentIn(entry, rebuildable));
+    .filter(
+      (entry) =>
+        entry !== "" &&
+        !entry.split("/").some((segment) => rebuildable.includes(segment))
+    );
 
   const holdsListedEntries = (folder: string) =>
     entries.some((entry) => entry !== folder && entry.startsWith(folder));

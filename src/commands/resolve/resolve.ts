@@ -9,29 +9,11 @@ import { readOrigin } from "@/github/github.ts";
 import { knownCheckouts, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
-/**
- * The repository that holds a directory, with null values when the directory is not in a repository. `origin` is the name with owner of the
- * GitHub repository that the `origin` remote names, in lowercase, or null for a repository without a GitHub `origin`.
- */
-export interface ResolvedDir {
-  dir: string;
-  root: string | null;
-  name: string | null;
-  origin: string | null;
-  owner: string | null;
-}
-
 const resolveDir = async (all: readonly OvnfsCheckout[], dir: string) => {
   const root = await repoRoot(sourceDirOf(all, expandHome(dir)));
 
   if (root === null) {
-    return {
-      dir,
-      name: null,
-      origin: null,
-      owner: null,
-      root: null,
-    } satisfies ResolvedDir;
+    return { dir, name: null, origin: null, owner: null, root: null };
   }
 
   const { github } = await readOrigin(root);
@@ -39,13 +21,15 @@ const resolveDir = async (all: readonly OvnfsCheckout[], dir: string) => {
   const origin = github === null ? null : repoKey(github);
   const owner = github?.owner ?? null;
 
-  return { dir, name, origin, owner, root } satisfies ResolvedDir;
+  return { dir, name, origin, owner, root };
 };
 
 /**
  * `resolve <dir>...`: for each directory, the root and name of its repository, and the GitHub owner and origin. A leading `~` is the home
  * directory, and `dir` gives the directory as passed. Each distinct directory resolves once, at most 8 at the same time.
- * A dir in an ovnfs checkout gives the main checkout of the folder that ovnfs opened the checkout on.
+ * A dir in an ovnfs checkout gives the main checkout of the folder that ovnfs opened the checkout on. A directory in no repository gives null
+ * values. `origin` is the name with owner of the GitHub repository that the `origin` remote names, in lowercase, or null for a repository
+ * without a GitHub `origin`.
  *
  * @param args - The arguments of the command, which hold the directories to resolve.
  * @returns An object with `repos`, which holds one resolved repository for each directory in the order of the arguments.

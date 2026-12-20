@@ -3,11 +3,7 @@ import { parseArgs } from "node:util";
 
 import { loadConfig } from "@/config/config.ts";
 import { worktreeOwner, worktreeRoot } from "@/config/paths/paths.ts";
-import type {
-  WorktreeKind,
-  WorktreeOwner,
-  WorktreeRoot,
-} from "@/config/paths/paths.ts";
+import type { WorktreeRoot } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
 import { fetchOrigin, gitAt, lines } from "@/git/git.ts";
@@ -27,56 +23,10 @@ import {
 } from "@/ovnfs/ovnfs.ts";
 import type { CheckoutHead } from "@/ovnfs/ovnfs.ts";
 
-/** An open pull request of the repository. */
-export interface PullRequest {
-  number: number;
-  title: string;
-  branch: string;
-  fork: boolean;
-}
-
-/**
- * A worktree of the repository. `owner` tells who owns it: `tern` for a managed worktree (a linked worktree at `<root>/<repo>/<slug>` or a
- * managed checkout), `omp` for an omp-owned worktree (elsewhere in the omp worktree root), and null for a worktree that is not in the worktree
- * root. `managed` is true for a managed worktree. `main` is true for the main checkout. `kind` is null for the main checkout, `linked` for each
- * other git worktree and `checkout` for a managed checkout.
- */
-export interface BranchWorktree {
-  branch: string | null;
-  path: string;
-  main: boolean;
-  managed: boolean;
-  owner: WorktreeOwner;
-  kind: WorktreeKind | null;
-}
-
-interface DatedBranch {
-  date: number;
-  name: string;
-}
-
-/** The branch picker data of a repository. `prsFailed` is true when `gh pr list` failed, and false offline and when `origin` is not a GitHub repository. */
-export interface BranchesResult {
-  repo: string;
-  name: string;
-  default: string;
-  branches: string[];
-  prs: PullRequest[];
-  prsFailed: boolean;
-  worktrees: BranchWorktree[];
-  warnings: string[];
-}
-
-interface OpenPullRequests {
-  failed: boolean;
-  prs: PullRequest[];
-}
-
 const REMOTE_PREFIX = "refs/remotes/origin/";
 const LOCAL_PREFIX = "refs/heads/";
 
-/** Reads `git for-each-ref --format='%(committerdate:unix) %(refname)'` lines as branch names with dates, without `origin/HEAD`. */
-export const parseDatedRefs = (output: string) =>
+const parseDatedRefs = (output: string) =>
   lines(output)
     .map((line) => {
       const space = line.indexOf(" ");
@@ -105,7 +55,10 @@ const listBranches = async (root: string, originPresent: boolean) => {
   return parseDatedRefs(output);
 };
 
-const mergeBranches = (dated: DatedBranch[], heads: CheckoutHead[]) => {
+const mergeBranches = (
+  dated: { date: number; name: string }[],
+  heads: CheckoutHead[]
+) => {
   const known = new Set(dated.map((branch) => branch.name));
 
   const extra = heads.flatMap((head) =>
@@ -165,11 +118,18 @@ const openPullRequests = async (repoRef: GithubRepoRef, warnings: string[]) => {
       number: pr.number,
       title: pr.title,
     })),
-  } satisfies OpenPullRequests;
+  };
 };
 
 /**
  * `branches --repo <dir> [--offline]`: the branches, open pull requests and worktrees of the repository that holds `dir`. `--offline` reads only local refs: no fetch and no pull requests.
+ * `prsFailed` is true when `gh pr list` failed, and false offline and when `origin` is not a GitHub repository.
+ *
+ * Each worktree has an `owner`: `tern` for a managed worktree (a linked worktree at `<root>/<repo>/<slug>` or a managed checkout), `omp` for an
+ * omp-owned worktree (elsewhere in the omp worktree root), and null for a worktree that is not in the worktree root. `managed` is true for a
+ * managed worktree. `main` is true for the main checkout. `kind` is null for the main checkout, `linked` for each other git worktree and
+ * `checkout` for a managed checkout.
+ *
  * A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. The managed checkouts come after the git worktrees, sorted by path,
  * and the branch of each one that the main checkout and `origin` do not have is in `branches` at the date of its HEAD. No fetch runs in a checkout.
  *
@@ -236,5 +196,5 @@ export const run = async (args: string[]) => {
     repo: root,
     warnings: warningLines,
     worktrees: listedWorktrees(wtRoot, root, repoWorktrees, heads),
-  } satisfies BranchesResult;
+  };
 };

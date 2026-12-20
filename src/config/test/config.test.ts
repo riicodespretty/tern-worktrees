@@ -9,7 +9,7 @@ import {
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { useHome } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -79,8 +79,8 @@ const failure = () => {
 };
 
 describe(loadConfig, () => {
-  const repo = useRepo("plain");
-  const file = () => path.join(repo.home, "plugin-data", "config.json");
+  const user = useHome();
+  const file = () => path.join(user.home, "plugin-data", "config.json");
 
   it("gives fresh defaults without a file", () => {
     const config = loadConfig();
@@ -88,7 +88,7 @@ describe(loadConfig, () => {
     config.issueBranch.fixLabels.push("x");
     expect(loadConfig()).toStrictEqual({
       ...DEFAULTS,
-      cloneRoot: path.join(repo.home, "Developer"),
+      cloneRoot: path.join(user.home, "Developer"),
     });
   });
 
@@ -116,13 +116,13 @@ describe(loadConfig, () => {
       { rebuildable: { "me/app": ["dist", ".cache"] } },
     ],
   ])("reads %j", (value, expected) => {
-    repo.config(value);
+    user.config(value);
     expect(JSON.stringify(loadConfig())).toBe(
       JSON.stringify({
         ...DEFAULTS,
-        cloneRoot: path.join(repo.home, "Developer"),
+        cloneRoot: path.join(user.home, "Developer"),
         ...expected,
-      }).replaceAll("$H", repo.home)
+      }).replaceAll("$H", user.home)
     );
   });
 
@@ -195,7 +195,7 @@ describe(loadConfig, () => {
   });
 
   it("finds the lists of a repository without case, and none for an unknown one", () => {
-    repo.config({
+    user.config({
       rebuildable: { "Me/App": ["dist"] },
       setup: { "me/app": ["a"] },
     });
@@ -213,7 +213,7 @@ describe(loadConfig, () => {
 });
 
 describe("paths", () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
   it("reads an empty env var as unset, and HOME at call time", () => {
     vi.stubEnv("X_SET", "v");
@@ -221,7 +221,7 @@ describe("paths", () => {
     expect([envVar("X_SET"), envVar("X_EMPTY"), userHome()]).toStrictEqual([
       "v",
       undefined,
-      repo.home,
+      user.home,
     ]);
     vi.stubEnv("HOME", "");
     expect(userHome()).toBe(homedir());
@@ -243,7 +243,7 @@ describe("paths", () => {
     }
 
     expect([ternWtHome(), pluginData()]).toStrictEqual([
-      home.replace("$H", repo.home),
+      home.replace("$H", user.home),
       data,
     ]);
   });
@@ -265,7 +265,7 @@ describe("paths", () => {
       }
 
       expect(pluginData()).toBe(
-        path.join(dir.replace("$H", repo.home), "plugin-data", "tern-worktrees")
+        path.join(dir.replace("$H", user.home), "plugin-data", "tern-worktrees")
       );
     }
   );
@@ -276,14 +276,14 @@ describe("paths", () => {
     ["~other/a", "~other/a"],
     ["/a/~/b", "/a/~/b"],
   ])("expands %j to %j", (target, expected) => {
-    expect(expandHome(target)).toBe(expected.replace("$H", repo.home));
+    expect(expandHome(target)).toBe(expected.replace("$H", user.home));
   });
 
   it("resolves links, also of paths that are not on disk, and compares whole segments", () => {
-    const real = path.join(repo.home, "real");
+    const real = path.join(user.home, "real");
     mkdirSync(path.join(real, "a"), { recursive: true });
-    symlinkSync(real, path.join(repo.home, "link"));
-    const link = path.join(repo.home, "link");
+    symlinkSync(real, path.join(user.home, "link"));
+    const link = path.join(user.home, "link");
     expect(realpathOfExistingPart(path.join(link, "a", "new", "x"))).toBe(
       path.join(realpathOfExistingPart(real), "a", "new", "x")
     );
@@ -291,13 +291,13 @@ describe("paths", () => {
       isUnder(path.join(link, "a", "new"), real),
       isUnder(real, link),
       isUnder(`${real}-other`, real),
-      isUnder(repo.home, real),
+      isUnder(user.home, real),
       isUnder("/x", "/"),
     ]).toStrictEqual([true, true, false, false, true]);
   });
 
   it("makes a missing tern-wt folder with mode 700 only for a folder in it", () => {
-    const home = path.join(repo.home, "fresh", "tern-wt");
+    const home = path.join(user.home, "fresh", "tern-wt");
     vi.stubEnv("TERN_WT_HOME", home);
     makeTernWtHome(`${home}-other/x`);
     expect(existsSync(path.dirname(home))).toBeFalsy();
@@ -337,21 +337,21 @@ describe("paths", () => {
   });
 
   it("owns a worktree through a link of the root", () => {
-    mkdirSync(path.join(repo.home, "real", "app", "fx"), { recursive: true });
-    symlinkSync(path.join(repo.home, "real"), path.join(repo.home, "link"));
+    mkdirSync(path.join(user.home, "real", "app", "fx"), { recursive: true });
+    symlinkSync(path.join(user.home, "real"), path.join(user.home, "link"));
     expect(
       worktreeOwner(
-        { dir: path.join(repo.home, "link"), omp: true },
+        { dir: path.join(user.home, "link"), omp: true },
         "/src/app",
-        path.join(repo.home, "real", "app", "fx")
+        path.join(user.home, "real", "app", "fx")
       )
     ).toBe("tern");
   });
 });
 
 describe(ompRootDir, () => {
-  const repo = useRepo("plain");
-  const at = (text: string) => text.replaceAll("$H", repo.home);
+  const user = useHome();
+  const at = (text: string) => text.replaceAll("$H", user.home);
 
   const rootWith = (base: string | null, env: string, onDisk = "") => {
     for (const pair of env.split(";").filter(Boolean)) {
@@ -458,7 +458,7 @@ describe(ompRootDir, () => {
 });
 
 describe(worktreeRoot, () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
   it("uses TERN_WT_HOME, else the omp root, else ~/.tern-wt", async () => {
     const omp = fakeTool("omp", (_args, cwd) => ({
@@ -466,7 +466,7 @@ describe(worktreeRoot, () => {
     }));
 
     await expect(worktreeRoot()).resolves.toStrictEqual({
-      dir: path.join(repo.home, "tern-wt", "worktrees"),
+      dir: path.join(user.home, "tern-wt", "worktrees"),
       omp: false,
     });
     vi.stubEnv("TERN_WT_HOME", "");
@@ -474,10 +474,10 @@ describe(worktreeRoot, () => {
       dir: "/omp-base",
       omp: true,
     });
-    vi.stubEnv("TERN_WT_OMP", path.join(repo.home, "missing"));
+    vi.stubEnv("TERN_WT_OMP", path.join(user.home, "missing"));
     vi.stubEnv("PATH", "");
     await expect(worktreeRoot()).resolves.toStrictEqual({
-      dir: path.join(repo.home, ".tern-wt", "worktrees"),
+      dir: path.join(user.home, ".tern-wt", "worktrees"),
       omp: false,
     });
     expect(omp.calls).toStrictEqual([["config", "list", "--json"]]);
@@ -503,7 +503,7 @@ describe(worktreeRoot, () => {
     const message =
       "omp config list failed: boom; the omp worktree root is unknown";
 
-    await expect(repo.cli("list")).resolves.toStrictEqual({
+    await expect(user.cli("list")).resolves.toStrictEqual({
       code: 1,
       json: { error: { code: "omp_failed", message } },
       stderr: `${message}\n`,

@@ -81,27 +81,22 @@ export const mainCheckoutOf = (layout: Layout) => {
 export const repoRoot = async (dir: string) =>
   mainCheckoutOf(await readLayout(dir));
 
-/** Like {@link repoRoot}, but throws `not_a_repo` when it gives null. */
-export const requireRepoRoot = async (dir: string) => {
-  const root = await repoRoot(dir);
-
-  if (root === null) {
+const inRepo = <T>(dir: string, value: T | null) => {
+  if (value === null) {
     throw new CliError("not_a_repo", `${dir} is not in a git repository`);
   }
 
-  return root;
+  return value;
 };
 
-/** The position of a folder in its repository: the top of the main checkout, the top of a linked worktree, or a different folder in the repository. */
-export type CheckoutRole = "main" | "linked" | "inside";
+/** Like {@link repoRoot}, but throws `not_a_repo` when it gives null. */
+export const requireRepoRoot = async (dir: string) =>
+  inRepo(dir, await repoRoot(dir));
 
-/** A folder in a repository with a checkout: `main` is the main checkout, as git reports it. */
-export interface Checkout {
-  main: string;
-  role: CheckoutRole;
-}
-
-/** The main checkout and the {@link CheckoutRole} of `dir`, or null where {@link repoRoot} is null. It compares real paths. */
+/**
+ * The main checkout (`main`, as git reports it) and the role of `dir`, or null where {@link repoRoot} is null. The role is `main` for the top
+ * of the main checkout, `linked` for the top of a linked worktree, and `inside` for a different folder in the repository. It compares real paths.
+ */
 export const checkoutAt = async (dir: string) => {
   const layout = await readLayout(dir);
   const main = mainCheckoutOf(layout);
@@ -111,29 +106,15 @@ export const checkoutAt = async (dir: string) => {
   }
 
   const realDir = realpathSync(dir);
+  const top = layout.topLevel === realDir;
+  const role = main === realDir ? "main" : "linked";
 
-  if (layout.topLevel !== realDir) {
-    return { main, role: "inside" } satisfies Checkout;
-  }
-
-  const checkout: Checkout = {
-    main,
-    role: main === realDir ? "main" : "linked",
-  };
-
-  return checkout;
+  return { main, role: top ? role : ("inside" as const) };
 };
 
 /** Like {@link checkoutAt}, but throws `not_a_repo` when it gives null. */
-export const requireCheckoutAt = async (dir: string) => {
-  const checkout = await checkoutAt(dir);
-
-  if (checkout === null) {
-    throw new CliError("not_a_repo", `${dir} is not in a git repository`);
-  }
-
-  return checkout;
-};
+export const requireCheckoutAt = async (dir: string) =>
+  inRepo(dir, await checkoutAt(dir));
 
 const readText = (file: string) => {
   try {

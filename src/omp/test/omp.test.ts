@@ -1,7 +1,7 @@
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { useHome } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -14,10 +14,10 @@ import {
 } from "@/omp/omp.ts";
 
 describe("omp", () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
   const makeBin = () => {
-    const bin = path.join(repo.home, "bin");
+    const bin = path.join(user.home, "bin");
     mkdirSync(path.join(bin, "dir"), { recursive: true });
     writeFileSync(path.join(bin, "tool"), "#!/bin/sh\n", { mode: 0o755 });
     writeFileSync(path.join(bin, "plain"), "");
@@ -60,12 +60,12 @@ describe("omp", () => {
     "reads the omp settings of %s in the folder",
     async (stdout, base, clone) => {
       const omp = fakeTool("omp", () => ({ stdout }));
-      await expect(ompSettings(repo.root)).resolves.toStrictEqual({
+      await expect(ompSettings(user.home)).resolves.toStrictEqual({
         omp: process.env.TERN_WT_OMP,
         settings: { base, clone },
         warning: null,
       });
-      expect(omp.cwds).toStrictEqual([repo.root]);
+      expect(omp.cwds).toStrictEqual([user.home]);
     }
   );
 
