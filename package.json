@@ -6,7 +6,7 @@
   },
   "type": "module",
   "scripts": {
-    "prepare": "vp config",
+    "prepare": "vp config && vale sync",
     "fmt:luau": "stylua .",
     "check:luau": "stylua --check . && sh scripts/check-luau.sh",
     "test:luau": "sh -c 'for f in test/luau/*.test.luau; do lune run \"$f\" || exit 1; done'",

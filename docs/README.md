@@ -291,7 +291,7 @@ The fake `tern.kv.set` stores a JSON copy of the value, as Tern does, so two win
 
 Homebrew has only lune 0.10.5. Install lune 0.11.0 from the `v0.11.0` release of `lune-org/lune`. Unzip the asset for your platform. Put the `lune` binary on your `PATH`.
 
-`tern plugin types types` refreshes `types/tern.d.luau`. The file in the repository comes from Tern 0.9.40, the minimum Tern of the plugin.
+`vp run check:luau` downloads `types/tern.d.luau` from the `v1.0.0` tag of `stencil-hq/tern` when the file is missing. The file is not in the repository. To get it again, delete it. The minimum Tern of the plugin is 0.9.40.
 
 Tern loads a linked plugin again when a file in its folder changes. Each load drops each pending `cx:pick` and `cx:prompt`: its callback does not run, so the step that waits on it does not start. Thus the plugin code and the Luau tests write no file into the plugin folder. `vp run test.mutation` writes `.stryker-tmp/` and `reports/` in the repository, so a Tern window that has this repository as a linked plugin loads the plugin again and again during a mutation run. For a live test during a mutation run, link a copy of the repository without `.stryker-tmp/` and `reports/`.
 

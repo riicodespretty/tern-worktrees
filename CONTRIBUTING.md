@@ -169,7 +169,7 @@ The Luau lint rules match the Ultracite rules where a Luau tool has a counterpar
 | `max-lines` 500 | 500 code lines for each Luau file in `scripts/check-luau.sh`, with no list of exceptions. A code line is not blank and does not start with `--`. |
 | Each variable is used, no local hides a variable of the same name, and no block is empty | `selene` rules `unused_variable`, `shadowing`, `empty_if` and `empty_loop` |
 | No global | `selene` rules `global_usage` and `unscoped_variables` |
-| The type check of `vp check` | `luau-lsp analyze` with `types/tern.d.luau`, and each lint of luau-lsp as an error: `.luaurc` sets `"*": true` and `lintErrors` |
+| The type check of `vp check` | `luau-lsp analyze` with `types/tern.d.luau` (downloaded from Tern `v1.0.0`), and each lint of luau-lsp as an error: `.luaurc` sets `"*": true` and `lintErrors` |
 
 `selene.toml` holds the `selene` rules, and `tern.yml` gives `selene` the `tern` global. No Luau tool has a cognitive-complexity rule. StyLua formats the Luau files with the settings of `stylua.toml`: `vp run fmt:luau` formats each file.
 

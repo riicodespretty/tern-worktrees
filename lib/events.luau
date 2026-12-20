@@ -97,7 +97,7 @@ local function install()
 		after_pane_work(cx, ev.pane)
 	end)
 
-	tern.on("pane_closed", function(ev: PaneEvent, _cx: WindowCx)
+	tern.on("pane_closed", function(ev: { pane: number }, _cx: WindowCx)
 		cwdOfPane[ev.pane] = nil
 	end)
 
