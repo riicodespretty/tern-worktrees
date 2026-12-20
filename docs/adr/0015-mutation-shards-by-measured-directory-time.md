@@ -212,7 +212,7 @@ Since commit `938f6f0`, data that one mutation cannot make endless limits each o
 - `sourceDirOf` of `ovnfs.ts` does at most one step for each checkout of the list.
 - `holdCheckout` of `checkout-place.ts` gives the text of the stale lock that it removed to its next try.
 
-The change of `holdCheckout` changes its behavior. When the stale lock that it removed comes back with the same text, it gives `path_conflict` and does not remove that lock again.
+The change of `holdCheckout` changes its behavior. When the stale lock that it tried to remove is there again with the same text, it gives `path_conflict` and does not remove that lock again.
 
 A change of a loop to recursion does not help. Stryker stops a mutant that runs a statement many more times than the dry run did (its hit limit), and it reports that mutant as `Timeout` too.
 

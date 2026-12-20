@@ -260,7 +260,7 @@ const lockFolder = (uid: () => number) => {
  * This process writes its lock text to a draft file and links the lock file to the draft, so no reader sees a lock without its text. It removes a
  * stale lock one time: it moves the lock aside and removes it there when it still holds the text it read. A different text is the lock of a
  * second `create` that got the stale lock first, so it puts that lock back, and throws `path_conflict` when a third `create` got the lock before
- * the put-back. When the lock that it removed comes back with the same text, it throws `path_conflict` and does not remove it again. A lock that
+ * the put-back. When the lock that it tried to remove is there again with the same text, it throws `path_conflict` and does not remove it again. A lock that
  * goes away while this process reads or moves it lets it try again. It removes the lock at the end only when the lock holds the text of this
  * process, and does nothing when the lock file is gone.
  *
