@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -21,11 +21,6 @@ import {
   gitCalls,
   useWorktrees,
 } from "@/commands/remove/test/linked.fixture.ts";
-
-const USAGE = 129;
-
-const REFTABLE =
-  spawnSync("/usr/bin/git", ["refs", "migrate", "-h"]).status === USAGE;
 
 const UUID = "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c";
 const OTHER_UUID = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
@@ -278,15 +273,18 @@ describe("remove: the trash folder", () => {
     });
   });
 
-  const formats: [string, string[], number][] = [
+  it.for([
     ["files", ["rev-parse", "HEAD"], 0],
     ["reftable", ["refs", "migrate", "--ref-format=reftable"], 1],
-  ];
-
-  it.each(REFTABLE ? formats : formats.slice(0, 1))(
+  ] satisfies [string, string[], number][])(
     "deletes a merged branch with no warning with the %s ref format, and asks git for the moved HEAD only when its file names a ref",
-    async (_format, setup, reads) => {
-      await repo.git(...setup);
+    async ([, setup, reads], { skip }) => {
+      const formatted = await repo
+        .git(...setup)
+        .then(() => true)
+        .catch(() => false);
+
+      skip(!formatted, "git cannot use this ref format");
       const dir = await add();
 
       await expect(remove(dir)).resolves.toStrictEqual(removed());
