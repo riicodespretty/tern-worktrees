@@ -120,7 +120,7 @@ export const copyTemplate = async (template: TemplateName) => {
 
   const env = {
     ...Object.fromEntries(leaky.map((name) => [name, undefined])),
-    GIT_CEILING_DIRECTORIES: process.cwd(),
+    GIT_CEILING_DIRECTORIES: path.dirname(process.cwd()),
     GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
     GIT_EXEC_PATH: path.join(templates, "git-core"),
     GIT_CONFIG_NOSYSTEM: "1",

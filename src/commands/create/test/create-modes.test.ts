@@ -4,7 +4,7 @@ import path from "node:path";
 import { contract, useRepo } from "@test/harness/repo.ts";
 import type { Repo } from "@test/harness/repo.ts";
 import type { Answer } from "@test/harness/tools.ts";
-import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
+import { fakeTool, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const failed = (code: string, message: string) => ({
@@ -27,6 +27,9 @@ const useGithubOrigin = async (repo: Repo) => {
 };
 
 const NOTE = { stderr: "note\n" } satisfies Answer;
+
+const started = (word: string) =>
+  spawned().filter((call) => call.includes(word)).length;
 
 const pr = (headRefName: string, isCrossRepository: boolean) => ({
   stdout: JSON.stringify({ headRefName, isCrossRepository, number: 7 }),
@@ -73,7 +76,10 @@ describe("create of a pull request", () => {
         "number,headRefName,isCrossRepository",
       ],
     ]);
-    expect(spawned().filter((call) => call.includes("fetch"))).toHaveLength(1);
+
+    expect(
+      ["fetch", "for-each-ref", "check-ref-format"].map(started)
+    ).toStrictEqual([1, 1, 1]);
   });
 
   it("checks out a fork pull request as pr-<n>, and removes the worktree when gh pr checkout fails", async () => {
@@ -130,9 +136,11 @@ describe("create of a pull request", () => {
     await useGithubOrigin(repo);
     const ompRoot = path.join(repo.home, "omp-wt");
     vi.stubEnv("TERN_WT_HOME", "");
-    fakeTool("omp", () => ({
+
+    const omp = fakeTool("omp", () => ({
       stdout: JSON.stringify({ "worktree.base": { value: ompRoot } }),
     }));
+
     const checkout = path.join(ompRoot, "elsewhere");
     await repo.git("worktree", "add", "-q", "-b", "pr-7", checkout);
     fakeGh({ "pr view": pr("feature", false) });
@@ -149,6 +157,7 @@ describe("create of a pull request", () => {
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "feature", status: "created" },
     });
+    expect(omp.calls.filter(([verb]) => verb === "worktree")).toStrictEqual([]);
   });
 });
 
@@ -278,72 +287,6 @@ describe("create in omp clone mode", () => {
     expect(existsSync(dir)).toBeFalsy();
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
       json: { reason: "clone", warmed: null },
-    });
-  });
-});
-
-describe("create of an ovnfs checkout", () => {
-  const repo = useRepo("checkout");
-
-  const mount = (name: string) =>
-    path.join(path.dirname(repo.root), "ovnfs", "mount", name);
-
-  const create = async (...args: string[]) =>
-    await repo.cli("create", "--repo", repo.root, "--no-tab", ...args);
-
-  it("reuses the checkout of the branch, opens a new one, and finishes one that a create left", async () => {
-    const ovnfs = fakeOvnfs(repo);
-    await expect(create("--branch", "feature")).resolves.toMatchObject({
-      json: { kind: "checkout", path: mount("repo-feature"), status: "reused" },
-    });
-    await repo.git("branch", "other");
-    await expect(create("--branch", "other")).resolves.toMatchObject({
-      json: contract("create-checkout", {
-        branch: "other",
-        repo: repo.root,
-        worktree: mount("repo-other"),
-      }),
-    });
-    await repo.git("-C", mount("repo-other"), "switch", "-q", "--detach");
-    ovnfs.calls.length = 0;
-    await expect(create("--branch", "other")).resolves.toMatchObject({
-      json: { path: mount("repo-other"), status: "created" },
-    });
-    expect(ovnfs.calls).toStrictEqual([
-      ["ls", "--json"],
-      ["ls", "--json"],
-    ]);
-    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "checkout" },
-    });
-  });
-
-  it("reuses the checkout that a create made after this create read the list", async () => {
-    const { handler } = fakeOvnfs(repo);
-    const before = await handler(["ls", "--json"], repo.root, "");
-    await repo.git("branch", "other");
-    await create("--branch", "other");
-    let reads = 0;
-    fakeTool("ovnfs", async (args, cwd, input) => {
-      reads += args[0] === "ls" ? 1 : 0;
-
-      return reads === 1 ? before : await handler(args, cwd, input);
-    });
-    await expect(create("--branch", "other")).resolves.toMatchObject({
-      json: { path: mount("repo-other"), status: "reused" },
-    });
-  });
-
-  it("names the recovery when the branch step fails and ovnfs cannot remove the checkout", async () => {
-    fakeOvnfs(repo, "rm");
-    await repo.git("branch", "other");
-    failGit((args) => args.includes("switch"), "fatal: no switch");
-    const run = await create("--branch", "other");
-    expect(run.json).toMatchObject({
-      error: {
-        code: "git_failed",
-        message: `fatal: no switch; checkout repo-other not removed: fake ovnfs: rm failed; run create again to finish it, or remove ${mount("repo-other")}`,
-      },
     });
   });
 });

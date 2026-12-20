@@ -91,6 +91,7 @@ describe("create", () => {
   ])(
     "makes the worktree of %s with the upstream of git worktree add, starts warm, then reuses it",
     async (_name, branch, flags, upstream, start) => {
+      rmSync(path.join(repo.home, "tern-wt"), { recursive: true });
       await repo.git("branch", "local", "HEAD");
       await pushCommit();
       await pushOnly("feature/x");
@@ -272,13 +273,26 @@ describe("create", () => {
     );
   });
 
-  it("starts no warm and makes no pool with the key pool false", async () => {
+  it("starts no warm, no pool and no ps with the key pool false", async () => {
     repo.config({ pool: false });
     await create("--branch", "p", "--new");
     expect(background()).toStrictEqual([]);
+    expect(spawned().filter(([name]) => name === "ps")).toStrictEqual([]);
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
       json: { reason: "off", warmed: null },
     });
+  });
+
+  it("makes the pool at origin/HEAD when HEAD has a commit that is not pushed", async () => {
+    rmSync(path.join(repo.home, "tern-wt"), { recursive: true });
+    await repo.git("commit", "-q", "--allow-empty", "-m", "local");
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { reason: "created", warmed: pool() },
+    });
+    await expect(at(pool(), "rev-parse", "HEAD")).resolves.toBe(
+      await at(repo.root, "rev-parse", "origin/HEAD")
+    );
+    expect(modeOf(path.join(repo.home, "tern-wt"))).toBe("700");
   });
 
   it("moves the pool to the new origin/HEAD", async () => {
@@ -417,7 +431,11 @@ describe("create without origin", () => {
     );
 
     expect(run.json).toMatchObject({ branch: "n", status: "created" });
-    expect(spawned().some((call) => call.includes("fetch"))).toBeFalsy();
+    expect(
+      spawned().filter((call) =>
+        ["fetch", "--show-current", "--get"].some((word) => call.includes(word))
+      )
+    ).toStrictEqual([]);
     const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "n");
     await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
       await repo.git("rev-parse", "base")
@@ -448,10 +466,7 @@ describe("create without origin", () => {
         "--new",
         "--no-tab"
       )
-    ).resolves.toMatchObject({
-      code: 1,
-      json: { error: { code: "git_failed" } },
-    });
+    ).resolves.toMatchObject(failed("git_failed", "fatal: invalid reference:"));
   });
 
   it("warms a pool at the HEAD of the main checkout", async () => {

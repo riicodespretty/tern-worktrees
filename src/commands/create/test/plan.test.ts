@@ -1,144 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { CreateFacts, ListedWorktree } from "@/commands/create/facts.ts";
+import type { ListedWorktree } from "@/commands/create/facts.ts";
 import { planCreate } from "@/commands/create/plan.ts";
-import type { AddSpec, CreatePlan, Placed } from "@/commands/create/plan.ts";
-import type { Config } from "@/config/config.ts";
-import type { Step } from "@/core/plan.ts";
+import { MAIN, outcome } from "@/commands/create/test/plan.fixture.ts";
+import type { Row } from "@/commands/create/test/plan.fixture.ts";
 import { CliError } from "@/core/proc/proc.ts";
-
-type Row = Omit<Partial<CreateFacts>, "target"> & {
-  target?: Partial<CreateFacts["target"]>;
-  relocate?: boolean;
-  poolOn?: boolean;
-};
-
-const MAIN: ListedWorktree = {
-  atTarget: false,
-  branch: "main",
-  head: "",
-  locked: null,
-  main: true,
-  owner: null,
-  path: "/r",
-  prunable: false,
-};
-
-const BASE: CreateFacts = {
-  checkouts: [],
-  clone: null,
-  commonDir: "/r/.git",
-  defaultBranch: "main",
-  fetchWarning: null,
-  gitmodules: false,
-  local: true,
-  managed: [],
-  ompPrHeadRef: null,
-  origin: { github: null, present: true },
-  ovnfs: null,
-  pool: null,
-  refCommits: new Map([
-    ["origin/b", "c2"],
-    ["origin/main", "c1"],
-  ]),
-  remote: false,
-  root: "/r",
-  target: {
-    branch: "b",
-    forkPr: null,
-    isNew: false,
-    ompPrBranch: null,
-    path: "/w/r/b",
-    pr: null,
-  },
-  targetTaken: false,
-  validName: true,
-  warnings: [],
-  worktrees: [MAIN],
-  wtRoot: { dir: "/w", omp: false },
-};
-
-const CONFIG = {
-  checkout: "auto",
-  cloneRoot: "/c",
-  hotkeys: { new: [] },
-  issueBranch: { fixLabels: [] },
-  pool: true,
-  rebuildable: {},
-  setup: {},
-  teardown: "worktree",
-} satisfies Config;
-
-const stepText = (step: Step) => {
-  const at = step.cwd === undefined ? "" : `(${step.cwd}) `;
-
-  return `${at}${step.tool} ${step.args.join(" ")}`;
-};
-
-const line = (step: Step) =>
-  step.undo === undefined
-    ? stepText(step)
-    : `${stepText(step)} | undo ${stepText(step.undo)}`;
-
-const placedLine = (placed: Placed) =>
-  `${placed.status} ${placed.owner} ${placed.kind} ${placed.branch} ${placed.path} [${placed.carried.join(",")}]`;
-
-const specLine = (spec: AddSpec) =>
-  `spec ${spec.start} new=${spec.newBranch} detach=${spec.detach} track=${spec.track}`;
-
-const summary = (plan: CreatePlan) => {
-  if (plan.via === "reuse") {
-    return [placedLine(plan.placed)];
-  }
-
-  if (plan.via === "relocate") {
-    return [
-      `relocate ${plan.existing.path}`,
-      ...plan.again.steps.map((step) => `again ${line(step)}`),
-      `again fallback ${plan.again.fallback?.map(line).join("; ") ?? "null"} background ${plan.again.background.length}`,
-      placedLine(plan.placed),
-    ];
-  }
-
-  const prune = plan.prune.map((step) => `prune ${line(step)}`);
-
-  if (plan.via === "omp") {
-    return [
-      ...prune,
-      `omp ${plan.omp}`,
-      specLine(plan.spec),
-      placedLine(plan.placed),
-    ];
-  }
-
-  if (plan.via === "checkout") {
-    return [
-      ...prune,
-      `checkout ${plan.bin} ${plan.name} left=${plan.left}`,
-      specLine(plan.spec),
-    ];
-  }
-
-  return [
-    ...prune,
-    ...plan.plan.steps.map((step) => `step ${line(step)}`),
-    ...(plan.plan.fallback ?? []).map((step) => `fallback ${line(step)}`),
-    ...plan.plan.background.map((step) => `background ${line(step)}`),
-    placedLine(plan.plan.result),
-  ];
-};
-
-const outcome = ({ relocate = false, poolOn = true, target, ...over }: Row) => {
-  const facts = { ...BASE, ...over, target: { ...BASE.target, ...target } };
-
-  try {
-    return summary(
-      planCreate({ relocate }, { ...CONFIG, pool: poolOn }, facts)
-    );
-  } catch (error) {
-    return error;
-  }
-};
 
 const worktree = (over: Partial<ListedWorktree>) => ({
   ...MAIN,
@@ -336,6 +202,27 @@ const ROWS: [string, Row, unknown][] = [
     ],
   ],
   [
+    "a new branch with no origin and a pool at the commit of the main checkout",
+    {
+      local: false,
+      origin: { github: null, present: false },
+      pool: { head: "c5", path: POOL_DIR },
+      target: { isNew: true },
+      worktrees: [
+        worktree({ branch: "x", head: "c9" }),
+        { ...MAIN, head: "c5" },
+      ],
+    },
+    [
+      CLAIM,
+      `step git -C /w/r/b branch b main | ${UNDO_BRANCH}`,
+      ON_B,
+      "fallback git -C /r worktree add -b b -- /w/r/b main",
+      WARM,
+      CREATED,
+    ],
+  ],
+  [
     "a local branch with a pool at its commit",
     { pool: { head: "c2", path: POOL_DIR } },
     [
@@ -442,6 +329,16 @@ const ROWS: [string, Row, unknown][] = [
     [ADD, WARM, CREATED],
   ],
   [
+    "an omp worktree of a different branch for a pull request",
+    { target: samePr, worktrees: [MAIN, { ...omp, branch: "x" }] },
+    [ADD, WARM, CREATED],
+  ],
+  [
+    "a detached omp worktree for a branch that is not a pull request",
+    { worktrees: [MAIN, { ...omp, branch: null }] },
+    [ADD, WARM, CREATED],
+  ],
+  [
     "a pr-<n> worktree outside the omp root",
     { target: samePr, worktrees: [MAIN, { ...omp, owner: "tern" }] },
     [ADD, WARM, CREATED],
@@ -496,7 +393,10 @@ const ROWS: [string, Row, unknown][] = [
     "a name of a checkout on a different branch",
     {
       checkouts: [taken],
-      managed: [{ ...left, branch: "c" }],
+      managed: [
+        { ...left, branch: "c" },
+        { ...left, path: "/m/x" },
+      ],
       ovnfs: "/bin/ovnfs",
     },
     new CliError(

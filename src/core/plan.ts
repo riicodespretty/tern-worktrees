@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { CliError, detach, tool } from "@/core/proc/proc.ts";
+import { detach, tool } from "@/core/proc/proc.ts";
 import type { ErrorCode } from "@/core/proc/proc.ts";
 import { findExecutable } from "@/omp/omp.ts";
 
@@ -16,7 +16,7 @@ const PROGRAMS = {
 
 /**
  * One process of a plan: the tool, its arguments, its folder and the error code of its failure. When it fails with `retry.when` in its
- * error output, it runs one more time with `retry.args`. `undo` reverses it when a subsequent step of its list fails.
+ * error output, it runs one more time with `retry.args`. `undo` reverses it when a subsequent step of its list fails. An undo runs one time.
  */
 export interface Step {
   tool: keyof typeof PROGRAMS;
@@ -27,11 +27,14 @@ export interface Step {
   undo?: Step;
 }
 
+/** A process that a plan starts and does not wait for, so it has no error code. */
+export type BackgroundStep = Pick<Step, "tool" | "args" | "cwd">;
+
 /** What a mutating command does: `steps` in order, else `fallback` when a step fails, and last `background` without a wait. */
 export interface Plan<R> {
   steps: Step[];
   fallback: Step[] | null;
-  background: Step[];
+  background: BackgroundStep[];
   result: R;
 }
 
@@ -55,14 +58,9 @@ const runStep = async (step: Step) => {
 const undoSteps = async (done: Step[]) => {
   for (const { undo } of done.toReversed()) {
     if (undo) {
-      try {
-        // oxlint-disable-next-line no-await-in-loop -- An undo reverses the steps one at a time, last step first.
-        await runStep(undo);
-      } catch (error) {
-        if (!(error instanceof CliError)) {
-          throw error;
-        }
-      }
+      const program = tool(PROGRAMS[undo.tool](), undo.code);
+      // oxlint-disable-next-line no-await-in-loop -- An undo reverses the steps one at a time, last step first.
+      await program.run(undo.args, { cwd: undo.cwd });
     }
   }
 };
@@ -84,7 +82,7 @@ const QUOTE_IN_QUOTES = String.raw`'\''`;
 
 const quote = (word: string) => `'${word.replaceAll("'", QUOTE_IN_QUOTES)}'`;
 
-const shellLine = (step: Step) => {
+const shellLine = (step: BackgroundStep) => {
   const line = [PROGRAMS[step.tool](), ...step.args].map(quote).join(" ");
 
   return step.cwd === undefined ? line : `cd ${quote(step.cwd)} && ${line}`;

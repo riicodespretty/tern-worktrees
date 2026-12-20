@@ -4,7 +4,7 @@ import type { CreateFacts, Target } from "@/commands/create/facts.ts";
 import type { Config } from "@/config/config.ts";
 import { pathConflict } from "@/config/paths/paths.ts";
 import type { WorktreeKind, WorktreeOwner } from "@/config/paths/paths.ts";
-import type { Plan, Step } from "@/core/plan.ts";
+import type { BackgroundStep, Plan, Step } from "@/core/plan.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import type { CreatedIssue } from "@/github/issue.ts";
@@ -203,9 +203,13 @@ const claimSteps = (
   const { root, target } = facts;
   const claim = gitStep(root, ["worktree", "move", pool.path, target.path]);
   const undo = gitStep(root, ["worktree", "move", target.path, pool.path]);
-  const name = spec.newBranch;
+  const { branch } = target;
 
-  if (name === null || facts.refCommits.get(spec.start) !== pool.head) {
+  const start =
+    facts.refCommits.get(spec.start) ??
+    facts.worktrees.find((worktree) => worktree.branch === spec.start)?.head;
+
+  if (start !== pool.head) {
     return [{ ...claim, undo }, branchStep(target, spec, target.path)];
   }
 
@@ -214,17 +218,17 @@ const claimSteps = (
   return [
     { ...claim, undo },
     {
-      ...gitStep(target.path, ["branch", ...track, name, spec.start]),
-      undo: gitStep(root, ["branch", "-D", name]),
+      ...gitStep(target.path, ["branch", ...track, branch, spec.start]),
+      undo: gitStep(root, ["branch", "-D", branch]),
     },
-    gitStep(target.path, ["symbolic-ref", "HEAD", `refs/heads/${name}`]),
+    gitStep(target.path, ["symbolic-ref", "HEAD", `refs/heads/${branch}`]),
   ];
 };
 
 const linkedPlan = (
   facts: CreateFacts,
   pool: CreateFacts["pool"],
-  background: Step[]
+  background: BackgroundStep[]
 ) => {
   const { root, target } = facts;
   const spec = addSpec(facts);
@@ -377,9 +381,8 @@ const placeNew = (config: Config, facts: CreateFacts, prune: Step[]) => {
     ? [
         {
           args: ["warm", "--repo", root],
-          code: "git_failed",
           tool: "tern-wt",
-        } satisfies Step,
+        } satisfies BackgroundStep,
       ]
     : [];
 

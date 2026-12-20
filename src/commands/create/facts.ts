@@ -68,7 +68,7 @@ export interface ManagedCheckout {
  * Each read that the plan of `create` uses. `clone` is the omp binary in omp clone mode, else null. `ovnfs` is the ovnfs binary when ovnfs makes
  * the worktrees, else null, and `managed` lists its managed checkouts. `defaultBranch` is the error of its read when `create` cannot read
  * it. `ompPrHeadRef` is null when the key is not set or cannot be read. `pool` is the pool worktree of the repository with its detached HEAD, or null. `refCommits` maps
- * `origin/<branch>`, the branch of `origin/HEAD` as `origin/<name>`, and the branch of each worktree in the worktree list to their commits.
+ * `origin/<branch>` and the branch of `origin/HEAD` as `origin/<name>` to their commits.
  */
 export interface CreateFacts {
   checkouts: OvnfsCheckout[];
@@ -146,21 +146,17 @@ const readRefs = async (dir: string, branch: string) => {
 };
 
 const readPool = (pool: string, root: string) => {
-  try {
-    if (linkedMainOf(pool) !== root) {
-      return null;
-    }
-
-    const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
-    const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
-
-    return {
-      head: readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim(),
-      path: pool,
-    };
-  } catch {
+  if (linkedMainOf(pool) !== root) {
     return null;
   }
+
+  const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
+  const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
+
+  return {
+    head: readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim(),
+    path: pool,
+  };
 };
 
 const isFresh = (file: string) => {
@@ -407,12 +403,7 @@ export const gatherCreate = async (
     managed: managedRead,
     origin: read,
     pool: readPool(pool, root),
-    refCommits: new Map([
-      ...worktrees.flatMap(({ branch, head }) =>
-        branch === null ? [] : [[branch, head] as const]
-      ),
-      ...refs.commits,
-    ]),
+    refCommits: refs.commits,
     remote: refs.remote,
     validName: refs.validName,
     targetTaken:
