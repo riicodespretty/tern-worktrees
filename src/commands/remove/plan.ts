@@ -79,7 +79,7 @@ const branchStep = (config: Config, facts: RemoveFacts, warnings: string[]) => {
     return keep("policy");
   }
 
-  if (!facts.held && located.kind === "checkout") {
+  if (!facts.held) {
     warnings.unshift(
       `branch ${branch} not deleted: the main checkout has commits on it that the checkout does not hold`
     );
@@ -94,7 +94,7 @@ const branchStep = (config: Config, facts: RemoveFacts, warnings: string[]) => {
     warnings.push(facts.fetch.warning);
   }
 
-  if (config.teardown === "worktree+branch" || facts.merged === true) {
+  if (config.teardown === "worktree+branch" || facts.merged) {
     const step: BranchStep = { at: mainTip, kind: "delete" };
 
     return step;

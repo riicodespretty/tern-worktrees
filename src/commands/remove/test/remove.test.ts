@@ -290,7 +290,7 @@ describe("remove of a linked worktree", () => {
     );
   });
 
-  it("gives the result of a dry run with no write and no network", async () => {
+  it("gives the result of a dry run with no write, no network and no merge check", async () => {
     const dir = await add();
     await commitIn(dir);
     const before = await listed();
@@ -300,8 +300,8 @@ describe("remove of a linked worktree", () => {
     );
     expect(
       spawned().filter(([, ...args]) =>
-        ["fetch", "move", "update-ref", "-D", "remove"].some((word) =>
-          args.includes(word)
+        ["fetch", "move", "update-ref", "-D", "remove", "merge-base"].some(
+          (word) => args.includes(word)
         )
       )
     ).toStrictEqual([]);

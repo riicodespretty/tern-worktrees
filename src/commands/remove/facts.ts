@@ -50,8 +50,8 @@ export type Located =
 /**
  * What `remove` reads before it changes anything. `tip` is the commit of `HEAD` of the target, and `mainTip` the commit that the branch
  * step deletes: the tip for a linked worktree, and the local branch of the same name in the main checkout for a checkout. `held` tells if
- * `HEAD` of a checkout holds `mainTip`. `base` is the default branch when local data gives it, and `merged` tells if `origin/<base>` holds the
- * tip of a checkout after the `fetch` of its own commits. It is null for a linked worktree: the runner of a linked worktree reads it during the removal.
+ * `HEAD` holds `mainTip`, always for a linked worktree. `base` is the default branch when local data gives it, and `merged` tells if
+ * `origin/<base>` holds the tip when `held`, for a checkout after the `fetch` of its own commits. A dry run does not read it.
  * `work` is null with `--force`. `locked` is the lock text of a locked linked worktree, else null.
  */
 export interface RemoveFacts {
@@ -63,7 +63,7 @@ export interface RemoveFacts {
   mainTip: string | null;
   held: boolean;
   base: string | null;
-  merged: boolean | null;
+  merged: boolean;
   fetch: { done: boolean; warning: string | null };
   locked: string | null;
   work: Work | null;
@@ -185,17 +185,22 @@ const locate = async (config: Config, wtRoot: WorktreeRoot, target: string) => {
 const localBase = async (root: Promise<string>, origin: Promise<Origin>) => {
   const main = await root;
 
-  const [head, current, { github }] = await Promise.all([
-    gitAt(main).run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
-    gitAt(main).run(["branch", "--show-current"]),
-    origin,
+  const head = await gitAt(main).run([
+    "symbolic-ref",
+    "--short",
+    "refs/remotes/origin/HEAD",
   ]);
 
   if (head.status === 0) {
     return head.stdout.trim().slice("origin/".length);
   }
 
-  return github === null && current.status === 0 ? current.stdout.trim() : null;
+  const { github } = await origin;
+
+  const current =
+    github === null && (await gitAt(main).must(["branch", "--show-current"]));
+
+  return current === false ? null : current.trim();
 };
 
 const trashOf = (wtRoot: WorktreeRoot) => {
@@ -254,7 +259,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
         { removing: kind },
         root,
         origin.then(({ github }) => rebuildableSegments(config, github)),
-        online
+        online ? "online" : "offline"
       );
 
   const fetched = kind === "checkout" && work !== null && online;
@@ -272,23 +277,22 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
         );
 
   const held =
-    kind === "checkout" && config.teardown !== "worktree"
-      ? mainTip.then(
-          async (commit) =>
-            commit !== null && (await isAncestor(target, commit, "HEAD"))
-        )
-      : false;
+    kind === "linked" ||
+    (config.teardown !== "worktree" &&
+      mainTip.then(
+        async (commit) =>
+          commit !== null && (await isAncestor(target, commit, "HEAD"))
+      ));
 
   const merged =
-    kind === "linked"
-      ? null
-      : Promise.all([held, base, tip, work]).then(
-          async ([holds, name, commit]) =>
-            holds &&
-            name !== null &&
-            commit !== null &&
-            (await isAncestor(target, commit, `origin/${name}`))
-        );
+    online &&
+    Promise.all([held, base, tip, work]).then(
+      async ([holds, name, commit]) =>
+        holds &&
+        name !== null &&
+        commit !== null &&
+        (await isAncestor(target, commit, `origin/${name}`))
+    );
 
   const [
     located,

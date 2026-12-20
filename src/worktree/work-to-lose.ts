@@ -17,6 +17,19 @@ import { sameFile } from "@/worktree/own-commits/same-file.ts";
 export type Guarded = "recreating" | { removing: WorktreeKind };
 
 /**
+ * What {@link readWork} reads: `online` fetches `origin` in a checkout first, `offline` does not, and `top` also skips the submodules, for a
+ * worktree that the caller knows has no submodule entry.
+ */
+export type Scope = "online" | "offline" | "top";
+
+const NO_SUBMODULES = {
+  changes: [],
+  ignored: [],
+  links: [],
+  uninitialized: [],
+};
+
+/**
  * The path segments of ignored build, install and tool output. An ignored file with one of them in its path, or with a name that ends in
  * `.tsbuildinfo`, is not hard to rebuild.
  */
@@ -109,7 +122,7 @@ const readSubmodules = async (
  * - Relocate stops on changes and on each file in a submodule folder that is not initialized. It carries each hard-to-rebuild ignored entry.
  * - Teardown stops on changes and on each hard-to-rebuild file, ignored or in a submodule folder that is not initialized, unless the file at the
  *   same path in `main` has the same bytes. It carries none. For a checkout, it also stops on the commits and stash entries of the checkout
- *   alone. With `online`, it fetches `origin` in the checkout first (see {@link ownCommitsIn}). A dry run reads the remote branches as they are.
+ *   alone. With the `scope` `online`, it fetches `origin` in the checkout first (see {@link ownCommitsIn}). A dry run reads the remote branches as they are.
  *
  * The hard-to-rebuild files are the ignored entries ({@link ignoredEntries}) of the worktree and of each submodule, less those with a segment
  * in the `rebuildable` segments or a name that ends in `.tsbuildinfo`, and the files in each submodule folder that is not initialized, which no
@@ -128,7 +141,7 @@ export const readWork = async (
   operation: Guarded,
   main: string | Promise<string>,
   rebuildable: readonly string[] | Promise<readonly string[]>,
-  online = true
+  scope: Scope = "online"
 ) => {
   const kind = operation === "recreating" ? null : operation.removing;
   const root = Promise.resolve(main);
@@ -141,8 +154,8 @@ export const readWork = async (
   const [changed, ownIgnored, nested, own, top] = await allDone([
     dirtyFiles(dir),
     ignoredEntries(dir, segments),
-    readSubmodules(dir, root, segments),
-    kind === "checkout" ? ownCommitsIn(dir, root, online) : null,
+    scope === "top" ? NO_SUBMODULES : readSubmodules(dir, root, segments),
+    kind === "checkout" ? ownCommitsIn(dir, root, scope === "online") : null,
     root,
   ]);
 

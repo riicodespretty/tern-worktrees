@@ -26,11 +26,11 @@ const BASE: RemoveFacts = {
   base: "main",
   branch: "b",
   fetch: { done: false, warning: null },
-  held: false,
+  held: true,
   located: { gitDir: "/r/.git/worktrees/b", kind: "linked", root: "/r" },
   locked: null,
   mainTip: "c1",
-  merged: null,
+  merged: false,
   origin: { github: null, present: true, url: "/o" },
   tabs: { busy: [], others: [], own: [], warnings: ["tabs not closed: x"] },
   target: "/w/r/b",
@@ -41,6 +41,7 @@ const BASE: RemoveFacts = {
 
 const CHECKOUT: Row = {
   fetch: { done: true, warning: "fetch failed: no" },
+  held: false,
   located: { bin: "/ovnfs", kind: "checkout", name: "r-b", root: "/r" },
   merged: false,
   target: "/m/r-b",

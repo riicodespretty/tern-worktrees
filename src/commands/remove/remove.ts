@@ -90,12 +90,9 @@ const inPullRequest = async (
   return held.includes(true);
 };
 
-const mergedRemotely = async (
-  facts: RemoveFacts,
-  site: string,
-  commit: string
-) => {
+const mergedRemotely = async (facts: RemoveFacts, commit: string) => {
   const { branch, fetch, located, origin } = facts;
+  const site = located.kind === "linked" ? located.root : facts.target;
   const asked: Asked = { merged: false, warnings: [] };
 
   const [fetchWarning, pulls] = await Promise.all([
@@ -120,7 +117,7 @@ const mergedRemotely = async (
       (await isAncestor(
         site,
         commit,
-        `origin/${await defaultBranch(located.root, origin.github)}`
+        `origin/${facts.base ?? (await defaultBranch(located.root, origin.github))}`
       ))
   );
 
@@ -133,23 +130,6 @@ const mergedRemotely = async (
   return asked;
 };
 
-const mergeCheck = async (facts: RemoveFacts, commit: string) => {
-  const { base, located } = facts;
-  const site = located.kind === "linked" ? located.root : facts.target;
-
-  if (
-    facts.merged === null &&
-    base !== null &&
-    (await isAncestor(site, commit, `origin/${base}`))
-  ) {
-    const asked: Asked = { merged: true, warnings: [] };
-
-    return asked;
-  }
-
-  return await mergedRemotely(facts, site, commit);
-};
-
 interface Settled {
   step: Exclude<BranchStep, { kind: "ask-remote" }>;
   lead: string[];
@@ -160,7 +140,7 @@ const settle = async (
   facts: RemoveFacts,
   { at, test }: Extract<BranchStep, { kind: "ask-remote" }>
 ) => {
-  const { merged, warnings } = await mergeCheck(facts, test);
+  const { merged, warnings } = await mergedRemotely(facts, test);
 
   return merged
     ? ({ lead: [], step: { at, kind: "delete" }, warnings } satisfies Settled)
@@ -225,7 +205,7 @@ const confirmClean = async (
     { removing: "linked" },
     located.root,
     rebuildable,
-    false
+    "top"
   );
 
   const head = readFileSync(headFile, "utf-8").trim();
