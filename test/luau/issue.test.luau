@@ -132,12 +132,12 @@ test("a failed issue-ref of the clipboard opens the issue prompt with no toast",
 end)
 
 runner.cases({ "- item", "--secret", "a password 0123" }, function(clipboard)
-	return "From issue gives the clipboard text " .. clipboard .. " to issue-ref on standard input"
-end, function(clipboard)
 	local plugin, cx = paste_issue(clipboard)
 	eq(issue_ref_stdin(plugin), clipboard, "issue-ref stdin")
 	plugin:answer("issue-ref", NULL_REF, 0, cx)
 	eq(cx.asked[2].opts.value, nil, "unrelated clipboard is not exposed")
+end, function(clipboard)
+	return "From issue gives the clipboard text " .. clipboard .. " to issue-ref on standard input"
 end)
 
 test("the text of the issue prompt goes to issue-ref on standard input", function()
@@ -193,10 +193,10 @@ runner.cases({
 		repo = REPO,
 	},
 }, function(case)
-	return "issue URLs " .. case.what
-end, function(case)
 	local plugin = entered(nil, nil, case.resolved)
 	eq(plugin:pending_line("create"), argv("issue-suggest", { issue = ISSUE, repo = case.repo }), "suggest argv")
+end, function(case)
+	return "issue URLs " .. case.what
 end)
 
 test("a missing issue repository offers a clone and resumes after cloning", function()

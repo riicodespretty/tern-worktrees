@@ -44,11 +44,8 @@ const brokenGitfilesUnder = async (top: string, base: string) => {
   return found.flat();
 };
 
-const brokenSubmoduleGitfiles = async (dir: string) =>
-  await brokenGitfilesUnder(dir, dir);
-
 const repairClonedSubmodules = async (root: string, dir: string) => {
-  const broken = await brokenSubmoduleGitfiles(dir);
+  const broken = await brokenGitfilesUnder(dir, dir);
 
   if (broken.length === 0) {
     return [];

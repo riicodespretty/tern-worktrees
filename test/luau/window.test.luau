@@ -70,12 +70,12 @@ runner.cases({
 		asks = false,
 	},
 }, function(case)
-	return `close_pane {asks(case.asks)} for a worktree with {case.what}`
-end, function(case)
 	local plugin, cx = load(case.panes, "tern", true)
 	eq(plugin.overrides.close_pane(cx), case.asks, "close_pane result")
 	plugin:answer("config", Stub.CONFIG, 0, cx)
 	eq(#cx.asked, if case.asks then 1 else 0, "pickers and prompts opened")
+end, function(case)
+	return `close_pane {asks(case.asks)} for a worktree with {case.what}`
 end)
 
 runner.finish()

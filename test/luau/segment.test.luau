@@ -154,15 +154,15 @@ runner.cases(
 		{ what = "an identical index", refresh = NEVER, rows = { { FEAT, "feat", 2, "tern" } } },
 	} :: { { what: string, refresh: { count: number, word: string }, rows: { { any } } } },
 	function(case)
-		return `refresh runs {case.refresh.word} after {case.what} in list --all`
-	end,
-	function(case)
 		local plugin, cx = started(listed({ { FEAT, "feat", 2, "tern" } }))
 		local before = plugin.refreshes
 		plugin:tick(2000)
 		plugin.handlers.command_finished({ pane = 1 }, cx)
 		plugin:answer("list", listed(case.rows), 0, cx)
 		eq(plugin.refreshes - before, case.refresh.count, "refreshes")
+	end,
+	function(case)
+		return `refresh runs {case.refresh.word} after {case.what} in list --all`
 	end
 )
 
@@ -179,8 +179,6 @@ runner.cases({
 	{ what = "a worktree in the index", path = FEAT, refresh = ONCE },
 	{ what = "a path the index lacks", path = "/wt/worktrees/app/gone", refresh = NEVER },
 }, function(case)
-	return `refresh runs {case.refresh.word} after a remove of {case.what}`
-end, function(case)
 	local plugin, cx = started(LISTED)
 	local before = plugin.refreshes
 	Stub.remove(
@@ -190,6 +188,8 @@ end, function(case)
 		Stub.answer("remove-kept-policy", { repo = "/r/app", worktree = case.path }, { branch = "feat" })
 	)
 	eq(plugin.refreshes - before, case.refresh.count, "refreshes")
+end, function(case)
+	return `refresh runs {case.refresh.word} after a remove of {case.what}`
 end)
 
 runner.finish()

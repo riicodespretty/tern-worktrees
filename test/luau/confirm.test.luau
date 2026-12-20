@@ -8,6 +8,8 @@ local test, eq, same = runner.test, runner.eq, runner.same
 local WORKTREE = "/wt/worktrees/app/feat"
 local OTHER = "/wt/worktrees/app/fix"
 local NBSP = "\194\160"
+local CONFIG = Stub.CONFIG
+local OPTIONS = "/plugin-data/config.json"
 
 -- The index with WORKTREE (a checkout with `checkout`) and OTHER as managed worktrees.
 local function index(checkout: boolean?): { [string]: any }
@@ -23,18 +25,14 @@ local function index(checkout: boolean?): { [string]: any }
 	}
 end
 
-local CONFIG_VARS: { [string]: string } = { home = "/home/u" }
-local CONFIG = Stub.CONFIG
 local function config_with(teardown: string): string
-	return Stub.answer("config", CONFIG_VARS, { teardown = teardown })
+	return Stub.answer("config", { home = "/home/u" }, { teardown = teardown })
 end
 
 -- A window with pane 1 of tab 1 in WORKTREE/src, plus `extra` panes, over the index of `index(checkout)`.
 local function worktree_window(checkout: boolean?, extra: { Stub.Pane }?, fail: Stub.Fail?): (Stub.Harness, any)
 	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = WORKTREE .. "/src" } }
-	for _, p in (extra or {}) :: { Stub.Pane } do
-		table.insert(panes, p)
-	end
+	table.move(extra or {}, 1, #(extra or {}), 2, panes)
 	local plugin, cx = Stub.scenario({ panes = panes, root = "/wt/worktrees", index = index(checkout), fail = fail })
 	return plugin, cx
 end
@@ -54,19 +52,13 @@ local function close_worktree_tab(config: string?, status: number?, start: boole
 	return plugin, cx
 end
 
--- Checks that tab 1 is gone, and that `close_tab 1` is the last effect.
-local function assert_tab_closed(cx: any)
-	eq(#cx.session:tabs(), 0, "tabs")
-	eq(cx.effects[#cx.effects], "close_tab 1", "last effect")
-end
-
--- Picks Tear down in the close-tab picker for WORKTREE (a checkout with `checkout`), then fails its `remove` with
--- `stdout`.
+-- Picks Tear down in the close-tab picker for WORKTREE (a checkout with `checkout`), then fails its dry run with
+-- `stdout`. Checks that the tab stays, that no real remove starts, and that the failed-teardown picker opens.
 local function fail_teardown(stdout: string, checkout: boolean?): (Stub.Harness, any)
 	local plugin, cx = close_worktree_tab(nil, nil, nil, checkout)
 	Stub.pick(cx, "teardown", 1)
 	plugin:answer("remove", stdout, 1, cx)
-	Stub.expect(plugin, cx, { asked = 2, kind = "pick" }, "after remove fails")
+	Stub.expect(plugin, cx, { asked = 2, kind = "pick", remove = "", tabs = 1, level = "error" }, "after remove fails")
 	return plugin, cx
 end
 
@@ -94,10 +86,11 @@ local DIRTY = (function(): string
 	return dirty({ files = files, changes = changes, hardToRebuild = hard })
 end)()
 
--- The vars of the `remove` contract fixtures for WORKTREE.
 local REMOVE_VARS = Stub.worktree_vars("feat")
+local DELETED = Stub.fixture("remove-deleted", REMOVE_VARS)
 -- The answer of a dry run of `remove` for WORKTREE.
 local DRY_RUN = Stub.answer("remove-deleted", REMOVE_VARS, { branchDeleted = false, branchKept = nil, dryRun = true })
+local DELETING = { level = "info", title = "Deleting worktree feat…" }
 
 test("closing a worktree tab lists Keep worktree first, then Tear down", function()
 	local _, cx = close_worktree_tab()
@@ -117,103 +110,101 @@ test("closing a worktree tab lists Keep worktree first, then Tear down", functio
 end)
 
 test("closing a tab in the ~/ form of a managed worktree opens the teardown picker", function()
-	local worktree = "/home/u/wt/app/feat"
 	local plugin, cx = Stub.scenario({
 		panes = { { pane = 1, tab = 1, cwd = "~/wt/app/feat/src" } },
-		index = { [worktree] = { main = "/r/app", branch = "feat", changed = 0, owner = "tern" } },
+		index = { ["/home/u/wt/app/feat"] = { main = "/r/app", branch = "feat", changed = 0, owner = "tern" } },
 	})
 	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
 	plugin:answer("config", CONFIG, 0, cx)
 	Stub.expect(plugin, cx, { asked = 1, placeholder = "Closing worktree tab · ~/wt/app/feat" })
 end)
 
-test("the Tear down item shows the teardown policy that tern-wt config gives", function()
-	local _, cx = close_worktree_tab(config_with("worktree+branch"))
-	eq(cx.asked[1].opts.items[2].detail, "removes worktree, deletes branch", "items[2].detail")
-end)
-
-test("a failed tern-wt config still opens the close-tab picker, and the Tear down item has no detail", function()
-	local _, cx = close_worktree_tab('{"error":{"code":"config_invalid","message":"bad"}}', 1)
-	same(cx.asked[1].opts.items[2], { id = "teardown", label = "Tear down", icon = "trash" }, "items[2]")
-end)
-
-runner.cases(
+-- The Tear down item of the close-tab picker after each `config` answer, for a worktree and a checkout.
+runner.cases({
 	{
-		{ detail = "removes worktree, deletes branch in main checkout if merged" },
-		{ teardown = "worktree+branch", detail = "removes worktree, deletes branch in main checkout" },
-		{ teardown = "worktree", detail = "removes worktree, keeps branch in main checkout" },
-	} :: { { teardown: string?, detail: string } },
-	function(case)
-		return `the Tear down item of a checkout reads "{case.detail}"`
-	end,
-	function(case)
-		local config = if case.teardown ~= nil then config_with(case.teardown) else nil
-		local _, cx = close_worktree_tab(config, nil, nil, true)
-		eq(cx.asked[1].opts.items[2].detail, case.detail, "items[2].detail")
-	end
-)
-
-test(
-	"the failed teardown picker of a checkout names its unpushed commit and says that Force delete discards it",
-	function()
-		local _, cx =
-			fail_teardown(Stub.fixture("remove-checkout-dirty", { worktree = WORKTREE, commit = "abc1234" }), true)
-		local title = "Teardown failed: 1 commit with work to lose: unpushed abc1234"
-		eq(Stub.last(cx).title, title, "toast title")
-		eq(cx.asked[2].opts.placeholder, title, "placeholder")
-		eq(cx.asked[2].opts.items[2].detail, "discards uncommitted work and unpushed commits", "items[2].detail")
-	end
-)
+		name = "the Tear down item shows the teardown policy that tern-wt config gives",
+		config = config_with("worktree+branch"),
+		detail = "removes worktree, deletes branch",
+	},
+	{
+		name = "a failed tern-wt config still opens the close-tab picker, and the Tear down item has no detail",
+		config = '{"error":{"code":"config_invalid","message":"bad"}}',
+		status = 1,
+	},
+	{ checkout = true, detail = "removes worktree, deletes branch in main checkout if merged" },
+	{ checkout = true, teardown = "worktree+branch", detail = "removes worktree, deletes branch in main checkout" },
+	{ checkout = true, teardown = "worktree", detail = "removes worktree, keeps branch in main checkout" },
+}, function(case)
+	local config = if case.teardown ~= nil then config_with(case.teardown) else case.config
+	local _, cx = close_worktree_tab(config, case.status, nil, case.checkout)
+	same(
+		cx.asked[1].opts.items[2],
+		{ id = "teardown", label = "Tear down", icon = "trash", detail = case.detail },
+		"item"
+	)
+end, function(case)
+	return case.name or `the Tear down item of a checkout reads "{case.detail}"`
+end)
 
 test("a teardown whose answer gives the real path of a checkout deletes the entry of the asked path", function()
 	local plugin, cx = close_worktree_tab(nil, nil, nil, true)
 	Stub.pick(cx, "teardown", 1)
-	local removed = "/private" .. WORKTREE
-	local gone = Stub.answer("remove-checkout-gone", { worktree = removed, repo = "/r/app" }, {})
+	local gone = Stub.answer("remove-checkout-gone", { worktree = "/private" .. WORKTREE, repo = "/r/app" }, {})
 	plugin:answer("remove", gone, 0, cx)
 	plugin:answer("remove", gone, 0, cx)
 	eq(plugin.kv.worktreeIndex[WORKTREE], nil, "entry of the asked path")
 	eq(plugin.kv.worktreeIndex[OTHER] ~= nil, true, "entry of the other worktree")
 end)
 
-test("dismissing the close-tab picker sends no remove and keeps the tab", function()
-	local plugin, cx = close_worktree_tab()
-	Stub.pick(cx, nil, 1)
-	Stub.expect(plugin, cx, { remove = "", tabs = 1 })
-end)
-
-runner.cases(
+-- A dismiss, a pick or a pick err in the close-tab picker (`stage` 1) or the failed-teardown picker (`stage` 2) that
+-- runs nothing, and the tabs left.
+runner.cases({
+	{ name = "dismissing the close-tab picker sends no remove and keeps the tab", stage = 1, tabs = 1 },
+	{ name = "Keep worktree closes the tab and sends no remove", stage = 1, id = "keep", tabs = 0 },
+	{ name = "a pick err while closing a tab still closes the tab", stage = 1, err = "boom", tabs = 0 },
 	{
-		{ name = "Keep worktree closes the tab and sends no remove", id = "keep" },
-		{ name = "a pick err while closing a tab still closes the tab", err = "boom" },
-		{
-			name = "a pick err with Tear down picked keeps the worktree and closes the tab",
-			id = "teardown",
-			err = "boom",
-		},
-	} :: { { name: string, id: string?, err: string? } },
-	function(case)
-		return case.name
-	end,
-	function(case)
-		local plugin, cx = close_worktree_tab()
-		Stub.pick(cx, case.id, 1, case.err)
-		eq(plugin:pending_line("remove"), "", "remove calls")
-		assert_tab_closed(cx)
+		name = "a pick err with Tear down picked keeps the worktree and closes the tab",
+		stage = 1,
+		id = "teardown",
+		err = "boom",
+		tabs = 0,
+	},
+	{ name = "dismissing the failed teardown sends nothing and keeps the tab", stage = 2, tabs = 1 },
+	{
+		name = "a failed-teardown pick err with Force delete picked sends nothing",
+		stage = 2,
+		id = "force",
+		err = "boom",
+		tabs = 1,
+	},
+	{
+		name = "a failed-teardown pick err with Retry picked sends nothing",
+		stage = 2,
+		id = "retry",
+		err = "boom",
+		tabs = 1,
+	},
+}, function(case)
+	local plugin, cx = close_worktree_tab()
+	if case.stage == 2 then
+		plugin, cx = fail_teardown(DIRTY)
 	end
-)
+	Stub.pick(cx, case.id, case.stage, case.err)
+	Stub.expect(plugin, cx, { runs = 0, tabs = case.tabs })
+	if case.tabs == 0 then
+		eq(cx.effects[#cx.effects], "close_tab 1", "last effect")
+	end
+end)
 
 runner.cases({
 	{ name = "Keep worktree closes the tab, and its tab_closed asks no second time", id = "keep" },
 	{ name = "Tear down closes the tab after the dry run, and its tab_closed asks no second time", id = "teardown" },
 }, function(case)
-	return case.name
-end, function(case)
 	local plugin, cx = close_worktree_tab(nil, nil, true)
 	Stub.pick(cx, case.id, 1)
 	if case.id == "teardown" then
 		plugin:answer("remove", DRY_RUN, 0, cx)
-		plugin:answer("remove", Stub.fixture("remove-deleted", REMOVE_VARS), 0, cx)
+		plugin:answer("remove", DELETED, 0, cx)
 	end
 	Stub.expect(plugin, cx, { tabs = 0, config = "", asked = 1, remove = "" })
 end)
@@ -239,19 +230,9 @@ test("Tear down closes the tab once the dry run passes, before the real remove a
 	plugin:answer("remove", DRY_RUN, 0, cx)
 	Stub.expect(plugin, cx, { remove = Stub.argv("remove-keep-tab", REMOVE_VARS), tabs = 0, toasts = 1 }, "real run")
 	eq(plugin.kv.worktreeIndex[WORKTREE] ~= nil, true, "entry before the real remove answers")
-	plugin:answer("remove", Stub.fixture("remove-deleted", REMOVE_VARS), 0, cx)
+	plugin:answer("remove", DELETED, 0, cx)
 	Stub.expect(plugin, cx, { title = "Deleted" .. NBSP .. "worktree and branch", toasts = 2, asked = 1 }, "answer")
 	eq(plugin.kv.worktreeIndex[WORKTREE], nil, "entry after the real remove answers")
-end)
-
-test("a refused dry run keeps the tab, starts no real remove, and offers Retry and Force delete", function()
-	local plugin, cx = fail_teardown(DIRTY)
-	Stub.expect(plugin, cx, { remove = "", tabs = 1, level = "error" })
-	same(
-		{ cx.asked[2].opts.items[1].id, cx.asked[2].opts.items[2].id },
-		{ "retry", "force" },
-		"items of the failed teardown"
-	)
 end)
 
 test("a real remove that fails after the tab closed toasts the failure, opens no picker and keeps the entry", function()
@@ -281,52 +262,61 @@ test("two teardowns at once each run their dry run, then their real remove", fun
 	eq(table.concat(real[1].argv, " ", 2), Stub.argv("remove-keep-tab", Stub.worktree_vars("fix")), "first real")
 	eq(table.concat(real[2].argv, " ", 2), Stub.argv("remove-keep-tab", REMOVE_VARS), "second real")
 	real[1]:respond(Stub.fixture("remove-deleted", Stub.worktree_vars("fix")), 0, cx)
-	real[2]:respond(Stub.fixture("remove-deleted", REMOVE_VARS), 0, cx)
+	real[2]:respond(DELETED, 0, cx)
 	local deleted = "success Deleted" .. NBSP .. "worktree and branch"
 	eq(Stub.toast_lines(cx, "deleted"), deleted .. "; " .. deleted, "toasts")
 	eq(next(plugin.kv.worktreeIndex), nil, "entries")
 end)
 
-local OPTIONS = "/plugin-data/config.json"
-
 -- Each row: the options file text at the first and at the second teardown (nil: no file), and the `config` runs.
-runner.cases(
-	{
-		{ first = "{}", second = "{}", configs = 1 },
-		{ first = "{}", second = '{"teardown":"worktree"}', configs = 2 },
-		{ first = "{}", configs = 2 },
-		{ configs = 1 },
-	} :: { { first: string?, second: string?, configs: number } },
-	function(case)
-		return `two teardowns with the options file {case.first or "missing"}, then {case.second or "missing"}, run config {case.configs} time(s)`
-	end,
-	function(case)
-		local files: { [string]: string } = {}
-		files[OPTIONS] = case.first
-		local plugin, cx = Stub.scenario({
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE .. "/src" }, { pane = 2, tab = 2, cwd = OTHER } },
-			root = "/wt/worktrees",
-			index = index(),
-			files = files,
-		})
-		eq(plugin.overrides.close_tab(cx), true, "first close_tab")
-		plugin:answer("config", config_with("worktree"), 0, cx)
-		Stub.pick(cx, "keep", 1)
-		files[OPTIONS] = case.second
-		cx.focused = 2
-		eq(plugin.overrides.close_tab(cx), true, "second close_tab")
-		eq(#plugin:pending("config"), case.configs - 1, "config runs of the second teardown")
-		if case.configs == 1 then
-			eq(cx.asked[2].opts.items[2].detail, "removes worktree, keeps branch", "detail of the kept answer")
-		end
+runner.cases({
+	{ first = "{}", second = "{}", configs = 1 },
+	{ first = "{}", second = '{"teardown":"worktree"}', configs = 2 },
+	{ first = "{}", configs = 2 },
+	{ configs = 1 },
+}, function(case)
+	local files: { [string]: string } = { [OPTIONS] = case.first }
+	local plugin, cx = Stub.scenario({
+		panes = { { pane = 1, tab = 1, cwd = WORKTREE .. "/src" }, { pane = 2, tab = 2, cwd = OTHER } },
+		root = "/wt/worktrees",
+		index = index(),
+		files = files,
+	})
+	eq(plugin.overrides.close_tab(cx), true, "first close_tab")
+	plugin:answer("config", config_with("worktree"), 0, cx)
+	Stub.pick(cx, "keep", 1)
+	files[OPTIONS] = case.second
+	cx.focused = 2
+	eq(plugin.overrides.close_tab(cx), true, "second close_tab")
+	eq(#plugin:pending("config"), case.configs - 1, "config runs of the second teardown")
+	if case.configs == 1 then
+		eq(cx.asked[2].opts.items[2].detail, "removes worktree, keeps branch", "detail of the kept answer")
 	end
-)
+end, function(case)
+	return `two teardowns with the options file {case.first or "missing"}, then {case.second or "missing"}, run config {case.configs} time(s)`
+end)
 
-test("Tear down shows a deleting toast while remove runs", function()
-	local _, cx = close_worktree_tab()
+-- Tear down, then Retry and Force delete after a failed dry run: the `remove` each sends and the toast while it runs.
+runner.cases({
+	{
+		name = "Tear down sends a dry run and shows a deleting toast while remove runs",
+		argv = "remove-keep-tab-dry-run",
+	},
+	{ name = "Retry sends remove again and shows a deleting toast", id = "retry", argv = "remove-keep-tab-dry-run" },
+	{
+		name = "Force delete sends remove with --force and shows a deleting toast",
+		id = "force",
+		argv = "remove-keep-tab-force",
+	},
+}, function(case)
+	local plugin, cx = close_worktree_tab()
+	if case.id ~= nil then
+		plugin, cx = fail_teardown(DIRTY)
+	end
 	table.clear(cx.toasts)
-	Stub.pick(cx, "teardown", 1)
-	same(cx.toasts, { { level = "info", title = "Deleting worktree feat…" } }, "toasts while remove runs")
+	Stub.pick(cx, case.id or "teardown", #cx.asked)
+	eq(plugin:pending_line("remove"), Stub.argv(case.argv, REMOVE_VARS), "remove argv")
+	same(cx.toasts, { DELETING }, "toasts while remove runs")
 end)
 
 -- A window whose tab 1 held `live` panes at window start, then a `tab_closed` of tab 1 seen from a window with pane
@@ -344,21 +334,15 @@ test("a closed tab with two worktrees asks twice, and Escape keeps both", functi
 	local plugin, cx = closed_elsewhere({ { pane = 1, tab = 1, cwd = WORKTREE }, { pane = 2, tab = 1, cwd = OTHER } })
 	plugin:answer("config", CONFIG, 0, cx)
 	Stub.expect(plugin, cx, { asked = 1, placeholder = "Worktree tab closed · …/worktrees/app/feat" })
-	eq(cx.asked[1].opts.items[1].id, "keep", "items[1].id")
-	Stub.pick(cx, nil, 1)
-	Stub.expect(plugin, cx, { asked = 2, kind = "pick", placeholder = "Worktree tab closed · …/worktrees/app/fix" })
-	Stub.pick(cx, nil, 2)
-	Stub.expect(plugin, cx, { remove = "", tabs = 1 })
-end)
-
-test("Keep worktree in the Worktree tab closed picker says only that it keeps the worktree", function()
-	local plugin, cx = closed_elsewhere({ { pane = 1, tab = 1, cwd = WORKTREE } })
-	plugin:answer("config", CONFIG, 0, cx)
 	same(
 		cx.asked[1].opts.items[1],
 		{ id = "keep", label = "Keep worktree", detail = "keeps the worktree", icon = "folder" },
 		"items[1]"
 	)
+	Stub.pick(cx, nil, 1)
+	Stub.expect(plugin, cx, { asked = 2, kind = "pick", placeholder = "Worktree tab closed · …/worktrees/app/fix" })
+	Stub.pick(cx, nil, 2)
+	Stub.expect(plugin, cx, { remove = "", tabs = 1 })
 end)
 
 test("a closed tab asks nothing for a worktree with a pane in another tab", function()
@@ -369,23 +353,15 @@ test("a closed tab asks nothing for a worktree with a pane in another tab", func
 	Stub.expect(plugin, cx, { config = "", asked = 0 })
 end)
 
-test("a failed teardown toasts the files, ignored ones first in the 10", function()
-	local _, cx = fail_teardown(DIRTY)
-	local title = "Teardown failed: 15 files with work to lose:  M c1,  M c2,  M c3,  M c4,  M c5,  M c6,  M c7; "
-		.. "ignored, hard to rebuild: i1, i2, i3; and 5 more"
-	same(Stub.last(cx), { level = "error", title = title }, "toast")
-	same(cx.asked[2].opts, {
-		placeholder = title,
-		icon = "branch",
-		items = {
-			{ id = "retry", label = "Retry", icon = "repeat" },
-			{ id = "force", label = "Force delete", detail = "discards uncommitted work", icon = "trash" },
-		},
-	}, "opts")
-end)
-
--- Each failed `remove` answer and the cause in the title of its toast and of the failed-teardown picker.
+-- Each failed `remove` answer, the cause in the title of its toast and of the failed-teardown picker, and the detail
+-- of Force delete in that picker.
 runner.cases({
+	{
+		name = "a failed teardown toasts the files, ignored ones first in the 10",
+		answer = DIRTY,
+		cause = "15 files with work to lose:  M c1,  M c2,  M c3,  M c4,  M c5,  M c6,  M c7; "
+			.. "ignored, hard to rebuild: i1, i2, i3; and 5 more",
+	},
 	{
 		name = "the failed-teardown picker names the file that stops the teardown, not the worktree path",
 		answer = dirty({
@@ -420,112 +396,89 @@ runner.cases({
 		}),
 		cause = "fatal: 'feat' is locked · Saved files: …/worktrees/app/feat.carry",
 	},
+	{
+		name = "the failed teardown picker of a checkout names its unpushed commit and says that Force delete discards it",
+		answer = Stub.fixture("remove-checkout-dirty", { worktree = WORKTREE, commit = "abc1234" }),
+		checkout = true,
+		cause = "1 commit with work to lose: unpushed abc1234",
+		force = "discards uncommitted work and unpushed commits",
+	},
 }, function(case)
-	return case.name
-end, function(case)
-	local _, cx = fail_teardown(case.answer)
-	same(Stub.last(cx), { level = "error", title = "Teardown failed: " .. case.cause }, "toast")
-	eq(cx.asked[2].opts.placeholder, "Teardown failed: " .. case.cause, "placeholder")
-	local placeholder = cx.asked[2].opts.placeholder
-	eq(string.find(placeholder, if case.noSlash then "/" else WORKTREE, 1, true), nil, "path in the placeholder")
+	local _, cx = fail_teardown(case.answer, case.checkout)
+	local title = "Teardown failed: " .. case.cause
+	same(Stub.last(cx), { level = "error", title = title }, "toast")
+	same(cx.asked[2].opts, {
+		placeholder = title,
+		icon = "branch",
+		items = {
+			{ id = "retry", label = "Retry", icon = "repeat" },
+			{
+				id = "force",
+				label = "Force delete",
+				detail = case.force or "discards uncommitted work",
+				icon = "trash",
+			},
+		},
+	}, "opts")
+	eq(string.find(title, if case.noSlash then "/" else WORKTREE, 1, true), nil, "path in the placeholder")
 end)
 
+-- Each `remove` answer to a Force delete, and the title suffix and the detail of the Deleted worktree toast. Only the
+-- deleting toast comes before it.
 runner.cases({
-	{ id = "retry", name = "Retry", argv = "remove-keep-tab-dry-run" },
-	{ id = "force", name = "Force delete", argv = "remove-keep-tab-force" },
+	{ name = "a detached worktree", answer = Stub.fixture("remove-detached", REMOVE_VARS), title = "" },
+	{ name = "a deleted branch", answer = DELETED, title = " and branch" },
+	{
+		name = "a branch kept by policy",
+		answer = Stub.fixture("remove-kept-policy", REMOVE_VARS),
+		title = ", kept branch",
+	},
+	{
+		name = "a branch that is not merged",
+		answer = Stub.fixture("remove-kept-not-merged", REMOVE_VARS),
+		title = ", kept branch: not merged",
+		detail = "merge check failed",
+	},
+	{
+		name = "a branch that git did not delete",
+		answer = Stub.answer("remove-kept-policy", REMOVE_VARS, {
+			branch = "feat",
+			branchKept = "not_deleted",
+			warnings = { "branch feat not deleted: error: in use" },
+		}),
+		title = ", kept branch",
+		detail = "branch feat not deleted",
+	},
+	{
+		name = "a not-merged warning with branchKept policy, which branchKept decides",
+		answer = Stub.answer(
+			"remove-kept-policy",
+			REMOVE_VARS,
+			{ branch = "feat", warnings = { "kept local branch feat: not merged" } }
+		),
+		title = ", kept branch",
+		detail = "kept local branch feat",
+	},
+	{
+		name = "a checkout whose main checkout branch is deleted",
+		answer = Stub.fixture("remove-checkout-gone", REMOVE_VARS),
+		title = " and branch",
+	},
+	{
+		name = "a checkout whose main checkout branch is kept",
+		answer = Stub.fixture("remove-checkout-not-held", REMOVE_VARS),
+		title = ", kept branch",
+		detail = "branch feature/x not deleted",
+	},
 }, function(case)
-	return `{case.name} sends remove{if case.id == "force" then " with --force" else " again"}`
-end, function(case)
-	local plugin, cx = fail_teardown(DIRTY)
-	Stub.pick(cx, case.id, 2)
-	eq(plugin:pending_line("remove"), Stub.argv(case.argv, REMOVE_VARS), "remove argv")
-end)
-
-test("Retry shows a deleting toast while remove runs", function()
-	local _, cx = fail_teardown(DIRTY)
-	table.clear(cx.toasts)
-	Stub.pick(cx, "retry", 2)
-	same(cx.toasts, { { level = "info", title = "Deleting worktree feat…" } }, "toasts while remove runs")
-end)
-
-test("Force delete shows a deleting toast, then a Deleted worktree toast", function()
 	local plugin, cx = fail_teardown(DIRTY)
 	table.clear(cx.toasts)
 	Stub.pick(cx, "force", 2)
-	same(cx.toasts, { { level = "info", title = "Deleting worktree feat…" } }, "toasts while remove runs")
-	plugin:answer("remove", Stub.fixture("remove-detached", REMOVE_VARS), 0, cx)
-	same(cx.toasts[2], { level = "success", title = "Deleted" .. NBSP .. "worktree" }, "done toast")
-	eq(#cx.toasts, 2, "toasts after remove answers")
+	plugin:answer("remove", case.answer, 0, cx)
+	local done = { level = "success", title = "Deleted" .. NBSP .. "worktree" .. case.title, detail = case.detail }
+	same(cx.toasts, { DELETING, done }, "toasts")
+end, function(case)
+	return "the Deleted worktree toast after Force delete of " .. case.name .. " says what happened to the branch"
 end)
-
--- Checks the title and the detail of the Deleted worktree toast of each `{ answer, title, detail? }` row, after a
--- Force delete answered with the answer.
-local function check_deleted(rows: { { any } })
-	for _, row in rows do
-		local plugin, cx = fail_teardown(DIRTY)
-		Stub.pick(cx, "force", 2)
-		plugin:answer("remove", row[1], 0, cx)
-		same(
-			Stub.last(cx),
-			{ level = "success", title = "Deleted" .. NBSP .. "worktree" .. row[2], detail = row[3] },
-			row[2]
-		)
-	end
-end
-
-test("the Deleted worktree toast says in its title what happened to the branch", function()
-	check_deleted({
-		{ Stub.fixture("remove-kept-not-merged", REMOVE_VARS), ", kept branch: not merged", "merge check failed" },
-		{ Stub.fixture("remove-deleted", REMOVE_VARS), " and branch" },
-		{ Stub.fixture("remove-kept-policy", REMOVE_VARS), ", kept branch" },
-		{ Stub.fixture("remove-detached", REMOVE_VARS), "" },
-		{
-			Stub.answer("remove-kept-policy", REMOVE_VARS, {
-				branch = "feat",
-				branchKept = "not_deleted",
-				warnings = { "branch feat not deleted: error: in use" },
-			}),
-			", kept branch",
-			"branch feat not deleted",
-		},
-	})
-end)
-
-test("the Deleted worktree toast of a checkout says what happened to the branch of the main checkout", function()
-	check_deleted({
-		{ Stub.fixture("remove-checkout-gone", REMOVE_VARS), " and branch" },
-		{ Stub.fixture("remove-checkout-not-held", REMOVE_VARS), ", kept branch", "branch feature/x not deleted" },
-	})
-end)
-
-test("branchKept, not the warning text, tells the Deleted worktree toast that the branch is not merged", function()
-	check_deleted({
-		{
-			Stub.answer(
-				"remove-kept-policy",
-				REMOVE_VARS,
-				{ branch = "feat", warnings = { "kept local branch feat: not merged" } }
-			),
-			", kept branch",
-			"kept local branch feat",
-		},
-	})
-end)
-
-runner.cases(
-	{
-		{ name = "dismissing the failed teardown sends nothing and keeps the tab" },
-		{ name = "a failed-teardown pick err with Force delete picked sends nothing", id = "force", err = "boom" },
-		{ name = "a failed-teardown pick err with Retry picked sends nothing", id = "retry", err = "boom" },
-	} :: { { name: string, id: string?, err: string? } },
-	function(case)
-		return case.name
-	end,
-	function(case)
-		local plugin, cx = fail_teardown(DIRTY)
-		Stub.pick(cx, case.id, 2, case.err)
-		Stub.expect(plugin, cx, { runs = 0, tabs = 1 })
-	end
-)
 
 runner.finish()

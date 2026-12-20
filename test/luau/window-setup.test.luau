@@ -50,9 +50,9 @@ runner.cases({
 	{ what = "one link created", bin = "created", skill = "kept", toasts = LINKED },
 	{ what = "both links kept", bin = "kept", skill = "kept", toasts = "" },
 }, function(case)
-	return `loading the window half runs setup, and an answer with {case.what} toasts "{case.toasts}"`
-end, function(case)
 	eq(toasts_after_setup(setup_answer(case.bin, case.skill), 0), case.toasts, "toasts")
+end, function(case)
+	return `loading the window half runs setup, and an answer with {case.what} toasts "{case.toasts}"`
 end)
 
 test("a failed setup at load toasts Setup failed with its message", function()
@@ -70,11 +70,11 @@ runner.cases({
 	{ stdout = "Error: x", stderr = "", status = 1, toasts = FAILED .. "tern-wt failed" },
 	{ stdout = '{"error":{"code":"git_failed","message":""}}', stderr = "\n", status = 1, toasts = FAILED },
 }, function(case)
+	eq(toasts_after_setup(case.stdout, case.status, case.stderr), case.toasts, "toasts")
+end, function(case)
 	local shown_stderr = (string.gsub(case.stderr, "\n", "\\n"))
 	local shown_toasts = (string.gsub(case.toasts, "\n", "\\n"))
 	return `a failed setup with stdout {case.stdout}, stderr "{shown_stderr}" and status {case.status} toasts "{shown_toasts}"`
-end, function(case)
-	eq(toasts_after_setup(case.stdout, case.status, case.stderr), case.toasts, "toasts")
 end)
 
 -- Loads the window half over `kv`, runs its setup timer and answers `setup` with the skill link of earlier versions,
@@ -134,8 +134,6 @@ runner.cases({
 		toast = "error /home/u/.omp cannot be used",
 	},
 }, function(case)
-	return case.name
-end, function(case)
 	local _, cx = picked("remove", case.setup, case.status)
 	eq(toast_lines(cx), OLD_LINK_TOAST .. "; " .. case.toast, "toasts")
 end)
@@ -174,13 +172,13 @@ runner.cases({
 	{ stdout = '{"error":"boom"}', raised = "call:fail cli_failed: tern-wt failed" },
 	{ stdout = '{"error":{"message":"boom"}}', raised = "call:fail cli_failed: boom" },
 }, function(case)
-	return `a failed list with stdout {case.stdout} raises "{case.raised}"`
-end, function(case)
 	local plugin, cx = Stub.scenario({ panes = HOME_PANE })
 	plugin.exports.list(cx, Stub.call())
 	local ok, err = pcall(plugin.answer :: any, plugin, "list", case.stdout, 1, cx)
 	eq(ok, false, "list answer raised")
 	eq(tostring(err), case.raised, "raised")
+end, function(case)
+	return `a failed list with stdout {case.stdout} raises "{case.raised}"`
 end)
 
 runner.finish()

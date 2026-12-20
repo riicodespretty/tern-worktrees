@@ -42,10 +42,10 @@ function Runner.same(actual: any, expected: any, label: string)
 	end
 end
 
--- Runs one test for each of `rows`, named by `name(row)`, with `fn(row)` as its body.
-function Runner.cases(rows: { any }, name: (row: any) -> string, fn: (row: any) -> ())
+-- Runs one test for each of `rows` with `fn(row)` as its body, named by `name(row)`, else by `row.name`.
+function Runner.cases(rows: { any }, fn: (row: any) -> (), name: ((row: any) -> string)?)
 	for _, row in rows do
-		Runner.test(name(row), function()
+		Runner.test(if name ~= nil then name(row) else row.name, function()
 			fn(row)
 		end)
 	end

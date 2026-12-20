@@ -112,8 +112,6 @@ runner.cases({
 		true
 	),
 }, function(case)
-	return `the Carly {case.what}`
-end, function(case)
 	local plugin, cx = window()
 	local verb = string.match(case.what, "^(%a+)") :: string
 	local args, n = case.args, case.args.n
@@ -121,6 +119,8 @@ end, function(case)
 	plugin.exports[verb](table.unpack(args, 1, n + 2))
 	local vars = if verb == "create" then { repo = "/r/app", branch = args[2] } else { worktree = WORKTREE }
 	eq(plugin:pending_line(verb), Stub.argv(case.argv, vars), `{verb} argv`)
+end, function(case)
+	return `the Carly {case.what}`
 end)
 
 -- A `branches` answer where the main checkout holds feat, the head branch of pull request 7, and a worktree holds x.
@@ -165,12 +165,12 @@ runner.cases({
 	{ what = "a branch with no checkout", start = pick("b:main"), toast = "Creating worktree main…" },
 	{ what = "a branch after the Relocate pick", start = relocate, toast = "Relocating worktree x…" },
 }, function(case)
-	return `a create of {case.what} toasts "info {case.toast}" before the answer`
-end, function(case)
 	local plugin, cx = window()
 	case.start(plugin, cx)
 	eq(#plugin:pending("create"), 1, "create calls")
 	Stub.expect(plugin, cx, { level = "info", title = case.toast }, "progress toast")
+end, function(case)
+	return `a create of {case.what} toasts "info {case.toast}" before the answer`
 end)
 
 runner.finish()

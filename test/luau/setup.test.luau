@@ -130,8 +130,6 @@ runner.cases({
 		title = "no tab opened",
 	},
 }, function(case)
-	return case.name
-end, function(case)
 	local plugin, cx = created(nil, case.opts)
 	same(
 		Stub.setup_toasts(cx),
@@ -213,8 +211,6 @@ runner.cases({
 		warning = NO_TAB,
 	},
 }, function(case)
-	return case.name
-end, function(case)
 	local plugin, cx, replies = carly_create(case.opts)
 	eq(#replies, 1, "replies")
 	eq(replies[1].setup.typed, false, "setup typed")

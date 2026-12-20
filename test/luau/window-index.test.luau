@@ -131,8 +131,6 @@ for _, event in { "tab_created", "pane_created" } do
 		{ what = "only in indexed worktrees", cwds = { FEAT, FEAT .. "/src" } },
 		{ what = "only outside the worktree root", cwds = { "/home/u", "/tmp/x" } },
 	}, function(case)
-		return `{event} with new panes {case.what} starts no list --all`
-	end, function(case)
 		local plugin, cx, panes = started()
 		plugin:tick(2000)
 		for i, cwd in case.cwds do
@@ -141,6 +139,8 @@ for _, event in { "tab_created", "pane_created" } do
 		plugin.handlers[event]({ tab = 2 }, cx)
 		plugin:tick(2000)
 		eq(lists(plugin), 0, "list runs")
+	end, function(case)
+		return `{event} with new panes {case.what} starts no list --all`
 	end)
 end
 
@@ -180,13 +180,13 @@ for _, event in { "command_finished", "agent_finished" } do
 		{ cwd = FEAT .. "/src", what = "in an indexed worktree starts one list --all", argv = LIST_ALL_ARGV },
 		{ cwd = "/home/u", what = "outside the index starts no list", argv = "" },
 	}, function(case)
-		return `{event} {case.what}`
-	end, function(case)
 		local plugin, cx = started(case.cwd)
 		plugin:tick(2000)
 		plugin.handlers[event]({ pane = 1, result = "done" }, cx)
 		plugin:tick(if case.argv == "" then 2000 else 0)
 		eq(plugin:pending_line("list"), case.argv, "list calls")
+	end, function(case)
+		return `{event} {case.what}`
 	end)
 end
 
@@ -308,8 +308,6 @@ runner.cases({
 	{ what = "with no root", stdout = '{"worktrees":[]}', status = 0 },
 	{ what = "with an error", stdout = LIST_FAILED, status = 1 },
 }, function(case)
-	return `a list --all answer {case.what} keeps the kept root`
-end, function(case)
 	local plugin = Stub.scenario({
 		panes = { { pane = 1, tab = 1, cwd = "/home/u" } },
 		root = ROOT,
@@ -317,11 +315,11 @@ end, function(case)
 		answers = { { "list", case.stdout, case.status } },
 	})
 	eq(plugin.kv.worktreeRoot, ROOT, "kept worktree root")
+end, function(case)
+	return `a list --all answer {case.what} keeps the kept root`
 end)
 
 runner.cases({ 10, 0 }, function(gap)
-	return `an entry from a create answer {gap} ms after a list --all started survives its answer`
-end, function(gap)
 	local plugin, cx = Stub.scenario({ fail = { new_tab = true }, start = true })
 	plugin:tick(gap)
 	plugin:pick_branch(cx, "b:x", Stub.OFFLINE)
@@ -329,6 +327,8 @@ end, function(gap)
 	plugin:answer("list", LISTED, 0, cx)
 	eq(plugin.kv.worktreeIndex["/wt/worktrees/app/x"].branch, "x", "entry from the create answer")
 	eq(plugin.kv.worktreeIndex[FEAT].branch, "feat", "entry from list")
+end, function(gap)
+	return `an entry from a create answer {gap} ms after a list --all started survives its answer`
 end)
 
 test("list --all rows without a string path or repo write no index entry", function()

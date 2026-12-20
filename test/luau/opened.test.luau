@@ -111,10 +111,6 @@ runner.cases({
 		end,
 	},
 }, function(entry)
-	return if entry.what == "the Carly export"
-		then "a create from the Carly export resolves the unknown pane folder, after it writes the index entry"
-		else `a create from {entry.what} opens its tab with no CLI call after create, its pane folders known`
-end, function(entry)
 	local plugin, cx = Stub.window()
 	entry.run(plugin, cx)
 	eq(plugin:pending_line("create") ~= "", true, "create pending")
@@ -132,6 +128,10 @@ end, function(entry)
 		eq(#plugin.runs, before, "runs after the create answer")
 	end
 	Stub.expect(plugin, cx, { resolve = "", effects = NEW_TAB }, "after the tab opens")
+end, function(entry)
+	return if entry.what == "the Carly export"
+		then "a create from the Carly export resolves the unknown pane folder, after it writes the index entry"
+		else `a create from {entry.what} opens its tab with no CLI call after create, its pane folders known`
 end)
 
 test("a create resolves only the pane folders whose root is not known", function()

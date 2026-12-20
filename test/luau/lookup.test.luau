@@ -44,10 +44,10 @@ local function window_lookup(index: { [string]: any }, cwd: string?): string?
 end
 
 runner.cases(CASES, function(case)
-	return `host and window find {case[4] or "no worktree"} for {case[1]}`
-end, function(case)
 	eq(host_lookup(index_of(case[2]), case[3]), case[4], "host TERN_WT_PATH")
 	eq(window_lookup(index_of(case[2]), case[3]), case[4], "window segment")
+end, function(case)
+	return `host and window find {case[4] or "no worktree"} for {case[1]}`
 end)
 
 runner.finish()

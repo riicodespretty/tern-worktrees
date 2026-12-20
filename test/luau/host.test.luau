@@ -72,10 +72,10 @@ runner.cases(
 		{ "an entry that is not a table gives nothing", { worktreeIndex = { ["/r/a/feature"] = "feature" } } },
 	} :: { { any } },
 	function(case)
-		return case[1]
+		eq(spawn_in("/r/a/feature", case[2]), nil, "spec")
 	end,
 	function(case)
-		eq(spawn_in("/r/a/feature", case[2]), nil, "spec")
+		return case[1]
 	end
 )
 

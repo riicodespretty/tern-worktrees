@@ -10,7 +10,7 @@ import {
 import path from "node:path";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
-import { background, failGit, settle, spawned } from "@test/harness/tools.ts";
+import { background, failGit, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const TERN_WT = path.resolve(import.meta.dirname, "../../../../bin/tern-wt");
@@ -255,12 +255,12 @@ describe("create", () => {
     }
   );
 
-  it("makes the pool again with the background warm after a claim", async () => {
+  it("leaves the background warm after a claim, which makes the pool again", async () => {
     await repo.cli("warm", "--repo", repo.root);
     await create("--branch", "p", "--new");
-    await settle();
+    expect(background()).toStrictEqual(warmed());
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
-      json: { reason: "ready", warmed: pool() },
+      json: { reason: "created", warmed: pool() },
     });
   });
 

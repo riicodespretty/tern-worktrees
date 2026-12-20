@@ -55,9 +55,6 @@ runner.cases(
 		{ name = "a relocate pick err sends no create", id = "relocate", err = "boom" },
 	} :: { { name: string, id: string?, err: string? } },
 	function(case)
-		return case.name
-	end,
-	function(case)
 		local plugin, cx = open_relocate()
 		Stub.pick(cx, case.id, 2, case.err)
 		eq(plugin:pending_line("create"), "", "create calls")
@@ -123,9 +120,6 @@ runner.cases(
 			},
 		},
 	} :: { any },
-	function(case)
-		return case.name
-	end,
 	function(case)
 		local _, cx = case.run()
 		case.toast.level = "error"

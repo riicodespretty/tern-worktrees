@@ -99,9 +99,6 @@ runner.cases(
 		},
 	} :: { any },
 	function(case)
-		return case.what
-	end,
-	function(case)
 		local plugin, cx = Stub.scenario({ panes = case.panes, focused = 2 })
 		cx.agentBlocks = case.agents
 		if case.tabOf2 then
@@ -115,6 +112,9 @@ runner.cases(
 		eq(plugin:pending_line("branches"), Stub.BRANCHES_ARGV, "branches of the press")
 		plugin:answer("branches", BRANCHES, 0, cx)
 		eq(cx.asked[1].opts.placeholder, "Search branches in app", "branch picker")
+	end,
+	function(case)
+		return case.what
 	end
 )
 
@@ -184,12 +184,12 @@ runner.cases({
 	},
 	{ what = "a pull request creates its worktree with --pr", id = "pr:7", argv = "create-pr", vars = { pr = "7" } },
 }, function(case)
-	return "choosing " .. case.what
-end, function(case)
 	local plugin, cx = open_branch_picker()
 	Stub.pick(cx, case.id, 1)
 	case.vars.repo = REPO
 	eq(plugin:pending_line("create"), Stub.argv(case.argv, case.vars), "create argv")
+end, function(case)
+	return "choosing " .. case.what
 end)
 
 test("each open of the branch picker starts one warm, whose answer or error shows nothing", function()
@@ -221,8 +221,6 @@ runner.cases({
 	{ name = "a picker error shows a toast and runs nothing", title = "Picker failed", detail = "picker gone" },
 	{ name = "a prompt error shows a toast and runs no create", title = "Prompt failed", detail = "prompt gone" },
 }, function(case)
-	return case.name
-end, function(case)
 	local plugin, cx
 	if case.title == "Picker failed" then
 		plugin, cx = open_branch_picker()

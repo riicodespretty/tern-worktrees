@@ -48,9 +48,6 @@ runner.cases(
 		{ stdout = '"text"', code = "cli_failed", message = "tern-wt failed" },
 	} :: { any },
 	function(row)
-		return `serve and one process give {row.stdout} with status {row.status or 0} the same answer`
-	end,
-	function(row)
 		for _, once in { false, true } do
 			local plugin, cli, cx = client(once)
 			local answers = call(cli, { "list" })
@@ -59,6 +56,9 @@ runner.cases(
 			local err = if row.code ~= nil then { code = row.code, message = row.message } else nil
 			same(answers, { { row.res, err } }, if once then "one process" else "serve")
 		end
+	end,
+	function(row)
+		return `serve and one process give {row.stdout} with status {row.status or 0} the same answer`
 	end
 )
 

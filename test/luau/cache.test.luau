@@ -119,10 +119,10 @@ runner.cases({
 	{ what = "with the same picker toasts no changes", answer = BRANCHES, toast = UNCHANGED },
 	{ what = "compares after it keeps the cached pull requests", answer = PR_LIST_FAILED, toast = UNCHANGED },
 }, function(case)
-	return "a background branches " .. case.what
-end, function(case)
 	local _, cx = reopened(case.answer)
 	eq(toasts(cx), joined(REFRESHING, case.toast), "toasts after the refresh")
+end, function(case)
+	return "a background branches " .. case.what
 end)
 
 test("a second press during a background branches shows one loading and one finish toast", function()
@@ -224,12 +224,12 @@ runner.cases({
 		answer = NO_PRS,
 	},
 }, function(case)
-	return "the worktree rows " .. case.what
-end, function(case)
 	local plugin, cx = rows_running()
 	plugin:answer("branches", case.answer, 0, cx)
 	local row = Stub.rows(plugin)["app: #7 Fix login"]
 	eq(row ~= nil and row.available(cx), case.shows == true, "pull request row")
+end, function(case)
+	return "the worktree rows " .. case.what
 end)
 
 test("a second press during the first branches starts no second one and opens one picker", function()
@@ -353,8 +353,6 @@ runner.cases({
 		toast = FAILED_TOAST,
 	},
 }, function(case: any)
-	return case.name or ("Refresh list " .. case.what)
-end, function(case: any)
 	local plugin, cx = opened()
 	Stub.pick(cx, "refresh", 1)
 	eq(plugin:pending_line("branches"), BRANCHES_ARGV, "branches calls after Refresh list")
@@ -364,6 +362,8 @@ end, function(case: any)
 	eq(#cx.asked, 2, "pickers after the answer")
 	eq(item_ids(cx.asked[2]), case.items or item_ids(cx.asked[1]), "items of the new picker")
 	eq(toasts(cx), joined(REFRESHING, case.toast), "toasts after the answer")
+end, function(case: any)
+	return case.name or ("Refresh list " .. case.what)
 end)
 
 test("Refresh list during the background branches of an open joins it", function()

@@ -112,8 +112,6 @@ runner.cases({
 		effects = "switch 1; new_tab → tab 2, pane 2; name_tab 2 x",
 	},
 }, function(case)
-	return `with no current session, {case.what}`
-end, function(case)
 	local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
 	local sessions: { Stub.SessionRecord } = { { id = 1, name = "app", tabs = { 1 } } }
 	if case.worktree then
@@ -122,6 +120,8 @@ end, function(case)
 	end
 	local _, cx = created({ panes = panes, sessions = sessions, current = 9 })
 	eq(Stub.effects(cx), case.effects, "effects")
+end, function(case)
+	return `with no current session, {case.what}`
 end)
 
 test(
@@ -240,8 +240,6 @@ test("a repository with no session gets exactly one new session, and its next wo
 end)
 
 runner.cases({ { oldest = 1, later = 3 }, { oldest = 2, later = 5 } }, function(ids)
-	return `two sessions of the repository, {ids.oldest} and {ids.later} current: the tab opens in the oldest session`
-end, function(ids)
 	local oldest, later = ids.oldest, ids.later
 	local _, cx = created({
 		panes = { { pane = later, tab = later, cwd = "/r/app" }, { pane = oldest, tab = oldest, cwd = "/r/app" } },
@@ -256,6 +254,8 @@ end, function(ids)
 	eq(Stub.effects(cx), `switch {oldest}; new_tab → tab {fresh}, pane {fresh}; name_tab {fresh} x`, "effects")
 	eq(tabs_of(cx, oldest), `{oldest},{fresh}`, "tabs of the oldest session")
 	eq(tabs_of(cx, later), `{later}`, "tabs of the current session")
+end, function(ids)
+	return `two sessions of the repository, {ids.oldest} and {ids.later} current: the tab opens in the oldest session`
 end)
 
 -- The session that gets the new tab of a worktree of /r/app, when two or more sessions could get it. /o/app-w is a
@@ -318,9 +318,6 @@ runner.cases(
 		},
 	} :: { any },
 	function(case)
-		return case.what
-	end,
-	function(case)
 		local sessions: { Stub.SessionRecord } = case.sessions
 		local _, cx = created({
 			panes = case.panes,
@@ -338,6 +335,9 @@ runner.cases(
 		end
 		eq(#cx.records, #sessions, "sessions")
 		eq(session_of_tab(cx, named), case.want, "session of the new tab")
+	end,
+	function(case)
+		return case.what
 	end
 )
 
