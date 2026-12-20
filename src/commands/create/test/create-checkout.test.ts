@@ -188,6 +188,10 @@ describe("create of an ovnfs checkout", () => {
     });
     const outside = path.join(repo.home, "outside");
     mkdirSync(outside);
+    failGit(
+      (args) => args[1] === outside && args.includes("--show-toplevel"),
+      "fatal: not a git repository"
+    );
     await expect(
       repo.cli("create", "--repo", outside, "--branch", "x", "--no-tab")
     ).resolves.toMatchObject({

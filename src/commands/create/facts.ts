@@ -141,18 +141,24 @@ const readRefs = async (dir: string, branch: string) => {
   };
 };
 
-const readPool = (pool: string) => {
+const readPool = async (pool: string) => {
+  let text: string;
+
   try {
     const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
     const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
-
-    return {
-      head: readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim(),
-      path: pool,
-    };
+    text = readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim();
   } catch {
     return null;
   }
+
+  if (!text.startsWith("ref: ")) {
+    return { head: text, path: pool };
+  }
+
+  const read = await gitAt(pool).run(["rev-parse", "--verify", "HEAD"]);
+
+  return { head: read.stdout.trim(), path: pool };
 };
 
 const fetchedOriginLately = (file: string, url: string) => {
@@ -386,16 +392,16 @@ export const gatherCreate = async (
     path: worktreePath(wtRoot, path.basename(root), base.branch),
   };
 
-  const [refs, listed, managedRead, ompPrHeadRef] = await Promise.all([
+  const [refs, listed, managedRead, ompPrHeadRef, pool] = await Promise.all([
     (fetches ? null : early) ?? readRefs(root, base.branch),
     listing,
     managed,
     readHeadRef(root, base.ompPrBranch),
+    readPool(poolPath(wtRoot, root)),
   ]);
 
   const worktrees = listWorktrees(listed, root, wtRoot, target.path);
   const needsDefault = base.isNew || base.forkPr !== null;
-  const pool = poolPath(wtRoot, root);
 
   return {
     checkouts,
@@ -403,6 +409,7 @@ export const gatherCreate = async (
     fetchWarning,
     ompPrHeadRef,
     ovnfs,
+    pool,
     root,
     target,
     worktrees,
@@ -415,7 +422,6 @@ export const gatherCreate = async (
     local: refs.local,
     managed: managedRead,
     origin: read,
-    pool: readPool(pool),
     refCommits: refs.commits,
     remote: refs.remote,
     validName: refs.validName,

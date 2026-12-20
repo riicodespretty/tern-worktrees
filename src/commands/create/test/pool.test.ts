@@ -1,8 +1,14 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
-import { failGit, fakeOvnfs, fakeTool } from "@test/harness/tools.ts";
+import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { gatherCreate } from "@/commands/create/facts.ts";
@@ -193,4 +199,44 @@ describe("the pool worktree", () => {
       pool()
     );
   });
+
+  it.for([
+    ["files", ["rev-parse", "HEAD"], 0],
+    ["reftable", ["refs", "migrate", "--ref-format=reftable"], 1],
+  ] satisfies [string, string[], number][])(
+    "claims a pool at the start commit with no switch with the %s ref format, and asks git for its HEAD only when its file names a ref",
+    async ([, setup, reads], { skip }) => {
+      const formatted = await repo
+        .git(...setup)
+        .then(() => true)
+        .catch(() => false);
+
+      skip(!formatted, "git cannot use this ref format");
+      await warm();
+      spawned().length = 0;
+      await repo.cli(
+        "create",
+        "--repo",
+        repo.root,
+        "--branch",
+        "n",
+        "--new",
+        "--no-tab"
+      );
+
+      expect({
+        head: await at(path.join(wtRoot(), "repo", "n"), "rev-parse", "HEAD"),
+        headReads: spawned().filter(
+          (call) => call[2] === pool() && call.includes("--verify")
+        ).length,
+        poolLeft: existsSync(pool()),
+        switches: spawned().filter((call) => call.includes("switch")),
+      }).toStrictEqual({
+        head: await at(repo.root, "rev-parse", "origin/main"),
+        headReads: reads,
+        poolLeft: false,
+        switches: [],
+      });
+    }
+  );
 });
