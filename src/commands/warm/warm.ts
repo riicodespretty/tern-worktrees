@@ -73,7 +73,7 @@ const settleIndex = async (pool: string) => {
   const end = (Math.floor(written / SECOND_MS) + 1) * SECOND_MS;
 
   await sleep(Math.max(end - Date.now(), 0));
-  await gitAt(pool).run(["update-index", "-q", "--refresh"]);
+  await gitAt(pool).run(["update-index", "--refresh"]);
 };
 
 const isRunning = (pid: number) => {

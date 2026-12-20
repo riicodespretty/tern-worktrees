@@ -1,11 +1,31 @@
-import { existsSync, readdirSync, utimesSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { failGit, harnessState, spawned } from "@test/harness/tools.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 const SECOND_MS = 1000;
+const LATE_MS = 300;
+const WRITTEN = new Date(2030, 0, 1);
+const AGED = new Date(2001, 0, 1);
+
+const HOOK = `#!/bin/sh
+dir="$(git rev-parse --git-dir)"
+touch -t 203001010000 "$dir/index"
+touch -t 200001010000 "$dir"
+`;
+
+const secondOf = (file: string) =>
+  Math.floor(statSync(file).mtimeMs / SECOND_MS);
 
 describe("warm: the index of the pool worktree", () => {
   const repo = useRepo("origin");
@@ -15,29 +35,17 @@ describe("warm: the index of the pool worktree", () => {
 
   const gitDir = () => path.join(repo.root, ".git", "worktrees", "repo");
 
-  const sizes = async () => {
-    const debug = await repo.git("-C", pool(), "ls-files", "--debug");
-
-    return [...debug.matchAll(/size: (?<size>\d+)/gu)].map((match) =>
-      Number(match.groups?.size)
-    );
-  };
+  const poolFiles = () =>
+    readdirSync(pool(), { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.join(entry.parentPath, entry.name));
 
   const ageAtSleep = () => {
     const lockedAtSleep: boolean[] = [];
 
     harnessState.onSleep = () => {
-      const past = new Date(Date.now() - 2 * SECOND_MS);
-
-      const files = readdirSync(pool(), {
-        recursive: true,
-        withFileTypes: true,
-      })
-        .filter((entry) => entry.isFile())
-        .map((entry) => path.join(entry.parentPath, entry.name));
-
-      for (const file of [...files, path.join(gitDir(), "index")]) {
-        utimesSync(file, past, past);
+      for (const file of [...poolFiles(), path.join(gitDir(), "index")]) {
+        utimesSync(file, AGED, AGED);
       }
 
       lockedAtSleep.push(existsSync(path.join(gitDir(), "locked")));
@@ -62,21 +70,27 @@ describe("warm: the index of the pool worktree", () => {
     async (_name, arrange) => {
       await arrange();
       const lockedAtSleep = ageAtSleep();
+      const hooks = path.join(repo.root, ".git", "hooks");
+      mkdirSync(hooks, { recursive: true });
+      writeFileSync(path.join(hooks, "post-checkout"), HOOK);
+      chmodSync(path.join(hooks, "post-checkout"), 0o755);
+      const index = path.join(gitDir(), "index");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(WRITTEN.getTime() + LATE_MS);
 
       await repo.cli("warm", "--repo", repo.root);
-
-      const listed = await sizes();
+      vi.useRealTimers();
 
       expect({
         lockedAtSleep,
         locked: existsSync(path.join(gitDir(), "locked")),
-        smudged: listed.filter((size) => size === 0),
-        waits: harnessState.sleeps.map((ms) => ms >= 0 && ms <= SECOND_MS),
+        racy: poolFiles().filter((file) => secondOf(file) >= secondOf(index)),
+        waits: harnessState.sleeps,
       }).toStrictEqual({
         lockedAtSleep: [true],
         locked: false,
-        smudged: [],
-        waits: [true],
+        racy: [],
+        waits: [SECOND_MS - LATE_MS],
       });
     }
   );
