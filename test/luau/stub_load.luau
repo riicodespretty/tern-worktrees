@@ -20,6 +20,18 @@ export type Run = {
 	respond: (self: Run, stdout: string, status: number?, cx: any?, stderr: string?) -> (),
 }
 export type Timer = { at: number, fn: (cx: any) -> (), cancelled: boolean }
+-- A fake `tern.process.spawn` child of `tern-wt serve`. Each request line that `write` gets becomes a Run, whose
+-- `respond` writes the answer line. `say` writes a line of its own. `exit` ends it. `killed` holds the signal of `kill`.
+export type Child = {
+	argv: { string },
+	lines: { string },
+	ended: boolean,
+	killed: string?,
+	write: (self: Child, data: string) -> (),
+	kill: (self: Child, signal: string?) -> (),
+	say: (self: Child, line: string, cx: any?) -> (),
+	exit: (self: Child, cx: any?) -> (),
+}
 export type Options = {
 	file: string?,
 	env: { [string]: string }?,
@@ -33,6 +45,12 @@ export type Harness = {
 	handlers: { [string]: (...any) -> () },
 	exports: { [string]: (...any) -> ...any },
 	runs: { Run },
+	-- The `serve` children, in the order they started. With `spawnRaises`, `tern.process.spawn` and `child:write` raise,
+	-- as in Carly's VM, so each CLI call runs as one process.
+	children: { Child },
+	spawnRaises: boolean,
+	-- What the loaded file returned.
+	module: any,
 	kv: { [string]: any },
 	clock: number,
 	timers: { Timer },
@@ -127,6 +145,8 @@ function StubLoad.load(opts: Options, defaultResolved: string): Harness
 		handlers = {},
 		exports = {},
 		runs = {},
+		children = {},
+		spawnRaises = false,
 		kv = opts.kv or {},
 		clock = 0,
 		timers = {},
@@ -285,6 +305,42 @@ function StubLoad.load(opts: Options, defaultResolved: string): Harness
 			run = function(argv: { string }, runOpts: any, cb: (result: any, cx: any) -> ())
 				table.insert(loaded.runs, { argv = argv, opts = runOpts, cb = cb, respond = respond })
 			end,
+			spawn = function(argv: { string }, spawnOpts: any): Child
+				if loaded.spawnRaises then
+					error("tern.process.spawn: not in this VM", 2)
+				end
+				local child: Child = {
+					argv = argv,
+					lines = {},
+					ended = false,
+					killed = nil,
+					write = function(self: Child, data: string)
+						assert(not self.ended and not loaded.spawnRaises, "write: the child ended")
+						table.insert(self.lines, data)
+						local request = serde.decode("json", data)
+						local function answer(result: any, cx: any)
+							local line = { id = request.id, code = result.status, stdout = result.stdout }
+							line.stderr = result.stderr
+							spawnOpts.stdout(serde.encode("json", line), cx)
+						end
+						local runArgv = { argv[1], table.unpack(request.argv) }
+						local run = { argv = runArgv, opts = { stdin = request.input }, cb = answer, respond = respond }
+						table.insert(loaded.runs, run)
+					end,
+					kill = function(self: Child, signal: string?)
+						self.killed = signal or "terminate"
+					end,
+					say = function(_self: Child, line: string, cx: any?)
+						spawnOpts.stdout(line, cx or defaultCx or StubCx.last())
+					end,
+					exit = function(self: Child, cx: any?)
+						self.ended = true
+						spawnOpts.exit({ pid = 1, status = -1, stderr = "" }, cx or defaultCx or StubCx.last())
+					end,
+				}
+				table.insert(loaded.children, child)
+				return child
+			end,
 		},
 		json = {
 			encode = function(value: any): string
@@ -347,7 +403,7 @@ function StubLoad.load(opts: Options, defaultResolved: string): Harness
 		end
 		return luau.load(compiled(file), { debugName = file, environment = environment })()
 	end
-	run_file(opts.file or "window.luau")
+	loaded.module = run_file(opts.file or "window.luau")
 	return loaded
 end
 

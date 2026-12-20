@@ -358,6 +358,8 @@ test("a teardown from the close-tab picker deletes the index entry", function()
 	plugin:answer("config", CONFIG, 0, cx)
 	Stub.pick(cx, "teardown", 1)
 	plugin:answer("remove", REMOVED, 0, cx)
+	eq(plugin.kv.worktreeIndex[FEAT] ~= nil, true, "entry after the dry run")
+	plugin:answer("remove", REMOVED, 0, cx)
 	eq(plugin.kv.worktreeIndex[FEAT], nil, "removed entry")
 end)
 

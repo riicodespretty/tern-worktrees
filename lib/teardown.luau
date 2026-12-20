@@ -49,6 +49,14 @@ local function short_warnings(res: Types.RemoveResult): string?
 	return if #parts > 0 then table.concat(parts, "; ") else nil
 end
 
+local function torn_down(cx: WindowCx, path: string, res: Types.RemoveResult)
+	cx:toast("success", deleted_title(res), short_warnings(res))
+	Tab.worktree_torn_down(cx, res.removed, path, res.repo)
+end
+
+-- Tears down `path`. With `force`, it runs `remove --force` and calls `done` after its answer. Without it, a dry run
+-- checks each refusal first; once it passes, `done` runs at once and the real `remove` runs behind it, and a failure
+-- of that run only shows a toast. A refusal shows a toast and the picker Retry / Force delete, or `stop` on a dismiss.
 local function run_remove(
 	cx: WindowCx,
 	path: string,
@@ -56,10 +64,7 @@ local function run_remove(
 	done: (cx: WindowCx) -> (),
 	stop: (cx: WindowCx) -> ()
 )
-	local args = { "remove", path, "--keep-tab" }
-	if force then
-		table.insert(args, "--force")
-	end
+	local args = { "remove", path, "--keep-tab", if force then "--force" else "--dry-run" }
 	local entry = Index.entry(path)
 	local name = if entry ~= nil and entry.branch ~= nil then entry.branch else Text.basename(path)
 	cx:toast("info", "Deleting worktree " .. name .. "…")
@@ -92,9 +97,19 @@ local function run_remove(
 			end)
 			return
 		end
-		cx2:toast("success", deleted_title(res), short_warnings(res))
-		Tab.worktree_torn_down(cx2, res.removed, path, res.repo)
+		if force then
+			torn_down(cx2, path, res)
+			done(cx2)
+			return
+		end
 		done(cx2)
+		Cli.cli({ "remove", path, "--keep-tab" }, function(real: Types.RemoveResult, realErr, cx3)
+			if realErr ~= nil then
+				cx3:toast("error", "Teardown failed: " .. Ui.failure_message(realErr, path))
+			else
+				torn_down(cx3, path, real)
+			end
+		end)
 	end)
 end
 
@@ -147,11 +162,23 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 	end)
 end
 
+local OPTIONS_FILE = tern.plugin.data .. "/config.json"
+
 -- Opens the teardown picker for `paths` with the text of the teardown policy from `tern-wt config` as the detail of
 -- the Tear down item: the text of `CHECKOUT_POLICY` for a checkout, else of `POLICY`. When `config` fails, the item has
--- no detail line.
-local function ask_teardown(_cx: WindowCx, tab: number?, paths: { string })
+-- no detail line. `config` runs only when the text of the options file differs from the one of its last answer.
+local function ask_teardown(cx: WindowCx, tab: number?, paths: { string })
+	local ok, text = pcall(tern.fs.read, OPTIONS_FILE)
+	local key: string | false = if ok then text else false
+	local cached = State.teardownConfig
+	if cached ~= nil and cached.key == key then
+		confirm_teardown(cx, tab, paths, 1, cached.teardown)
+		return
+	end
 	Cli.cli({ "config" }, function(res: Types.ConfigResult, err, cx2)
+		if err == nil then
+			State.teardownConfig = { key = key, teardown = res.teardown }
+		end
 		confirm_teardown(cx2, tab, paths, 1, if err == nil then res.teardown else nil)
 	end)
 end

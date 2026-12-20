@@ -111,23 +111,34 @@ runner.cases({
 		end,
 	},
 }, function(entry)
-	return `a create from {entry.what} resolves sessions once, after it writes the index entry`
+	return if entry.what == "the Carly export"
+		then "a create from the Carly export resolves the unknown pane folder, after it writes the index entry"
+		else `a create from {entry.what} opens its tab with no CLI call after create, its pane folders known`
 end, function(entry)
 	local plugin, cx = Stub.window()
 	entry.run(plugin, cx)
 	eq(plugin:pending_line("create") ~= "", true, "create pending")
 	eq(plugin:pending_line("resolve"), "", "resolve calls before the create answer")
+	local before = #plugin.runs
 	plugin:answer("create", CREATED, 0, cx)
-	eq(
-		plugin:pending_line("resolve"),
-		Stub.argv("resolve", { dir = "/r/app" }),
-		"resolve calls after the create answer"
-	)
 	local indexed = (plugin.kv.worktreeIndex or {})[PATH]
-	eq(indexed ~= nil and indexed.owner, "tern", "index entry owner before resolve answers")
-	eq(#cx.effects, 0, "effects before resolve answers")
-	plugin:answer("resolve", Stub.RESOLVED, 0, cx)
-	Stub.expect(plugin, cx, { resolve = "", effects = NEW_TAB }, "after resolve answers")
+	eq(indexed ~= nil and indexed.owner, "tern", "index entry owner")
+	if entry.what == "the Carly export" then
+		eq(plugin:pending_line("resolve"), Stub.argv("resolve", { dir = "/r/app" }), "resolve after the create answer")
+		eq(#cx.effects, 0, "effects before resolve answers")
+		plugin:answer("resolve", Stub.RESOLVED, 0, cx)
+	else
+		-- The create answer leaves the runs before it, less the create, plus the `branches` refresh of the new tab.
+		eq(#plugin.runs, before, "runs after the create answer")
+	end
+	Stub.expect(plugin, cx, { resolve = "", effects = NEW_TAB }, "after the tab opens")
+end)
+
+test("a create resolves only the pane folders whose root is not known", function()
+	local plugin, cx = Stub.window({ extra = { { pane = 2, tab = 2, cwd = "/r/other" } } })
+	plugin:pick_branch(cx, "b:x", BRANCHES, Stub.fixture("resolve", { repo = "/r/app" }))
+	plugin:answer("create", CREATED, 0, cx)
+	eq(plugin:pending_line("resolve"), Stub.argv("resolve", { dir = "/r/other" }), "resolve after the create answer")
 end)
 
 test("a create whose setup cannot run shows the success toast first, then the setup toast, which stays", function()

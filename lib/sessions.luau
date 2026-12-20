@@ -192,51 +192,76 @@ local function selected_root(cx: WindowCx, cwd: string?): string?
 	return if facts ~= nil then facts.first else nil
 end
 
--- Resolves the folder of each pane, and `extra` when no pane has it, then runs `cb`.
-local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> (), extra: string?)
+-- Whether the root of `cwd` is known: from an earlier `resolve` answer, else from the main checkout of its worktree in
+-- the index, which it then keeps.
+local function known_root(cwd: string): boolean
+	if State.rootOfDir[cwd] == nil then
+		local _, entry = Index.index_lookup(cwd)
+		if entry ~= nil then
+			State.rootOfDir[cwd] = entry.main
+		end
+	end
+	return State.rootOfDir[cwd] ~= nil
+end
+
+-- Sets the repositories of each session from the panes of `cx` and the known roots.
+local function learn_sessions(cx: WindowCx)
+	local repos = repos_of_sessions(cx.session:panes(), session_index(cx), State.rootOfDir, State.reposOfSession)
+	table.clear(State.reposOfSession)
+	for id, facts in pairs(repos) do
+		State.reposOfSession[id] = facts
+	end
+end
+
+-- Resolves the folder of each pane, and `extra` when no pane has it, then runs `cb`. With `cached`, it resolves only
+-- the folders whose root is not known, keeps the local repositories, and runs `cb` at once when none is left.
+local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> (), extra: string?, cached: boolean?)
 	local cwds: { string } = {}
 	local seen: { [string]: boolean } = {}
 	for _, pane in ipairs(cx.session:panes()) do
 		local cwd = State.known_cwd(pane.cwd)
 		if cwd ~= nil and not seen[cwd] then
 			seen[cwd] = true
-			table.insert(cwds, cwd)
+			if not (cached and known_root(cwd)) then
+				table.insert(cwds, cwd)
+			end
 		end
 	end
 	if extra ~= nil and not seen[extra] then
 		table.insert(cwds, extra)
 	end
-	if #cwds == 0 then
+	local function answered(res: Types.ResolveResult, cx2: WindowCx)
+		learn_roots(res)
+		if not cached then
+			table.clear(State.localRepos)
+			local listedRoots: { [string]: boolean } = {}
+			for _, r in ipairs(res.repos or {}) do
+				local repoRoot = r.root
+				if type(repoRoot) == "string" and not listedRoots[repoRoot] then
+					listedRoots[repoRoot] = true
+					table.insert(
+						State.localRepos,
+						{ root = repoRoot, name = r.name or Text.basename(repoRoot), origin = r.origin }
+					)
+				end
+			end
+		end
+		learn_sessions(cx2)
+		cb(cx2)
+	end
+	if #cwds == 0 and cached and next(seen) ~= nil then
+		answered({ repos = {} }, cx)
+	elseif #cwds == 0 then
 		table.clear(State.reposOfSession)
 		table.clear(State.localRepos)
 		cb(cx)
-		return
+	else
+		table.insert(cwds, 1, "resolve")
+		Cli.cli_or_else(cwds, function(cx2, err)
+			Ui.toast_error(cx2, err)
+			cb(cx2)
+		end, answered)
 	end
-	table.insert(cwds, 1, "resolve")
-	Cli.cli_or_else(cwds, function(cx2, err)
-		Ui.toast_error(cx2, err)
-		cb(cx2)
-	end, function(res: Types.ResolveResult, cx2)
-		learn_roots(res)
-		table.clear(State.localRepos)
-		local listedRoots: { [string]: boolean } = {}
-		for _, r in ipairs(res.repos or {}) do
-			local repoRoot = r.root
-			if type(repoRoot) == "string" and not listedRoots[repoRoot] then
-				listedRoots[repoRoot] = true
-				table.insert(
-					State.localRepos,
-					{ root = repoRoot, name = r.name or Text.basename(repoRoot), origin = r.origin }
-				)
-			end
-		end
-		local repos = repos_of_sessions(cx2.session:panes(), session_index(cx2), State.rootOfDir, State.reposOfSession)
-		table.clear(State.reposOfSession)
-		for id, facts in pairs(repos) do
-			State.reposOfSession[id] = facts
-		end
-		cb(cx2)
-	end)
 end
 
 return {

@@ -156,6 +156,7 @@ Stub.OFFLINE = Stub.fixture("branches-offline", { repo = "/r/app" })
 Stub.FAILED = '{"error":{"code":"git_failed","message":"fetch failed"}}'
 Stub.BRANCHES_ARGV = Stub.argv("branches", { repo = "/r/app" })
 Stub.OFFLINE_ARGV = Stub.argv("branches-offline", { repo = "/r/app" })
+Stub.WARM_ARGV = Stub.argv("warm", { repo = "/r/app" })
 Stub.CONFIG = Stub.fixture("config", { home = "/home/u" })
 
 -- The options of `Stub.scenario`. Each field is optional:

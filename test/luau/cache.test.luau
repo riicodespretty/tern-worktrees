@@ -52,9 +52,11 @@ local function joined(...: string): string
 	return table.concat({ ... }, "; ")
 end
 
--- A window with pane 1 in REPO and `git.auto_fetch_minutes` set to `minutes`.
-local function window(minutes: number): (Stub.Harness, any)
+-- A window with pane 1 in REPO and `git.auto_fetch_minutes` set to `minutes`. With `once`, each CLI call runs as one
+-- process, whose lost answer (a reload) no time limit of the `serve` client ends.
+local function window(minutes: number, once: boolean?): (Stub.Harness, any)
 	local plugin, cx = Stub.scenario({ fail = { new_tab = true }, settings = { ["git.auto_fetch_minutes"] = minutes } })
+	plugin.spawnRaises = once == true
 	return plugin, cx
 end
 
@@ -66,8 +68,8 @@ end
 
 -- A window(`minutes`) whose branch picker opened a first time with BRANCHES, after it checks the loading and loaded
 -- toasts, then clears the toasts.
-local function opened(minutes: number?): (Stub.Harness, any)
-	local plugin, cx = window(minutes or 0)
+local function opened(minutes: number?, once: boolean?): (Stub.Harness, any)
+	local plugin, cx = window(minutes or 0, once)
 	eq(open(plugin, cx), 0, "pickers before branches answers on the first open")
 	eq(#plugin:pending("branches"), 1, "branches calls on the first open")
 	plugin:answer("branches", BRANCHES, 0, cx)
@@ -253,7 +255,7 @@ test("a teardown during the first branches runs one more branches after it", fun
 end)
 
 test("a press after a first branches that never answered for 120 s starts it again", function()
-	local plugin, cx = window(0)
+	local plugin, cx = window(0, true)
 	open(plugin, cx)
 	local dropped = plugin:take("branches")
 	plugin:tick(120000)
@@ -271,7 +273,8 @@ test("a press after a first branches that never answered for 120 s starts it aga
 end)
 
 test("a press after a background branches that never answered for 120 s starts a new one", function()
-	local plugin, cx = reopened()
+	local plugin, cx = opened(nil, true)
+	open(plugin, cx)
 	plugin:take("branches")
 	plugin:tick(120000)
 	eq(open(plugin, cx), 3, "pickers after a press at 120 s")
@@ -421,7 +424,7 @@ test("Refresh list during an online run of the rows joins it, and the run after 
 end)
 
 test("a lost Refresh list run opens no picker when a later background run answers", function()
-	local plugin, cx = opened(5)
+	local plugin, cx = opened(5, true)
 	Stub.pick(cx, "refresh", 1)
 	plugin:take("branches")
 	plugin:tick(5 * 60000)

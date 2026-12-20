@@ -192,10 +192,23 @@ end, function(case)
 	eq(plugin:pending_line("create"), Stub.argv(case.argv, case.vars), "create argv")
 end)
 
+test("each open of the branch picker starts one warm, whose answer or error shows nothing", function()
+	local plugin, cx = open_branch_picker()
+	eq(plugin:pending_line("warm"), Stub.WARM_ARGV, "warm after the first open")
+	local toasts = #cx.toasts
+	plugin:answer("warm", '{"warmed":"/wt/.pool/app","reason":"created"}', 0, cx)
+	eq(#cx.toasts, toasts, "toasts after the warm answer")
+	plugin:press(cx)
+	eq(plugin:pending_line("warm"), Stub.WARM_ARGV, "warm after the second open")
+	toasts = #cx.toasts
+	plugin:answer("warm", Stub.FAILED, 1, cx)
+	Stub.expect(plugin, cx, { warm = "", asked = 2, toasts = toasts })
+end)
+
 test("dismissing the branch picker runs nothing", function()
 	local plugin, cx = open_branch_picker()
 	Stub.pick(cx, nil, 1)
-	Stub.expect(plugin, cx, { runs = 0, asked = 1 })
+	Stub.expect(plugin, cx, { runs = 1, warm = Stub.WARM_ARGV, asked = 1 })
 end)
 
 test("Other repo opens the repo picker", function()
@@ -217,7 +230,11 @@ end, function(case)
 		plugin, cx = choose_new_branch()
 	end
 	cx.asked[#cx.asked].next(nil, case.detail, cx)
-	Stub.expect(plugin, cx, { runs = 0, level = "error", title = case.title, detail = case.detail })
+	Stub.expect(
+		plugin,
+		cx,
+		{ runs = 1, warm = Stub.WARM_ARGV, level = "error", title = case.title, detail = case.detail }
+	)
 end)
 
 test("a picker callback with a nil cx returns at once", function()
@@ -226,7 +243,7 @@ test("a picker callback with a nil cx returns at once", function()
 	local toastsBefore = #cx.toasts
 	picker.next(Stub.item(picker, "b:x"), nil, nil)
 	picker.next(nil, "picker gone", nil)
-	Stub.expect(plugin, cx, { runs = 0, toasts = toastsBefore })
+	Stub.expect(plugin, cx, { runs = 1, warm = Stub.WARM_ARGV, toasts = toastsBefore })
 end)
 
 test("New branch prompts for the name of a branch from the default branch", function()

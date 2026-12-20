@@ -29,9 +29,14 @@ end
 
 -- Takes the pending clipboard read of `plugin` and answers it with `clipboard` and `status` (default 0).
 local function paste(plugin: Stub.Harness, cx: any, clipboard: string, status: number?)
-	local run = table.remove(plugin.runs, 1)
-	assert(run ~= nil and run.argv[1] == "pbpaste", "clipboard read pending")
-	run:respond(clipboard, status or 0, cx)
+	for i, run in plugin.runs do
+		if run.argv[1] == "pbpaste" then
+			table.remove(plugin.runs, i)
+			run:respond(clipboard, status or 0, cx)
+			return
+		end
+	end
+	error("clipboard read pending")
 end
 
 -- Opens the branch picker, picks From issue, and answers the clipboard read with `clipboard` and `status`.

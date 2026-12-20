@@ -78,6 +78,9 @@ local queuedErrors: { string } = {}
 local rootOfDir: { [string]: string | false } = {}
 local cwdOfPane: { [number]: string? } = {}
 local resolving: { [string]: boolean } = {}
+-- The text of the options file at the last `config` answer (false when it had no file), and the teardown policy of
+-- that answer. Nil before the first answer.
+State.teardownConfig = nil :: { key: string | false, teardown: string }?
 local function flush(cx: WindowCx)
 	for _, text in ipairs(queuedErrors) do
 		cx:toast("error", text)

@@ -96,6 +96,8 @@ end)()
 
 -- The vars of the `remove` contract fixtures for WORKTREE.
 local REMOVE_VARS = Stub.worktree_vars("feat")
+-- The answer of a dry run of `remove` for WORKTREE.
+local DRY_RUN = Stub.answer("remove-deleted", REMOVE_VARS, { branchDeleted = false, branchKept = nil, dryRun = true })
 
 test("closing a worktree tab lists Keep worktree first, then Tear down", function()
 	local _, cx = close_worktree_tab()
@@ -167,7 +169,9 @@ test("a teardown whose answer gives the real path of a checkout deletes the entr
 	local plugin, cx = close_worktree_tab(nil, nil, nil, true)
 	Stub.pick(cx, "teardown", 1)
 	local removed = "/private" .. WORKTREE
-	plugin:answer("remove", Stub.answer("remove-checkout-gone", { worktree = removed, repo = "/r/app" }, {}), 0, cx)
+	local gone = Stub.answer("remove-checkout-gone", { worktree = removed, repo = "/r/app" }, {})
+	plugin:answer("remove", gone, 0, cx)
+	plugin:answer("remove", gone, 0, cx)
 	eq(plugin.kv.worktreeIndex[WORKTREE], nil, "entry of the asked path")
 	eq(plugin.kv.worktreeIndex[OTHER] ~= nil, true, "entry of the other worktree")
 end)
@@ -201,13 +205,14 @@ runner.cases(
 
 runner.cases({
 	{ name = "Keep worktree closes the tab, and its tab_closed asks no second time", id = "keep" },
-	{ name = "Tear down closes the tab after remove, and its tab_closed asks no second time", id = "teardown" },
+	{ name = "Tear down closes the tab after the dry run, and its tab_closed asks no second time", id = "teardown" },
 }, function(case)
 	return case.name
 end, function(case)
 	local plugin, cx = close_worktree_tab(nil, nil, true)
 	Stub.pick(cx, case.id, 1)
 	if case.id == "teardown" then
+		plugin:answer("remove", DRY_RUN, 0, cx)
 		plugin:answer("remove", Stub.fixture("remove-deleted", REMOVE_VARS), 0, cx)
 	end
 	Stub.expect(plugin, cx, { tabs = 0, config = "", asked = 1, remove = "" })
@@ -227,11 +232,95 @@ test("Keep worktree when the worktree tab does not get focus toasts and runs no 
 	})
 end)
 
-test("Tear down sends remove <path> --keep-tab", function()
+test("Tear down closes the tab once the dry run passes, before the real remove answers", function()
 	local plugin, cx = close_worktree_tab()
 	Stub.pick(cx, "teardown", 1)
-	Stub.expect(plugin, cx, { remove = Stub.argv("remove-keep-tab", REMOVE_VARS), tabs = 1 })
+	Stub.expect(plugin, cx, { remove = Stub.argv("remove-keep-tab-dry-run", REMOVE_VARS), tabs = 1 }, "dry run")
+	plugin:answer("remove", DRY_RUN, 0, cx)
+	Stub.expect(plugin, cx, { remove = Stub.argv("remove-keep-tab", REMOVE_VARS), tabs = 0, toasts = 1 }, "real run")
+	eq(plugin.kv.worktreeIndex[WORKTREE] ~= nil, true, "entry before the real remove answers")
+	plugin:answer("remove", Stub.fixture("remove-deleted", REMOVE_VARS), 0, cx)
+	Stub.expect(plugin, cx, { title = "Deleted" .. NBSP .. "worktree and branch", toasts = 2, asked = 1 }, "answer")
+	eq(plugin.kv.worktreeIndex[WORKTREE], nil, "entry after the real remove answers")
 end)
+
+test("a refused dry run keeps the tab, starts no real remove, and offers Retry and Force delete", function()
+	local plugin, cx = fail_teardown(DIRTY)
+	Stub.expect(plugin, cx, { remove = "", tabs = 1, level = "error" })
+	same(
+		{ cx.asked[2].opts.items[1].id, cx.asked[2].opts.items[2].id },
+		{ "retry", "force" },
+		"items of the failed teardown"
+	)
+end)
+
+test("a real remove that fails after the tab closed toasts the failure, opens no picker and keeps the entry", function()
+	local plugin, cx = close_worktree_tab()
+	Stub.pick(cx, "teardown", 1)
+	plugin:answer("remove", DRY_RUN, 0, cx)
+	plugin:answer("remove", DIRTY, 1, cx)
+	Stub.expect(plugin, cx, { tabs = 0, asked = 1, level = "error", runs = 0 })
+	eq(string.sub(Stub.last(cx).title, 1, #"Teardown failed: "), "Teardown failed: ", "toast title")
+	eq(plugin.kv.worktreeIndex[WORKTREE] ~= nil, true, "entry of the kept worktree")
+end)
+
+test("two teardowns at once each run their dry run, then their real remove", function()
+	local plugin, cx = worktree_window(nil, { { pane = 2, tab = 2, cwd = OTHER } })
+	eq(plugin.overrides.close_tab(cx), true, "close_tab of tab 1")
+	plugin:answer("config", CONFIG, 0, cx)
+	cx.focused = 2
+	eq(plugin.overrides.close_tab(cx), true, "close_tab of tab 2")
+	Stub.expect(plugin, cx, { config = "", asked = 2 }, "one config for both")
+	Stub.pick(cx, "teardown", 1)
+	Stub.pick(cx, "teardown", 2)
+	local dry = plugin:take("remove")
+	eq(#dry, 2, "dry runs")
+	dry[2]:respond(DRY_RUN, 0, cx)
+	dry[1]:respond(DRY_RUN, 0, cx)
+	local real = plugin:take("remove")
+	eq(table.concat(real[1].argv, " ", 2), Stub.argv("remove-keep-tab", Stub.worktree_vars("fix")), "first real")
+	eq(table.concat(real[2].argv, " ", 2), Stub.argv("remove-keep-tab", REMOVE_VARS), "second real")
+	real[1]:respond(Stub.fixture("remove-deleted", Stub.worktree_vars("fix")), 0, cx)
+	real[2]:respond(Stub.fixture("remove-deleted", REMOVE_VARS), 0, cx)
+	local deleted = "success Deleted" .. NBSP .. "worktree and branch"
+	eq(Stub.toast_lines(cx, "deleted"), deleted .. "; " .. deleted, "toasts")
+	eq(next(plugin.kv.worktreeIndex), nil, "entries")
+end)
+
+local OPTIONS = "/plugin-data/config.json"
+
+-- Each row: the options file text at the first and at the second teardown (nil: no file), and the `config` runs.
+runner.cases(
+	{
+		{ first = "{}", second = "{}", configs = 1 },
+		{ first = "{}", second = '{"teardown":"worktree"}', configs = 2 },
+		{ first = "{}", configs = 2 },
+		{ configs = 1 },
+	} :: { { first: string?, second: string?, configs: number } },
+	function(case)
+		return `two teardowns with the options file {case.first or "missing"}, then {case.second or "missing"}, run config {case.configs} time(s)`
+	end,
+	function(case)
+		local files: { [string]: string } = {}
+		files[OPTIONS] = case.first
+		local plugin, cx = Stub.scenario({
+			panes = { { pane = 1, tab = 1, cwd = WORKTREE .. "/src" }, { pane = 2, tab = 2, cwd = OTHER } },
+			root = "/wt/worktrees",
+			index = index(),
+			files = files,
+		})
+		eq(plugin.overrides.close_tab(cx), true, "first close_tab")
+		plugin:answer("config", config_with("worktree"), 0, cx)
+		Stub.pick(cx, "keep", 1)
+		files[OPTIONS] = case.second
+		cx.focused = 2
+		eq(plugin.overrides.close_tab(cx), true, "second close_tab")
+		eq(#plugin:pending("config"), case.configs - 1, "config runs of the second teardown")
+		if case.configs == 1 then
+			eq(cx.asked[2].opts.items[2].detail, "removes worktree, keeps branch", "detail of the kept answer")
+		end
+	end
+)
 
 test("Tear down shows a deleting toast while remove runs", function()
 	local _, cx = close_worktree_tab()
@@ -342,7 +431,7 @@ end, function(case)
 end)
 
 runner.cases({
-	{ id = "retry", name = "Retry", argv = "remove-keep-tab" },
+	{ id = "retry", name = "Retry", argv = "remove-keep-tab-dry-run" },
 	{ id = "force", name = "Force delete", argv = "remove-keep-tab-force" },
 }, function(case)
 	return `{case.name} sends remove{if case.id == "force" then " with --force" else " again"}`

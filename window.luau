@@ -11,6 +11,7 @@ local Setup = require("./lib/setup")
 local Chrome = require("./lib/chrome")
 local Events = require("./lib/events")
 local Exports = require("./lib/exports")
+local Cli = require("./lib/cli")
 
 State.hooks.refresh_branches = Branches.refresh_branches
 State.hooks.repo_picker = Repos.repo_picker
@@ -57,3 +58,4 @@ tern.timer(0, Setup.link_cli_and_skill)
 
 Events.install()
 Exports.install()
+tern.on("unload", Cli.stop)

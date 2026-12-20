@@ -333,8 +333,10 @@ end
 
 -- Opens the branch picker of `root`. With an online answer in the store it shows that answer at once. Else the press
 -- waits for the next online answer, which opens the picker when this press is the latest press. Then it requests an
--- online `branches` with toasts, for this open or the next one.
+-- online `branches` with toasts, for this open or the next one. It also starts a `warm` of `root`, so that a `create`
+-- finds a ready worktree, and ignores its answer.
 local function branch_picker(cx: WindowCx, root: string)
+	Cli.cli({ "warm", "--repo", root }, function() end)
 	local store = store_of(root)
 	local answer = store.answer
 	if store.online and answer ~= nil then

@@ -204,8 +204,8 @@ local function type_setup(
 end
 
 -- The CLI made, reused or relocated the worktree of `res`, or gave the main checkout. Writes the entry of a worktree in
--- the worktree index, resolves the sessions, opens or focuses its tab, refreshes its repository, runs `opened`, then
--- starts to type its setup line. The main checkout gets no entry.
+-- the worktree index, resolves the pane folders with no known root, opens or focuses its tab, refreshes its
+-- repository, runs `opened`, then starts to type its setup line. The main checkout gets no entry.
 -- `opened`, when set, runs once with the cx that `resolve_sessions` gave. `settled`, when set, runs once when the
 -- setup step ends, or at once when `open_tab` raises or `res.setup` is nil. Then `res.warnings` and, when `res.setup`
 -- is set, `res.setup.typed` hold the result.
@@ -255,7 +255,7 @@ local function worktree_opened(
 			end
 			finish()
 		end)
-	end)
+	end, nil, true)
 end
 
 -- The CLI tore down the worktree at `removed` in the repository `repo`: deletes its index entry and refreshes `repo`.

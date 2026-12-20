@@ -45,9 +45,11 @@ local function install()
 		if isNew == true then
 			table.insert(argv, "--new")
 		end
-		Cli.cli_or_else(argv, function(_cx, err)
-			call:fail(err_text(err))
-		end, function(res: Types.CreateResult, cx2)
+		Cli.cli_once(argv, function(res: Types.CreateResult, err, cx2)
+			if err ~= nil then
+				call:fail(err_text(err))
+				return
+			end
 			Tab.worktree_opened(cx2, res, nil, function(settledRes)
 				call:reply(settledRes)
 			end)
@@ -61,7 +63,7 @@ local function install()
 	}, function(...: any): ...any
 		local _args, _cx, call = export_args(...)
 		local reply: CliCb<Types.ListResult> = reply_to(call)
-		Cli.cli({ "list" }, reply)
+		Cli.cli_once({ "list" }, reply)
 		return call:wait(120000)
 	end)
 
@@ -81,7 +83,7 @@ local function install()
 		if closeBusyTabs == true then
 			table.insert(argv, "--close-busy-tabs")
 		end
-		Cli.cli(argv, function(res: Types.RemoveResult, err, cx2)
+		Cli.cli_once(argv, function(res: Types.RemoveResult, err, cx2)
 			if err == nil then
 				Tab.worktree_torn_down(cx2, res.removed, path, res.repo)
 			end
