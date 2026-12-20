@@ -83,11 +83,11 @@ describe("create --issue", () => {
     await repo.git("config", `branch.${branch}.ternIssue`, ternIssue);
   };
 
-  it("makes the worktree of the issue branch after a fetch, records ternIssue in it, and reuses it", async () => {
+  it("makes the worktree of the issue branch after a fetch, also with a fresh FETCH_HEAD of origin, and reuses it", async () => {
     await useGithubOrigin(repo);
     const gh = fakeIssue();
     const file = path.join(repo.root, ".git", "FETCH_HEAD");
-    writeFileSync(file, "");
+    writeFileSync(file, "abc\t\tbranch 'main' of git@github.com:me/repo\n");
     utimesSync(file, new Date(), new Date());
     await expect(issue("42")).resolves.toMatchObject({
       json: {

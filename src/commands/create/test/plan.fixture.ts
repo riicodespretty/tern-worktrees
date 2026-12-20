@@ -2,7 +2,7 @@ import type { CreateFacts, ListedWorktree } from "@/commands/create/facts.ts";
 import { planCreate } from "@/commands/create/plan.ts";
 import type { AddSpec, CreatePlan, Placed } from "@/commands/create/plan.ts";
 import type { Config } from "@/config/config.ts";
-import type { BackgroundStep, Step } from "@/core/plan.ts";
+import type { BackgroundStep, Plan, Step } from "@/core/plan.ts";
 
 /** A row of the plan table: the facts that are not as in {@link BASE}, the `--relocate` flag and the `pool` key of the options file. */
 export type Row = Omit<Partial<CreateFacts>, "target"> & {
@@ -33,7 +33,7 @@ const BASE: CreateFacts = {
   local: true,
   managed: [],
   ompPrHeadRef: null,
-  origin: { github: null, present: true },
+  origin: { github: null, present: true, url: "/o" },
   ovnfs: null,
   pool: null,
   refCommits: new Map([
@@ -88,17 +88,29 @@ const specLine = (spec: AddSpec) =>
 const pruned = (plan: { prune: Step[] }) =>
   plan.prune.map((step) => `prune ${line(step)}`);
 
+const againLines = (again: () => Plan<Placed>) => {
+  try {
+    const plan = again();
+
+    return [
+      ...plan.steps.map((step) => `again ${line(step)}`),
+      `again fallback ${plan.fallback?.map(line).join("; ") ?? "null"} background ${plan.background.length}`,
+    ];
+  } catch (error) {
+    return [`again throws ${String(error)}`];
+  }
+};
+
 const summary = (plan: CreatePlan) => {
   switch (plan.via) {
     case "reuse": {
-      return [placedLine(plan.placed)];
+      return [...pruned(plan), placedLine(plan.placed)];
     }
 
     case "relocate": {
       return [
         `relocate ${plan.existing.path}`,
-        ...plan.again.steps.map((step) => `again ${line(step)}`),
-        `again fallback ${plan.again.fallback?.map(line).join("; ") ?? "null"} background ${plan.again.background.length}`,
+        ...againLines(plan.again),
         placedLine(plan.placed),
       ];
     }

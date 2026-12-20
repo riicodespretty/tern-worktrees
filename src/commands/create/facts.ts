@@ -13,11 +13,7 @@ import { badArgs, CliError } from "@/core/proc/proc.ts";
 import type { RunResult } from "@/core/proc/proc.ts";
 import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
 import { currentBranch, fetchOrigin, gitAt, lines } from "@/git/git.ts";
-import {
-  linkedMainOf,
-  mainCheckoutOf,
-  readLayout,
-} from "@/git/layout/layout.ts";
+import { mainCheckoutOf, readLayout } from "@/git/layout/layout.ts";
 import { parseWorktrees } from "@/git/worktrees/worktrees.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { defaultBranch, gh, readOrigin } from "@/github/github.ts";
@@ -145,24 +141,39 @@ const readRefs = async (dir: string, branch: string) => {
   };
 };
 
-const readPool = (pool: string, root: string) => {
-  if (linkedMainOf(pool) !== root) {
+const readPool = (pool: string) => {
+  try {
+    const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
+    const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
+
+    return {
+      head: readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim(),
+      path: pool,
+    };
+  } catch {
     return null;
   }
-
-  const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
-  const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
-
-  return {
-    head: readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim(),
-    path: pool,
-  };
 };
 
-const isFresh = (file: string) => {
+const fetchedOriginLately = (file: string, url: string) => {
   const stat = statSync(file, { throwIfNoEntry: false });
 
-  return stat !== undefined && Date.now() - stat.mtimeMs <= FETCH_FRESH_MS;
+  if (!stat || Date.now() - stat.mtimeMs > FETCH_FRESH_MS) {
+    return false;
+  }
+
+  let end = url.length;
+
+  while (url.endsWith("/", end)) {
+    end -= 1;
+  }
+
+  const bare = url.slice(0, end);
+  const named = ` of ${bare.endsWith(".git") ? bare.slice(0, -4) : bare}`;
+
+  return lines(readFileSync(file, "utf-8")).some((line) =>
+    line.endsWith(named)
+  );
 };
 
 const pullRequestTarget = async (origin: Origin, pr: string) => {
@@ -283,7 +294,7 @@ const listWorktrees = (
     throw new CliError("git_failed", listed.stderr.trim());
   }
 
-  return parseWorktrees(listed.stdout, root).map((worktree) => ({
+  return parseWorktrees(listed.stdout, root, wtRoot.dir).map((worktree) => ({
     ...worktree,
     atTarget: isUnder(worktree.path, target) && isUnder(target, worktree.path),
     owner: worktreeOwner(wtRoot, root, worktree.path),
@@ -318,7 +329,8 @@ const startReads = (dir: string, named: string | null) => {
 
 /**
  * Reads the facts of a `create` run, with the reads that do not depend on each other at the same time. For a `--branch` source, it fetches
- * `origin` only when the `FETCH_HEAD` of the repository is missing or older than {@link FETCH_FRESH_MS}. A pull request and an issue always
+ * `origin` unless the `FETCH_HEAD` of the repository changed in the last {@link FETCH_FRESH_MS} and has a line of the origin URL as git writes
+ * it, with no trailing `/` and no `.git`. An empty `FETCH_HEAD` is a fetch that failed or runs. A pull request and an issue always
  * fetch. The errors come in the order of the reads: `ovnfs_failed`, `not_a_repo`, `omp_failed`, then the errors of the target.
  *
  * @param input - `repo`, a folder in the repository, and the branch, the pull request or the issue of the run.
@@ -352,7 +364,8 @@ export const gatherCreate = async (
 
   const fetches =
     read.present &&
-    (named === null || !isFresh(path.join(commonDir, "FETCH_HEAD")));
+    (named === null ||
+      !fetchedOriginLately(path.join(commonDir, "FETCH_HEAD"), read.url));
 
   const fetching = fetches ? fetchOrigin(root, true) : Promise.resolve(null);
 
@@ -402,7 +415,7 @@ export const gatherCreate = async (
     local: refs.local,
     managed: managedRead,
     origin: read,
-    pool: readPool(pool, root),
+    pool: readPool(pool),
     refCommits: refs.commits,
     remote: refs.remote,
     validName: refs.validName,

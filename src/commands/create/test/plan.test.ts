@@ -20,9 +20,14 @@ const CREATED = "created tern linked b /w/r/b []";
 const NEW_START = "git -C /r worktree add -b b -- /w/r/b origin/main";
 const POOL_DIR = "/w/.pool/r";
 const POOL = { head: "c0", path: POOL_DIR };
-const CLAIM = `step git -C /r worktree move ${POOL_DIR} /w/r/b | undo git -C /r worktree move /w/r/b ${POOL_DIR}`;
+const CLAIM = `step git -C /r worktree move ${POOL_DIR} /w/r/b | undo git -C /r worktree remove --force /w/r/b`;
 const UNDO_BRANCH = "undo git -C /r branch -D b";
-const ON_B = "step git -C /w/r/b symbolic-ref HEAD refs/heads/b";
+
+const ON_B = [
+  "step git -C /w/r/b diff-tree --quiet HEAD refs/heads/b",
+  "step git -C /w/r/b symbolic-ref HEAD refs/heads/b",
+];
+
 const elsewhere = worktree({ owner: "tern" });
 const omp = worktree({ branch: "pr-7", owner: "omp", path: "/o/pr-7" });
 const samePr = { ompPrBranch: "pr-7", pr: "7" };
@@ -67,7 +72,7 @@ const ROWS: [string, Row, unknown][] = [
     "a new branch without origin",
     {
       local: false,
-      origin: { github: null, present: false },
+      origin: { github: null, present: false, url: "" },
       target: { isNew: true },
     },
     ["step git -C /r worktree add -b b -- /w/r/b main", WARM, CREATED],
@@ -168,7 +173,7 @@ const ROWS: [string, Row, unknown][] = [
     [
       CLAIM,
       `step git -C /w/r/b branch b origin/main | ${UNDO_BRANCH}`,
-      ON_B,
+      ...ON_B,
       `fallback ${NEW_START}`,
       WARM,
       CREATED,
@@ -180,7 +185,7 @@ const ROWS: [string, Row, unknown][] = [
     [
       CLAIM,
       `step git -C /w/r/b branch --track b origin/b | ${UNDO_BRANCH}`,
-      ON_B,
+      ...ON_B,
       "fallback git -C /r worktree add --track -b b -- /w/r/b origin/b",
       WARM,
       CREATED,
@@ -205,7 +210,7 @@ const ROWS: [string, Row, unknown][] = [
     "a new branch with no origin and a pool at the commit of the main checkout",
     {
       local: false,
-      origin: { github: null, present: false },
+      origin: { github: null, present: false, url: "" },
       pool: { head: "c5", path: POOL_DIR },
       target: { isNew: true },
       worktrees: [
@@ -216,7 +221,7 @@ const ROWS: [string, Row, unknown][] = [
     [
       CLAIM,
       `step git -C /w/r/b branch b main | ${UNDO_BRANCH}`,
-      ON_B,
+      ...ON_B,
       "fallback git -C /r worktree add -b b -- /w/r/b main",
       WARM,
       CREATED,
@@ -300,6 +305,20 @@ const ROWS: [string, Row, unknown][] = [
     ],
   ],
   [
+    "--relocate of a fork pull request without a default branch",
+    {
+      defaultBranch: new CliError("gh_failed", "gh down"),
+      relocate: true,
+      target: { forkPr: "7", pr: "7" },
+      worktrees: [MAIN, elsewhere],
+    },
+    [
+      "relocate /x/b",
+      "again throws CliError: gh down",
+      "relocated tern linked b /w/r/b []",
+    ],
+  ],
+  [
     "--relocate to a taken path",
     { relocate: true, targetTaken: true, worktrees: [MAIN, elsewhere] },
     new CliError(
@@ -317,6 +336,17 @@ const ROWS: [string, Row, unknown][] = [
     "the omp checkout of a pull request without ompPrHeadRef",
     { target: samePr, worktrees: [MAIN, omp] },
     ["reused omp linked pr-7 /o/pr-7 []"],
+  ],
+  [
+    "the omp checkout of a pull request with a worktree record whose folder is gone",
+    {
+      target: samePr,
+      worktrees: [MAIN, worktree({ prunable: true }), omp],
+    },
+    [
+      "prune git -C /r worktree remove /x/b",
+      "reused omp linked pr-7 /o/pr-7 []",
+    ],
   ],
   [
     "the omp checkout of a pull request of the head branch",

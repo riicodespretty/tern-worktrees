@@ -238,6 +238,8 @@ const place = async (
   lockStart: Promise<string | null>
 ) => {
   if (created.via === "reuse") {
+    await runPlan(only(created.prune));
+
     return created.placed;
   }
 
@@ -252,7 +254,7 @@ const place = async (
       facts.target,
       created.existing,
       async () => {
-        await runPlan(created.again);
+        await runPlan(created.again());
       }
     );
 

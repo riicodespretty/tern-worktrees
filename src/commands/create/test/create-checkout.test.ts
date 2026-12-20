@@ -139,7 +139,10 @@ describe("create of an ovnfs checkout", () => {
   it("keeps the branch of a left checkout with commits that its origin start lacks, and warns", async () => {
     fakeOvnfs(repo);
     await repo.git("remote", "add", "origin", path.join(repo.home, "no.git"));
-    writeFileSync(path.join(repo.root, ".git", "FETCH_HEAD"), "");
+    writeFileSync(
+      path.join(repo.root, ".git", "FETCH_HEAD"),
+      `0\t\tbranch 'r' of ${path.join(repo.home, "no")}\n`
+    );
     await repo.git("update-ref", "refs/remotes/origin/r", "HEAD");
     await repo.git("commit", "-q", "--allow-empty", "-m", "own");
     await create("--branch", "r");

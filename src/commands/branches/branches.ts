@@ -214,15 +214,16 @@ export const run = async (args: string[]) => {
     left.path.localeCompare(right.path, "en")
   );
 
-  const [dated, pullRequests, repoWorktrees, defaultName, wtRoot, heads] =
+  const [dated, pullRequests, [wtRoot, repoWorktrees], defaultName, heads] =
     await Promise.all([
       listBranches(root, origin.present),
       repoRef === null
         ? { failed: false, prs: [] }
         : openPullRequests(repoRef, warningLines),
-      worktrees(root),
+      worktreeRoot().then(
+        async (found) => [found, await worktrees(root, found.dir)] as const
+      ),
       defaultBranch(root, repoRef),
-      worktreeRoot(),
       checkoutHeads(managed),
     ]);
 

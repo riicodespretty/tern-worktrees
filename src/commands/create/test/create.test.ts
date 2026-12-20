@@ -3,6 +3,7 @@ import {
   mkdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -71,9 +72,15 @@ describe("create", () => {
     await repo.git("push", "-q", "origin", "main");
   };
 
-  const fetchedAgo = (ms: number) => {
+  const fetchedAgo = async (ms: number, remote: string) => {
     const file = path.join(repo.root, ".git", "FETCH_HEAD");
-    writeFileSync(file, "");
+
+    if (remote === "") {
+      writeFileSync(file, "");
+    } else {
+      await repo.git("fetch", "-q", remote);
+    }
+
     const time = new Date(Date.now() - ms);
     utimesSync(file, time, time);
   };
@@ -117,17 +124,34 @@ describe("create", () => {
   );
 
   it.each([
-    ["missing", null, 1],
-    ["1 s old", 1000, 0],
-    ["exactly 120 s old", 120_000, 0],
-    ["121 s old", 121_000, 1],
+    ["missing", null, "origin", 1],
+    ["1 s old", 1000, "origin", 0],
+    ["exactly 120 s old", 120_000, "origin", 0],
+    ["121 s old", 121_000, "origin", 1],
+    ["empty, as a failed or running fetch leaves it", 1000, "", 1],
+    ["of a different remote", 1000, "other", 1],
+    [
+      "of an origin URL without .git and with trailing slashes",
+      1000,
+      "slashes",
+      0,
+    ],
   ])(
     "counts the fetches with prune when FETCH_HEAD is %s",
-    async (_name, age, count) => {
+    async (_name, age, remote, count) => {
+      const url = await repo.git("remote", "get-url", "origin");
+      await repo.git("remote", "add", "other", repo.root);
+
+      if (remote === "slashes") {
+        const plain = path.join(repo.home, "plain");
+        symlinkSync(url.trim(), plain);
+        await repo.git("remote", "set-url", "origin", `${plain}//`);
+      }
+
       vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
 
       if (age !== null) {
-        fetchedAgo(age);
+        await fetchedAgo(age, remote === "slashes" ? "origin" : remote);
       }
 
       await repo.git("branch", "feature");
@@ -146,6 +170,23 @@ describe("create", () => {
       );
     }
   );
+
+  it("fetches over an empty FETCH_HEAD and keeps the warning of the failed fetch", async () => {
+    await repo.git(
+      "remote",
+      "set-url",
+      "origin",
+      path.join(repo.home, "no.git")
+    );
+    writeFileSync(path.join(repo.root, ".git", "FETCH_HEAD"), "");
+    await repo.git("branch", "feature");
+    await expect(create("--branch", "feature")).resolves.toMatchObject({
+      json: {
+        status: "created",
+        warnings: [expect.stringMatching(/^fetch failed: /u)],
+      },
+    });
+  });
 
   it("starts a new branch at the branch of origin/HEAD, and without origin/HEAD at the branch of the main checkout", async () => {
     await repo.git("switch", "-q", "-c", "side");
@@ -225,15 +266,15 @@ describe("create", () => {
 
   it.each([
     ["the move fails", "move", "ready"],
-    ["the branch step fails", "symbolic-ref", "ready"],
-    ["the switch of an older pool fails", "switch", "updated"],
+    ["the branch step fails", "symbolic-ref", "created"],
+    ["the switch of an older pool fails", "switch", "created"],
     ["warm holds the worktree lock", "lock", "ready"],
   ])(
-    "falls back to git worktree add when %s, and keeps the pool",
+    "falls back to git worktree add when %s, and the next warm gives %s",
     async (_name, word, reason) => {
       await repo.cli("warm", "--repo", repo.root);
 
-      if (reason === "updated") {
+      if (word === "switch") {
         await pushCommit();
       }
 

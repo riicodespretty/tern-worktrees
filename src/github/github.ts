@@ -68,10 +68,14 @@ export const listPullRequests = async <Field extends keyof GhPullRequest>(
   return { error, prs };
 };
 
-/** The `origin` remote of a repository: `present` is false without one, and `github` is the GitHub owner and name of its URL, or null. */
+/**
+ * The `origin` remote of a repository: `url` is its URL, empty without one, `present` is false without one, and `github` is the GitHub owner
+ * and name of its URL, or null.
+ */
 export interface Origin {
   github: GithubRepoRef | null;
   present: boolean;
+  url: string;
 }
 
 /** Reads the `origin` remote of the repository at `dir` with one `git remote get-url origin`. */
@@ -79,7 +83,11 @@ export const readOrigin = async (dir: string) => {
   const result = await gitAt(dir).run(["remote", "get-url", "origin"]);
   const url = result.stdout.trim();
 
-  return { github: parseGithubUrl(url), present: url !== "" } satisfies Origin;
+  return {
+    url,
+    github: parseGithubUrl(url),
+    present: url !== "",
+  } satisfies Origin;
 };
 
 /**

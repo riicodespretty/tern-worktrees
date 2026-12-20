@@ -1,6 +1,7 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
+import { isUnder } from "@/config/paths/paths.ts";
 import { currentBranch, git, gitAt, lines } from "@/git/git.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
@@ -17,7 +18,7 @@ export interface Worktree {
 export const hasSegmentIn = (entry: string, segments: readonly string[]) =>
   entry.split("/").some((segment) => segments.includes(segment));
 
-const HIDDEN_SEGMENTS = [".pool", ".trash"];
+const HIDDEN_FOLDERS = [".pool", ".trash"];
 
 const parseWorktree = (record: string, index: number, root: string) => {
   const [first, ...fields] = record.split("\0");
@@ -52,23 +53,28 @@ const parseWorktree = (record: string, index: number, root: string) => {
 
 /**
  * Reads the output of `git worktree list --porcelain -z` of the main checkout `root`, main checkout first. The main checkout has the path
- * `root`, because git gives the git folder for a main checkout that keeps it elsewhere. It drops each worktree with a `.pool` or `.trash` segment.
+ * `root`, because git gives the git folder for a main checkout that keeps it elsewhere. It drops each worktree in the folder `.pool` or
+ * `.trash` of the worktree root `wtDir`.
  */
-export const parseWorktrees = (output: string, root: string) =>
+export const parseWorktrees = (output: string, root: string, wtDir: string) =>
   output
     .split("\0\0")
     .filter((record) => record !== "")
     .map((record, index) => parseWorktree(record, index, root))
     .filter(
       (worktree) =>
-        worktree.main || !hasSegmentIn(worktree.path, HIDDEN_SEGMENTS)
+        worktree.main ||
+        !HIDDEN_FOLDERS.some((name) =>
+          isUnder(worktree.path, path.join(wtDir, name))
+        )
     );
 
-/** The worktrees of the repository at `root` ({@link parseWorktrees}). */
-export const worktrees = async (root: string) =>
+/** The worktrees of the repository at `root` ({@link parseWorktrees}), without the pool and trash worktrees of the worktree root `wtDir`. */
+export const worktrees = async (root: string, wtDir: string) =>
   parseWorktrees(
     await gitAt(root).must(["worktree", "list", "--porcelain", "-z"]),
-    root
+    root,
+    wtDir
   );
 
 const statusArgs = (dir: string, ignoreSubmodules: "all" | "none") => [

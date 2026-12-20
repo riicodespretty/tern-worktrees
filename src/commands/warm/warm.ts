@@ -1,9 +1,10 @@
-import { existsSync, lstatSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
 import { poolPath } from "@/commands/create/facts.ts";
 import { loadConfig } from "@/config/config.ts";
+import type { Config } from "@/config/config.ts";
 import { makeTernWtHome, worktreeRoot } from "@/config/paths/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { commitIfAny, commitOf, gitAt } from "@/git/git.ts";
@@ -12,9 +13,9 @@ import { ompSettings } from "@/omp/omp.ts";
 import { checkoutBackend } from "@/ovnfs/ovnfs.ts";
 
 /**
- * Why `warm` made, moved or kept no pool worktree: `ready` (it is at the commit), `created`, `updated` (moved to the commit), `off` (the
- * options file key `pool` is false), `checkout` (ovnfs makes the worktrees), `clone` (omp clone mode makes them) or `submodules` (the
- * repository has a `.gitmodules` file).
+ * Why `warm` made, moved or kept no pool worktree: `ready` (it is at the commit, or a running `warm` writes it), `created`, `updated` (moved to
+ * the commit), `off` (the options file key `pool` is false), `checkout` (ovnfs makes the worktrees), `clone` (omp clone mode makes them) or
+ * `submodules` (the repository has a `.gitmodules` file).
  */
 export type WarmReason =
   | "ready"
@@ -25,6 +26,8 @@ export type WarmReason =
   | "clone"
   | "submodules";
 
+const LOCK_PREFIX = "tern-wt warm ";
+
 const poolStart = async (root: string) =>
   (await commitIfAny(root, "origin/HEAD")) ?? (await commitOf(root, "HEAD"));
 
@@ -33,13 +36,49 @@ const warmed = (pool: string | null, reason: WarmReason) => ({
   warmed: pool,
 });
 
+const noPoolReason = (config: Config, root: string, clone: boolean) => {
+  if (!config.pool) {
+    return "off";
+  }
+
+  if (checkoutBackend(config) !== null) {
+    return "checkout";
+  }
+
+  if (existsSync(path.join(root, ".gitmodules"))) {
+    return "submodules";
+  }
+
+  return clone ? "clone" : null;
+};
+
+const lockText = (pool: string) => {
+  const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
+  const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
+  const locked = path.join(gitDir, "locked");
+
+  return existsSync(locked) ? readFileSync(locked, "utf-8") : null;
+};
+
+const isRunning = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch (error) {
+    // SAFETY: `process.kill` throws a Node.js system error, which has a `code`.
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
+
 /**
  * `warm --repo <dir>`: makes sure that the pool worktree `<worktree root>/.pool/<repo>` of the repository is a detached linked worktree at
  * `origin/HEAD`, or at the `HEAD` of the main checkout without `origin/HEAD`, so the next `create` of a linked worktree can use it. It adds
  * the worktree when the folder is missing and checks it out at the commit when its HEAD is a different commit. It finds the worktree by its
  * path, and throws `path_conflict` when the folder is not a worktree of the repository. It can run at all times, and `create` starts it in the
- * background. While it writes the files, the worktree has a git worktree lock: `git worktree move` refuses a locked worktree, so a `create` in
- * that time uses its fallback.
+ * background. While it writes the files, the worktree has the git worktree lock `tern-wt warm <pid>`: `git worktree move` refuses a locked
+ * worktree, so a `create` in that time uses its fallback. A second `warm` gives `ready` while that process runs, and takes over the lock of a
+ * process that stopped. When the repository gets no pool, it removes the pool worktree that an earlier `warm` made.
  *
  * @param args - The command line arguments of `warm`.
  * @returns The path of the pool worktree, or null, and the cause.
@@ -55,20 +94,7 @@ export const run = async (args: string[]) => {
   }
 
   const config = loadConfig();
-
-  if (!config.pool) {
-    return warmed(null, "off");
-  }
-
-  if (checkoutBackend(config) !== null) {
-    return warmed(null, "checkout");
-  }
-
   const root = await requireRepoRoot(repo);
-
-  if (existsSync(path.join(root, ".gitmodules"))) {
-    return warmed(null, "submodules");
-  }
 
   const [wtRoot, probe, commit] = await Promise.all([
     worktreeRoot(),
@@ -76,13 +102,19 @@ export const run = async (args: string[]) => {
     poolStart(root),
   ]);
 
-  if (probe.settings?.clone === true) {
-    return warmed(null, "clone");
+  const pool = poolPath(wtRoot, root);
+  const git = gitAt(root);
+  const off = noPoolReason(config, root, probe.settings?.clone === true);
+
+  if (off !== null) {
+    if (linkedMainOf(pool) === root) {
+      await git.must(["worktree", "remove", "--force", "--force", pool]);
+    }
+
+    return warmed(null, off);
   }
 
-  const pool = poolPath(wtRoot, root);
-
-  const git = gitAt(root);
+  const lock = `${LOCK_PREFIX}${process.pid}`;
 
   if (!lstatSync(pool, { throwIfNoEntry: false })) {
     makeTernWtHome(pool);
@@ -90,6 +122,8 @@ export const run = async (args: string[]) => {
       "worktree",
       "add",
       "--lock",
+      "--reason",
+      lock,
       "--force",
       "--detach",
       "--",
@@ -109,11 +143,21 @@ export const run = async (args: string[]) => {
     );
   }
 
+  const held = lockText(pool);
+
+  if (held?.startsWith(LOCK_PREFIX) === true) {
+    if (isRunning(Number(held.slice(LOCK_PREFIX.length)))) {
+      return warmed(pool, "ready");
+    }
+
+    await git.must(["worktree", "unlock", pool]);
+  }
+
   if ((await commitOf(pool, "HEAD")) === commit) {
     return warmed(pool, "ready");
   }
 
-  await git.must(["worktree", "lock", pool]);
+  await git.must(["worktree", "lock", "--reason", lock, pool]);
 
   try {
     await gitAt(pool).must(["checkout", "--quiet", "--detach", commit]);

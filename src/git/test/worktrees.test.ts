@@ -168,10 +168,13 @@ describe(parseWorktrees, () => {
       "worktree /wt/b\0HEAD ccc\0branch refs/heads/feat/x\0locked why\0prunable gitdir file points to non-existent location\0",
       "worktree /wt/.pool/r\0HEAD ddd\0detached\0",
       "worktree /wt/.trash/u\0HEAD eee\0detached\0",
+      "worktree /x/.pool/r\0HEAD fff\0detached\0",
       "",
     ];
 
-    expect(parseWorktrees(records.join("\0"), "/r/.trash/root")).toStrictEqual([
+    expect(
+      parseWorktrees(records.join("\0"), "/r/.trash/root", "/wt")
+    ).toStrictEqual([
       {
         branch: "main",
         head: "aaa",
@@ -195,6 +198,29 @@ describe(parseWorktrees, () => {
         main: false,
         path: "/wt/b",
         prunable: true,
+      },
+      {
+        branch: null,
+        head: "fff",
+        locked: null,
+        main: false,
+        path: "/x/.pool/r",
+        prunable: false,
+      },
+    ]);
+  });
+
+  it("gives a bare main repository no HEAD", () => {
+    expect(
+      parseWorktrees("worktree /r.git\0bare\0\0", "/r.git", "/wt")
+    ).toStrictEqual([
+      {
+        branch: null,
+        head: "",
+        locked: null,
+        main: true,
+        path: "/r.git",
+        prunable: false,
       },
     ]);
   });
@@ -235,14 +261,16 @@ describe("worktree reads", () => {
       "--detach",
       path.join(base, ".trash", "u")
     );
-    const listed = await worktrees(repo.root);
+    const listed = await worktrees(repo.root, base);
     expect(
       listed.map((worktree) => [worktree.path, worktree.branch])
     ).toStrictEqual([
       [repo.root, "main"],
       [path.join(base, "a"), "a"],
     ]);
-    await expect(worktrees(path.dirname(repo.root))).rejects.toMatchObject({
+    await expect(
+      worktrees(path.dirname(repo.root), base)
+    ).rejects.toMatchObject({
       code: "git_failed",
     });
   });

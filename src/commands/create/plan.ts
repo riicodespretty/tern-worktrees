@@ -57,10 +57,11 @@ export interface AddSpec {
 /**
  * What `create` does. `reuse` gives `placed`. `git` runs `plan`. `omp` adds the worktree with `omp worktree add` in clone mode. `checkout`
  * opens the ovnfs checkout `name`, or finishes the checkout at `left` that an earlier `create` left. `relocate` moves `existing` to the
- * target, and runs `again` when it makes the worktree again. `prune` first removes the record of a worktree that has no folder.
+ * target, and makes and runs the plan of `again` only when it makes the worktree again, so a move needs no start ref. `prune` first removes
+ * the record of a worktree that has no folder.
  */
 export type CreatePlan =
-  | { via: "reuse"; placed: Placed }
+  | { via: "reuse"; placed: Placed; prune: Step[] }
   | { via: "git"; prune: Step[]; plan: Plan<Placed> }
   | { via: "omp"; omp: string; prune: Step[]; placed: Placed; spec: AddSpec }
   | {
@@ -74,7 +75,7 @@ export type CreatePlan =
   | {
       via: "relocate";
       existing: Worktree;
-      again: Plan<Placed>;
+      again: () => Plan<Placed>;
       placed: Placed;
     };
 
@@ -201,8 +202,12 @@ const claimSteps = (
   spec: AddSpec
 ) => {
   const { root, target } = facts;
-  const claim = gitStep(root, ["worktree", "move", pool.path, target.path]);
-  const undo = gitStep(root, ["worktree", "move", target.path, pool.path]);
+
+  const claim = {
+    ...gitStep(root, ["worktree", "move", pool.path, target.path]),
+    undo: gitStep(root, ["worktree", "remove", "--force", target.path]),
+  };
+
   const { branch } = target;
 
   const start =
@@ -210,18 +215,20 @@ const claimSteps = (
     facts.worktrees.find((worktree) => worktree.branch === spec.start)?.head;
 
   if (start !== pool.head) {
-    return [{ ...claim, undo }, branchStep(target, spec, target.path)];
+    return [claim, branchStep(target, spec, target.path)];
   }
 
   const track = spec.track ? ["--track"] : [];
+  const ref = `refs/heads/${branch}`;
 
   return [
-    { ...claim, undo },
+    claim,
     {
       ...gitStep(target.path, ["branch", ...track, branch, spec.start]),
       undo: gitStep(root, ["branch", "-D", branch]),
     },
-    gitStep(target.path, ["symbolic-ref", "HEAD", `refs/heads/${branch}`]),
+    gitStep(target.path, ["diff-tree", "--quiet", "HEAD", ref]),
+    gitStep(target.path, ["symbolic-ref", "HEAD", ref]),
   ];
 };
 
@@ -273,7 +280,7 @@ const linkedPlan = (
   } satisfies Plan<Placed>;
 };
 
-const reuseOmpPr = (facts: CreateFacts) => {
+const reuseOmpPr = (facts: CreateFacts, prune: Step[]) => {
   const { ompPrBranch, branch } = facts.target;
 
   const found = facts.worktrees.find(
@@ -292,6 +299,7 @@ const reuseOmpPr = (facts: CreateFacts) => {
   }
 
   return {
+    prune,
     placed: placedOn(ompPrBranch, "linked", "omp", found.path, "reused"),
     via: "reuse",
   } satisfies CreatePlan;
@@ -325,6 +333,7 @@ export const planCheckout = (
     }
 
     return {
+      prune,
       placed: placedOn(
         target.branch,
         "checkout",
@@ -427,7 +436,7 @@ export const planCreate = (
       ? [gitStep(root, ["worktree", "remove", existing.path])]
       : [];
 
-    return reuseOmpPr(facts) ?? placeNew(config, facts, prune);
+    return reuseOmpPr(facts, prune) ?? placeNew(config, facts, prune);
   }
 
   if (existing.atTarget || existing.owner === "omp") {
@@ -437,6 +446,7 @@ export const planCreate = (
 
     return {
       placed: placedOn(target.branch, "linked", owner, dir, "reused"),
+      prune: [],
       via: "reuse",
     } satisfies CreatePlan;
   }
@@ -444,6 +454,7 @@ export const planCreate = (
   if (existing.main) {
     return {
       placed: placedOn(target.branch, null, "main", existing.path, "reused"),
+      prune: [],
       via: "reuse",
     } satisfies CreatePlan;
   }
@@ -460,7 +471,7 @@ export const planCreate = (
 
   return {
     existing,
-    again: linkedPlan(facts, null, []),
+    again: () => linkedPlan(facts, null, []),
     placed: placedOn(target.branch, "linked", "tern", target.path, "relocated"),
     via: "relocate",
   } satisfies CreatePlan;

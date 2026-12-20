@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
@@ -143,6 +143,9 @@ describe("create of a pull request", () => {
 
     const checkout = path.join(ompRoot, "elsewhere");
     await repo.git("worktree", "add", "-q", "-b", "pr-7", checkout);
+    const gone = path.join(repo.home, "gone");
+    await repo.git("worktree", "add", "-q", "-b", "feature", gone);
+    rmSync(gone, { recursive: true });
     fakeGh({ "pr view": pr("feature", false) });
 
     const reused = {
@@ -150,10 +153,12 @@ describe("create of a pull request", () => {
     };
 
     await expect(create("--pr", "7")).resolves.toMatchObject(reused);
+    await expect(
+      repo.git("worktree", "list", "--porcelain")
+    ).resolves.not.toContain("prunable");
     await repo.git("config", "branch.pr-7.ompPrHeadRef", "feature");
     await expect(create("--pr", "7")).resolves.toMatchObject(reused);
     await repo.git("config", "branch.pr-7.ompPrHeadRef", "other");
-    await repo.git("branch", "feature");
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "feature", status: "created" },
     });

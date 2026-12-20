@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
@@ -129,7 +129,10 @@ describe("GitHub reads", () => {
     ["../elsewhere.git", { github: null, present: true }],
   ])("reads the origin %s", async (url, origin) => {
     await repo.git("remote", "set-url", "origin", url);
-    await expect(readOrigin(repo.root)).resolves.toStrictEqual(origin);
+    await expect(readOrigin(repo.root)).resolves.toStrictEqual({
+      ...origin,
+      url,
+    });
   });
 
   it("reads no origin without the remote", async () => {
@@ -137,6 +140,7 @@ describe("GitHub reads", () => {
     await expect(readOrigin(repo.root)).resolves.toStrictEqual({
       github: null,
       present: false,
+      url: "",
     });
   });
 
@@ -278,6 +282,15 @@ describe("clone paths", () => {
       cloneRepo({ name: "lib", owner: "me" })
     ).resolves.toStrictEqual({ cloned: false, root: at("me", "lib") });
     expect(gh.calls).toHaveLength(1);
+  });
+
+  it("makes a missing tern-wt folder with mode 700 for a clone root in it", async () => {
+    const home = path.join(repo.home, "tern-wt");
+    rmSync(home, { force: true, recursive: true });
+    repo.config({ cloneRoot: path.join(home, "clones") });
+    fakeTool("gh", () => ({}));
+    await cloneRepo(ME_APP);
+    expect(statSync(home).mode.toString(8).slice(-3)).toBe("700");
   });
 
   it("fails with gh_failed when the clone fails", async () => {
