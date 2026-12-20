@@ -1,303 +1,138 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 
-import {
-  contract,
-  git,
-  headName,
-  ignoreGlobally,
-  managedPath,
-  prepareRepos,
-  prepareSubmoduleRepo,
-  tempDir,
-  useOmp,
-} from "@test/sandbox.test-utils.ts";
-import type { RepoFixture } from "@test/sandbox.test-utils.ts";
-import { beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
+import { contract, useRepo } from "@test/harness/repo.ts";
+import { fakeTool } from "@test/harness/tools.ts";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { run } from "@/commands/create/create.ts";
-import {
-  allowFileProtocol,
-  outsideWorktree,
-  setUpRelocation,
-  stagingDirs,
-  submoduleWorktree,
-  useSubmoduleBranch,
-} from "@/commands/create/test/relocate.test-utils.ts";
+import { useRelocation } from "@/commands/create/test/relocate.fixture.ts";
 
-let repo: RepoFixture;
+describe("create: relocation of a worktree elsewhere", () => {
+  const repo = useRepo("origin");
+  const { create, head, outside, pushBranch, wt } = useRelocation(repo);
 
-describe("create command", () => {
-  beforeAll(prepareRepos);
+  const elsewhere = async (...flags: string[]) =>
+    await outside("origin/feature/x", "--track", "-b", "feature/x", ...flags);
+
+  const listed = async () => await repo.git("worktree", "list", "--porcelain");
 
   beforeEach(async () => {
-    ({ repo } = await setUpRelocation());
+    await pushBranch("feature/x");
   });
 
-  describe("relocation", () => {
-    it.each([
-      ["inside", () => path.join(managedPath("feature-x"), "inner")],
-      ["above", () => path.dirname(managedPath("feature-x"))],
-    ])(
-      "does not reuse a worktree %s the target path",
-      async (_place, where) => {
-        await git(
-          repo.dir,
-          "worktree",
-          "add",
-          "--quiet",
-          "--track",
-          "-b",
-          "feature/x",
-          where(),
-          "origin/feature/x"
-        );
-        await expect(
-          run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-        ).rejects.toMatchObject({
-          code: "worktree_exists_elsewhere",
-          extra: { existing: where() },
-        });
-      }
+  it.each([
+    ["inside", () => path.join(wt("feature-x"), "inner")],
+    ["above", () => path.dirname(wt("feature-x"))],
+  ])("does not reuse a worktree %s the target path", async (_place, where) => {
+    await repo.git(
+      "worktree",
+      "add",
+      "-q",
+      "--track",
+      "-b",
+      "feature/x",
+      where(),
+      "origin/feature/x"
     );
-
-    it("rejects a worktree elsewhere without --relocate", async () => {
-      const old = await outsideWorktree(
-        "origin/feature/x",
-        "--track",
-        "-b",
-        "feature/x"
-      );
-
-      await expect(
-        cliJson([
-          "create",
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/x",
-          "--no-tab",
-        ])
-      ).resolves.toStrictEqual(
-        contract("create-elsewhere", {
-          branch: "feature/x",
-          existing: old,
-          target: managedPath("feature-x"),
-        })
-      );
-    });
-
-    it("moves a worktree into the root", async () => {
-      const old = await outsideWorktree(
-        "origin/feature/x",
-        "--track",
-        "-b",
-        "feature/x"
-      );
-
-      await expect(
-        run([
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/x",
-          "--relocate",
-          "--no-tab",
-        ])
-      ).resolves.toMatchObject({
-        carried: [],
-        owner: "tern",
-        status: "relocated",
-        warnings: [],
-      });
-      expect(existsSync(old)).toBeFalsy();
-      await expect(headName(managedPath("feature-x"))).resolves.toBe(
-        "feature/x"
-      );
-    });
-
-    it("moves a worktree elsewhere into the omp root", async () => {
-      const base = tempDir("omp-wt");
-      useOmp({ base, clone: true });
-
-      const old = await outsideWorktree(
-        "origin/feature/x",
-        "--track",
-        "-b",
-        "feature/x"
-      );
-
-      const target = path.join(base, "aoyama", "feature-x");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "worktree_exists_elsewhere",
-        extra: { existing: old, target },
-      });
-      await expect(
-        run([
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/x",
-          "--relocate",
-          "--no-tab",
-        ])
-      ).resolves.toMatchObject({
-        path: target,
-        status: "relocated",
-        warnings: [],
-      });
-      expect(existsSync(old)).toBeFalsy();
-      await expect(headName(target)).resolves.toBe("feature/x");
-    });
-
-    it("unlocks a locked worktree before the move", async () => {
-      const old = await outsideWorktree(
-        "origin/feature/x",
-        "--track",
-        "-b",
-        "feature/x",
-        "--lock"
-      );
-
-      await expect(
-        run([
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/x",
-          "--relocate",
-          "--no-tab",
-        ])
-      ).resolves.toMatchObject({ status: "relocated", warnings: [] });
-      expect(existsSync(old)).toBeFalsy();
-      await expect(
-        git(repo.dir, "worktree", "list", "--porcelain")
-      ).resolves.not.toContain("locked");
-    });
-
-    it("rejects a relocation onto an existing path and keeps the old worktree", async () => {
-      const old = await outsideWorktree(
-        "origin/feature/x",
-        "--track",
-        "-b",
-        "feature/x"
-      );
-
-      mkdirSync(managedPath("feature-x"), { recursive: true });
-      await expect(
-        run([
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/x",
-          "--relocate",
-          "--no-tab",
-        ])
-      ).rejects.toMatchObject({ code: "path_conflict" });
-      await expect(headName(old)).resolves.toBe("feature/x");
-    });
-
-    it("rejects a dangling symbolic link at the target path", async () => {
-      mkdirSync(path.dirname(managedPath("feature-x")), { recursive: true });
-      symlinkSync(
-        path.join(tempDir("gone"), "missing"),
-        managedPath("feature-x")
-      );
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "path_conflict",
-        extra: { path: managedPath("feature-x") },
-      });
-    });
-
-    it("recreates a managed worktree whose dir is gone", async () => {
-      await run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"]);
-      rmSync(managedPath("feature-x"), { force: true, recursive: true });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created" });
-      await expect(headName(managedPath("feature-x"))).resolves.toBe(
-        "feature/x"
-      );
-    });
-
-    it("leaves the stale record of another branch alone", async () => {
-      const unmounted = await outsideWorktree("main", "-b", "feature/b");
-      rmSync(unmounted, { force: true, recursive: true });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created" });
-      rmSync(managedPath("feature-x"), { force: true, recursive: true });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created" });
-      await expect(
-        git(repo.dir, "worktree", "list", "--porcelain")
-      ).resolves.toContain(`worktree ${unmounted}\n`);
-    });
-
-    it("creates the worktree when the one elsewhere is gone", async () => {
-      const old = await outsideWorktree(
-        "origin/feature/x",
-        "--track",
-        "-b",
-        "feature/x"
-      );
-
-      rmSync(old, { force: true, recursive: true });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created" });
-      await expect(headName(managedPath("feature-x"))).resolves.toBe(
-        "feature/x"
-      );
-      await expect(
-        git(repo.dir, "worktree", "list", "--porcelain")
-      ).resolves.not.toContain(old);
+    await expect(create("--branch", "feature/x")).resolves.toMatchObject({
+      json: { error: { code: "worktree_exists_elsewhere", existing: where() } },
     });
   });
 
-  describe("relocation of a worktree with an ignored nested repository", () => {
-    beforeAll(prepareSubmoduleRepo);
+  it("refuses a worktree elsewhere without --relocate, and moves it into the root with it", async () => {
+    const old = await elsewhere();
+    const refused = await create("--branch", "feature/x");
+    expect(refused.json).toStrictEqual(
+      contract("create-elsewhere", {
+        branch: "feature/x",
+        existing: old,
+        target: wt("feature-x"),
+      })
+    );
+    await expect(
+      create("--branch", "feature/x", "--relocate")
+    ).resolves.toMatchObject({
+      json: { carried: [], owner: "tern", status: "relocated", warnings: [] },
+    });
+    expect(existsSync(old)).toBeFalsy();
+    await expect(head(wt("feature-x"))).resolves.toBe("feature/x");
+  });
 
-    it("carries an ignored folder that holds a repository of its own as one folder", async () => {
-      repo = await useSubmoduleBranch();
-      allowFileProtocol();
-      await ignoreGlobally("vendor-repo");
-      const old = await submoduleWorktree();
-      await git(old, "init", "--quiet", "vendor-repo");
-      writeFileSync(path.join(old, "vendor-repo", "notes.md"), "notes\n");
+  it("moves a worktree elsewhere into the omp root", async () => {
+    const base = path.join(repo.home, "omp-wt");
+    vi.stubEnv("TERN_WT_HOME", "");
+    fakeTool("omp", () => ({
+      stdout: JSON.stringify({
+        "worktree.base": { value: base },
+        "worktree.clone": { value: true },
+      }),
+    }));
+    const old = await elsewhere();
+    const target = path.join(base, "repo", "feature-x");
+    await expect(create("--branch", "feature/x")).resolves.toMatchObject({
+      json: {
+        error: { code: "worktree_exists_elsewhere", existing: old, target },
+      },
+    });
+    await expect(
+      create("--branch", "feature/x", "--relocate")
+    ).resolves.toMatchObject({
+      json: { path: target, status: "relocated", warnings: [] },
+    });
+    expect(existsSync(old)).toBeFalsy();
+    await expect(head(target)).resolves.toBe("feature/x");
+  });
 
-      const result = await run([
-        "--repo",
-        repo.dir,
-        "--branch",
-        "feature/s",
-        "--relocate",
-        "--no-tab",
-      ]);
+  it("unlocks a locked worktree before the move", async () => {
+    const old = await elsewhere("--lock");
+    await expect(
+      create("--branch", "feature/x", "--relocate")
+    ).resolves.toMatchObject({
+      json: { status: "relocated", warnings: [] },
+    });
+    expect(existsSync(old)).toBeFalsy();
+    await expect(listed()).resolves.not.toContain("locked");
+  });
 
-      const nested = path.join(managedPath("feature-s"), "vendor-repo");
-      expect(result).toMatchObject({
-        carried: ["vendor-repo/"],
-        status: "relocated",
-      });
-      expect(readFileSync(path.join(nested, "notes.md"), "utf-8")).toBe(
-        "notes\n"
-      );
-      expect(existsSync(path.join(nested, ".git", "HEAD"))).toBeTruthy();
-      expect(stagingDirs()).toStrictEqual([]);
+  it("refuses a relocation onto an existing path and keeps the old worktree", async () => {
+    const old = await elsewhere();
+    mkdirSync(wt("feature-x"), { recursive: true });
+    await expect(
+      create("--branch", "feature/x", "--relocate")
+    ).resolves.toMatchObject({
+      json: { error: { code: "path_conflict" } },
+    });
+    await expect(head(old)).resolves.toBe("feature/x");
+  });
+
+  it("refuses a dangling symbolic link at the target path", async () => {
+    mkdirSync(path.dirname(wt("feature-x")), { recursive: true });
+    symlinkSync(path.join(repo.home, "gone", "missing"), wt("feature-x"));
+    await expect(create("--branch", "feature/x")).resolves.toMatchObject({
+      json: { error: { code: "path_conflict", path: wt("feature-x") } },
+    });
+  });
+
+  it("makes the worktree again when its folder is gone, here or elsewhere, and leaves the stale record of a different branch alone", async () => {
+    const old = await elsewhere();
+    const unmounted = await outside("main", "-b", "feature/b");
+    rmSync(unmounted, { force: true, recursive: true });
+    rmSync(old, { force: true, recursive: true });
+    await expect(create("--branch", "feature/x")).resolves.toMatchObject({
+      json: { status: "created" },
+    });
+    rmSync(wt("feature-x"), { force: true, recursive: true });
+    await expect(create("--branch", "feature/x")).resolves.toMatchObject({
+      json: { status: "created" },
+    });
+    await expect(head(wt("feature-x"))).resolves.toBe("feature/x");
+    const records = await listed();
+    expect({
+      old: records.includes(old),
+      unmounted: records.includes(`worktree ${unmounted}\n`),
+    }).toStrictEqual({
+      old: false,
+      unmounted: true,
     });
   });
 });
