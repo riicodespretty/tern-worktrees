@@ -168,6 +168,7 @@ const settle = async (
 const applyBranch = async (
   { branch, located }: RemoveFacts,
   step: Settled["step"],
+  tipRead: Promise<string | null> | null,
   warnings: string[]
 ) => {
   if (step.kind === "keep") {
@@ -175,7 +176,8 @@ const applyBranch = async (
   }
 
   const moved =
-    (await commitIfAny(located.root, `refs/heads/${branch}`)) !== step.at;
+    (await (tipRead ?? commitIfAny(located.root, `refs/heads/${branch}`))) !==
+    step.at;
 
   const deletion = moved
     ? null
@@ -254,25 +256,44 @@ const tearDown = async (
   const removeAndClose = async () => {
     if (located.kind === "linked" && force) {
       await forceRemove(located.root, facts.target);
-    } else {
-      if (check) {
-        mkdirSync(path.dirname(check.entry), { recursive: true });
-      }
 
-      const { used } = await runPlan(plan);
-
-      if (check && used === "steps") {
-        await confirmClean(facts, check, rebuildable);
-      }
-
-      await runPlan(planOf([], sweep));
+      return {
+        closedBlocks: await closeTabs(facts.tabs, warnings),
+        tipRead: null,
+      };
     }
 
-    return await closeTabs(facts.tabs, warnings);
+    if (check) {
+      mkdirSync(path.dirname(check.entry), { recursive: true });
+    }
+
+    const { used } = await runPlan(plan);
+
+    const tipRead =
+      branch.kind === "delete"
+        ? commitIfAny(located.root, `refs/heads/${facts.branch}`)
+        : null;
+
+    if (check && used === "steps") {
+      await confirmClean(facts, check, rebuildable);
+    }
+
+    await runPlan(planOf([], sweep));
+
+    return { closedBlocks: await closeTabs(facts.tabs, warnings), tipRead };
   };
 
-  const [closedBlocks, late] = await Promise.all([removeAndClose(), settling]);
-  const branchKept = await applyBranch(facts, early ?? record(late), warnings);
+  const [{ closedBlocks, tipRead }, late] = await Promise.all([
+    removeAndClose(),
+    settling,
+  ]);
+
+  const branchKept = await applyBranch(
+    facts,
+    early ?? record(late),
+    tipRead,
+    warnings
+  );
 
   const result: RemoveResult = {
     ...plan.result,

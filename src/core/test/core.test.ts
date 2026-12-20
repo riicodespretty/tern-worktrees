@@ -11,6 +11,7 @@ import { runPlan } from "@/core/plan.ts";
 import type { Plan, Step } from "@/core/plan.ts";
 import {
   CliError,
+  allDone,
   detach,
   must,
   run,
@@ -346,6 +347,35 @@ describe(runPlan, () => {
     ]);
     await settle();
     await expect(repo.git("config", "x.y")).resolves.toBe("it's\n");
+  });
+});
+
+describe(allDone, () => {
+  it("gives the values in order, and throws the first rejection in list order only once each promise settled", async () => {
+    const gate = new EventTarget();
+
+    const gated = (async () => {
+      await once(gate, "open");
+
+      return "late";
+    })();
+
+    await expect(allDone([Promise.resolve("a"), 1])).resolves.toStrictEqual([
+      "a",
+      1,
+    ]);
+
+    const failing = allDone([
+      gated,
+      Promise.reject(new Error("first")),
+      Promise.reject(new Error("second")),
+    ]);
+
+    await expect(
+      Promise.race([failing, Promise.resolve("pending")])
+    ).resolves.toBe("pending");
+    gate.dispatchEvent(new Event("open"));
+    await expect(failing).rejects.toThrow("first");
   });
 });
 

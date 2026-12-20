@@ -59,6 +59,21 @@ export const warnOnCliError = async <T>(
   }
 };
 
+/**
+ * The values of `promises`, like `Promise.all`, but it waits for each promise to settle before it throws the first rejection in list
+ * order, so that no process that one of them started outlives the call.
+ */
+export const allDone = async <const T extends readonly unknown[] | []>(
+  promises: T
+) => {
+  await Promise.allSettled(promises);
+
+  const values: { -readonly [K in keyof T]: Awaited<T[K]> } =
+    await Promise.all(promises);
+
+  return values;
+};
+
 /** Tells if `value` is a string. */
 export const isString = (value: unknown): value is string =>
   typeof value === "string";

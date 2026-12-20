@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { allDone } from "@/core/proc/proc.ts";
 import {
   commitsOffRemotes,
   heldCommits,
@@ -100,7 +101,7 @@ export const ownCommitsIn = async (
   main: string | Promise<string>,
   online = true
 ) => {
-  const [tips, stashes, root] = await Promise.all([
+  const [tips, stashes, root] = await allDone([
     remoteTips(dir),
     stashCommits(dir),
     main,

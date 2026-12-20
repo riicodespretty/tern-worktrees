@@ -1,7 +1,7 @@
 import path from "node:path";
 
 import type { WorktreeKind } from "@/config/paths/paths.ts";
-import { CliError } from "@/core/proc/proc.ts";
+import { CliError, allDone } from "@/core/proc/proc.ts";
 import { unpushedCommits } from "@/git/commits/history.ts";
 import { gitlinks } from "@/git/submodules/gitlinks/gitlinks.ts";
 import { submodules } from "@/git/submodules/submodules.ts";
@@ -138,7 +138,7 @@ export const readWork = async (
     ...more,
   ]);
 
-  const [changed, ownIgnored, nested, own, top] = await Promise.all([
+  const [changed, ownIgnored, nested, own, top] = await allDone([
     dirtyFiles(dir),
     ignoredEntries(dir, segments),
     readSubmodules(dir, root, segments),

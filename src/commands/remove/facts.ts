@@ -13,7 +13,7 @@ import {
   worktreeRoot,
 } from "@/config/paths/paths.ts";
 import type { WorktreeRoot } from "@/config/paths/paths.ts";
-import { CliError } from "@/core/proc/proc.ts";
+import { CliError, allDone } from "@/core/proc/proc.ts";
 import { commitIfAny, gitAt, headOf, isAncestor } from "@/git/git.ts";
 import {
   checkoutAt,
@@ -228,18 +228,11 @@ const lockOf = (gitDir: string | null) => {
   }
 };
 
-const settled = <T>(result: PromiseSettledResult<T>) => {
-  if (result.status === "rejected") {
-    throw result.reason;
-  }
-
-  return result.value;
-};
-
 /**
  * Reads the {@link RemoveFacts} of `args.target`, with each read started at the same time: the reads of the target alone start while it
  * finds the main checkout, as a target in the worktree root can only be a linked worktree and each other target a checkout. It throws
- * `not_managed` and `not_a_repo` for a target that is not a managed worktree first, then a read error with the tabs first.
+ * `not_managed` and `not_a_repo` for a target that is not a managed worktree first, then a read error with the tabs first. It waits for
+ * each read that started before it throws, so that no git process outlives `remove`.
  * Only the work of a checkout fetches, once its main checkout is known, and not in a dry run: a dry run reads the remote branches as they are.
  */
 export const gatherRemove = async (args: RemoveArgs, config: Config) => {
@@ -297,16 +290,9 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
             (await isAncestor(target, commit, `origin/${name}`))
         );
 
-  const reads = Promise.allSettled([
-    readTabs(target, args["keep-tab"], args["close-busy-tabs"]),
-    Promise.all([origin, branch, tip, mainTip, held, base, merged, work]),
-  ]);
-
-  const located = await locating;
-  const [tabs, rest] = await reads;
-  const read = settled(tabs);
-
   const [
+    located,
+    read,
     found,
     branchName,
     tipCommit,
@@ -315,7 +301,18 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
     baseName,
     inBase,
     worked,
-  ] = settled(rest);
+  ] = await allDone([
+    locating,
+    readTabs(target, args["keep-tab"], args["close-busy-tabs"]),
+    origin,
+    branch,
+    tip,
+    mainTip,
+    held,
+    base,
+    merged,
+    work,
+  ]);
 
   const facts: RemoveFacts = {
     located,

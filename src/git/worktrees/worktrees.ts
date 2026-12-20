@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 
 import { isUnder } from "@/config/paths/paths.ts";
+import { allDone } from "@/core/proc/proc.ts";
 import { currentBranch, git, gitAt, lines } from "@/git/git.ts";
 
 /** One entry of `git worktree list`. `locked` holds the text of the lock, empty when the lock has no text, or null when the worktree has no lock. */
@@ -195,7 +196,7 @@ export const ignoredEntries = async (
   dir: string,
   later: readonly string[] | Promise<readonly string[]>
 ) => {
-  const [output, rebuildable] = await Promise.all([
+  const [output, rebuildable] = await allDone([
     gitAt(dir).must([
       "ls-files",
       "-z",
