@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
+import type * as TimersModule from "node:timers/promises";
 
 import { afterEach, vi } from "vite-plus/test";
 
@@ -20,6 +21,8 @@ const state = vi.hoisted(() => {
     background: [],
     gitFails: [],
     onFake: null,
+    onSleep: null,
+    sleeps: [],
     spawned: [],
   };
 
@@ -58,6 +61,10 @@ export interface HarnessState {
   spawned: string[][];
   /** Runs when a test fakes a tool, so `useRepo` can point `TERN_WT_OMP` or `TERN_WT_OVNFS` at the stub. */
   onFake: ((name: string) => void) | null;
+  /** The time of each wait of `node:timers/promises` in the test, which ends at once: no test waits for the clock. */
+  sleeps: number[];
+  /** Runs at each wait, as a replacement for the time that can pass, for example to make files older. */
+  onSleep: (() => void) | null;
 }
 
 /** The state of the spawn wrapper, which `useRepo` also sets. */
@@ -169,7 +176,18 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
+vi.mock("node:timers/promises", async (importOriginal) => ({
+  ...(await importOriginal<typeof TimersModule>()),
+  setTimeout: async (ms: number) => {
+    harnessState.sleeps.push(ms);
+    harnessState.onSleep?.();
+    await Promise.resolve();
+  },
+}));
+
 afterEach(() => {
+  harnessState.sleeps.length = 0;
+  harnessState.onSleep = null;
   harnessState.fakes.clear();
   harnessState.gitFails.length = 0;
   harnessState.spawned.length = 0;

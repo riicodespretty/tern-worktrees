@@ -1,5 +1,6 @@
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs } from "node:util";
 
 import { poolPath } from "@/commands/create/facts.ts";
@@ -8,7 +9,11 @@ import type { Config } from "@/config/config.ts";
 import { makeTernWtHome, worktreeRoot } from "@/config/paths/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { commitIfAny, commitOf, gitAt } from "@/git/git.ts";
-import { linkedMainOf, requireRepoRoot } from "@/git/layout/layout.ts";
+import {
+  linkedGitDirOf,
+  linkedMainOf,
+  requireRepoRoot,
+} from "@/git/layout/layout.ts";
 import { ompSettings } from "@/omp/omp.ts";
 import { checkoutBackend } from "@/ovnfs/ovnfs.ts";
 
@@ -60,6 +65,17 @@ const lockText = (pool: string) => {
   return existsSync(locked) ? readFileSync(locked, "utf-8") : null;
 };
 
+const SECOND_MS = 1000;
+
+const settleIndex = async (pool: string) => {
+  const index = path.join(String(linkedGitDirOf(pool)), "index");
+  const written = statSync(index).mtimeMs;
+  const end = (Math.floor(written / SECOND_MS) + 1) * SECOND_MS;
+
+  await sleep(Math.max(end - Date.now(), 0));
+  await gitAt(pool).run(["update-index", "-q", "--refresh"]);
+};
+
 const isRunning = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -78,7 +94,9 @@ const isRunning = (pid: number) => {
  * path, and throws `path_conflict` when the folder is not a worktree of the repository. It can run at all times, and `create` starts it in the
  * background. While it writes the files, the worktree has the git worktree lock `tern-wt warm <pid>`: `git worktree move` refuses a locked
  * worktree, so a `create` in that time uses its fallback. A second `warm` gives `ready` while that process runs, and takes over the lock of a
- * process that stopped. When the repository gets no pool, it removes the pool worktree that an earlier `warm` made.
+ * process that stopped. Before it unlocks, it waits until the wall-clock second of the index write is over and refreshes the index: git
+ * reads each file written in the same second as the index again at each `git status` until it writes the index in a subsequent second. A failed
+ * refresh does not fail `warm`. When the repository gets no pool, it removes the pool worktree that an earlier `warm` made.
  *
  * @param args - The command line arguments of `warm`.
  * @returns The path of the pool worktree, or null, and the cause.
@@ -130,6 +148,7 @@ export const run = async (args: string[]) => {
       pool,
       commit,
     ]);
+    await settleIndex(pool);
     await git.must(["worktree", "unlock", pool]);
 
     return warmed(pool, "created");
@@ -161,6 +180,7 @@ export const run = async (args: string[]) => {
 
   try {
     await gitAt(pool).must(["checkout", "--quiet", "--detach", commit]);
+    await settleIndex(pool);
   } finally {
     await git.run(["worktree", "unlock", pool]);
   }
