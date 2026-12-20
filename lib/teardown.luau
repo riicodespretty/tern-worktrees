@@ -15,6 +15,13 @@ local POLICY = {
 	["worktree+merged-branch"] = "removes worktree, deletes branch if merged",
 	["worktree+branch"] = "removes worktree, deletes branch",
 }
+-- The text of each teardown policy for a checkout: `ovnfs rm` removes the branch of a checkout with the checkout, so
+-- only a branch of that name in the main checkout can stay.
+local CHECKOUT_POLICY = {
+	worktree = "removes worktree, keeps branch in main checkout",
+	["worktree+merged-branch"] = "removes worktree, deletes branch in main checkout if merged",
+	["worktree+branch"] = "removes worktree, deletes branch in main checkout",
+}
 
 local function deleted_title(res: Types.RemoveResult): string
 	local title = "Deleted" .. Text.NO_BREAK_SPACE .. "worktree"
@@ -115,12 +122,8 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 	end
 	local placeholderPrefix = if tab ~= nil then "Closing worktree tab · " else "Worktree tab closed · "
 	local keepDetail = if tab ~= nil then "closes the tab, keeps the worktree" else "keeps the worktree"
-	local teardownDetail = if teardown ~= nil then POLICY[teardown] else nil
-	-- NOTE: `ovnfs rm` removes the branch of a checkout with the checkout, so only a branch of that name in the main
-	-- checkout can stay.
-	if teardownDetail ~= nil and Index.is_checkout(path) then
-		teardownDetail = (string.gsub(teardownDetail, "branch", "branch in main checkout"))
-	end
+	local texts: { [string]: string } = if Index.is_checkout(path) then CHECKOUT_POLICY else POLICY
+	local teardownDetail = if teardown ~= nil then texts[teardown] else nil
 	Ui.choose(cx, {
 		placeholder = placeholderPrefix .. State.short_path(path),
 		icon = "branch",
@@ -145,7 +148,7 @@ local function confirm_teardown(cx: WindowCx, tab: number?, paths: { string }, i
 end
 
 -- Opens the teardown picker for `paths` with the text of the teardown policy from `tern-wt config` as the detail of
--- the Tear down item, with the branch in the main checkout for a checkout. When `config` fails, the item has
+-- the Tear down item: the text of `CHECKOUT_POLICY` for a checkout, else of `POLICY`. When `config` fails, the item has
 -- no detail line.
 local function ask_teardown(_cx: WindowCx, tab: number?, paths: { string })
 	Cli.cli({ "config" }, function(res: Types.ConfigResult, err, cx2)
