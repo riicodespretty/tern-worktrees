@@ -7,23 +7,6 @@ local State = require("./state")
 local Index = require("./index")
 local Sessions = require("./sessions")
 
-local basename = Text.basename
-local sentence_case = Text.sentence_case
-local is_under = State.is_under
-local reposOfSession = State.reposOfSession
-local rebuild_managed = Index.rebuild_managed
-local set_entry = Index.set_entry
-local worktree_kind = Index.worktree_kind
-local resolve_sessions = Sessions.resolve_sessions
-local session_index = Sessions.session_index
-local session_of_tab = Sessions.session_of_tab
-local switch_for = Sessions.switch_for
-local switch_to = Sessions.switch_to
-
-type CreateResult = Types.CreateResult
-type SessionIndex = Types.SessionIndex
-type SessionRepos = Types.SessionRepos
-
 -- Where the worktree tab goes:
 -- - `open`: a pane in the worktree has a tab. The plugin focuses it, after a switch to `switch` when set.
 -- - `new_tab`: the repository session `session` has a tab. A new tab opens there, after a switch to `switch` when
@@ -41,10 +24,10 @@ type Placement =
 -- The rank of the open session `info`, with the repositories `facts`, as the session of the repository `repo`: 1 when
 -- a pane in its tabs is in the main checkout, 2 when its name is the name of the repository, 3 when a pane in its
 -- tabs is in the repository, else nil.
-local function session_rank(repo: string, info: SessionInfo, facts: SessionRepos?): number?
+local function session_rank(repo: string, info: SessionInfo, facts: Types.SessionRepos?): number?
 	if facts ~= nil and facts.main[repo] then
 		return 1
-	elseif info.name == basename(repo) then
+	elseif info.name == Text.basename(repo) then
 		return 2
 	elseif facts ~= nil and facts.shown[repo] then
 		return 3
@@ -58,17 +41,17 @@ local function place(
 	path: string,
 	repo: string,
 	panes: { PaneInfo },
-	index: SessionIndex,
-	repoOf: { [number]: SessionRepos }
+	index: Types.SessionIndex,
+	repoOf: { [number]: Types.SessionRepos }
 ): Placement
 	local parked: number? = nil
 	for _, pane in ipairs(panes) do
-		if is_under(pane.cwd, path) then
+		if State.is_under(pane.cwd, path) then
 			if pane.parked then
 				parked = parked or pane.pane
 			else
-				local sid = session_of_tab(index, pane.tab)
-				local switch = if sid ~= nil then switch_for(index, sid, false) else nil
+				local sid = Sessions.session_of_tab(index, pane.tab)
+				local switch = if sid ~= nil then Sessions.switch_for(index, sid, false) else nil
 				return { kind = "open", pane = pane.pane, tab = pane.tab, switch = switch }
 			end
 		end
@@ -82,9 +65,9 @@ local function place(
 		end
 	end
 	if sid == nil then
-		return { kind = "new_session", name = basename(repo), parked = parked }
+		return { kind = "new_session", name = Text.basename(repo), parked = parked }
 	end
-	local switch = switch_for(index, sid, true)
+	local switch = Sessions.switch_for(index, sid, true)
 	if #index.byId[sid].tabs == 0 then
 		return { kind = "empty_session", session = sid, switch = switch, parked = parked }
 	end
@@ -110,26 +93,19 @@ local function fill_fresh_tab(cx: WindowCx, freshTab: number?, parked: number?):
 	if freshTab == nil then
 		return nil, nil
 	end
-	if parked ~= nil then
-		local shells: { number } = {}
-		for _, pane in ipairs(cx.session:panes()) do
-			if pane.tab == freshTab then
-				table.insert(shells, pane.pane)
-			end
-		end
-		if cx.layout:unpark(parked) then
-			for _, shell in ipairs(shells) do
-				cx.layout:close(shell)
-			end
-			return cx.session:tab_of(parked), nil
-		end
-	end
+	local shells: { number } = {}
 	for _, pane in ipairs(cx.session:panes()) do
 		if pane.tab == freshTab then
-			return freshTab, pane.pane
+			table.insert(shells, pane.pane)
 		end
 	end
-	return freshTab, nil
+	if parked ~= nil and cx.layout:unpark(parked) then
+		for _, shell in ipairs(shells) do
+			cx.layout:close(shell)
+		end
+		return cx.session:tab_of(parked), nil
+	end
+	return freshTab, shells[1]
 end
 
 -- The outcome of `open_tab`:
@@ -139,37 +115,37 @@ type TabOutcome = { kind: "shell", pane: number } | { kind: "no_shell", reason: 
 
 -- Opens or focuses the tab of the worktree of `res`. Returns a TabOutcome: the pane of a new shell in the tab, or the
 -- reason that no new shell opened: no tab opened, the tab was open before, or the tab holds no new shell.
-local function open_tab(cx: WindowCx, res: CreateResult): TabOutcome
+local function open_tab(cx: WindowCx, res: Types.CreateResult): TabOutcome
 	local path = res.path
-	local plan = place(path, res.repo, cx.session:panes(), session_index(cx), reposOfSession)
+	local plan = place(path, res.repo, cx.session:panes(), Sessions.session_index(cx), State.reposOfSession)
 	local tab: number? = nil
 	local shellPane: number? = nil
 	if plan.kind == "open" then
-		switch_to(cx, plan.switch)
+		Sessions.switch_to(cx, plan.switch)
 		cx.layout:focus(plan.pane)
 		tab = plan.tab
 	elseif plan.kind == "new_tab" then
-		switch_to(cx, plan.switch)
+		Sessions.switch_to(cx, plan.switch)
 		tab = move_parked(cx, plan.parked, plan.session)
 		if tab == nil then
 			shellPane = cx.layout:new_tab({ cwd = path })
 			tab = if shellPane ~= nil then cx.session:tab_of(shellPane) else nil
 		end
 	elseif plan.kind == "empty_session" then
-		switch_to(cx, plan.switch)
+		Sessions.switch_to(cx, plan.switch)
 		local pane = cx.layout:new_tab({ cwd = path })
 		tab, shellPane = fill_fresh_tab(cx, if pane ~= nil then cx.session:tab_of(pane) else nil, plan.parked)
 	else
 		local created = cx.sessions:create({ name = plan.name, cwd = path })
-		reposOfSession[created.id] = { first = res.repo, shown = { [res.repo] = true }, main = {} }
-		local info = session_index(cx).byId[created.id]
+		State.reposOfSession[created.id] = { first = res.repo, shown = { [res.repo] = true }, main = {} }
+		local info = Sessions.session_index(cx).byId[created.id]
 		tab, shellPane = fill_fresh_tab(cx, if info ~= nil then info.tabs[1] else nil, plan.parked)
 	end
 	if tab ~= nil and plan.kind ~= "open" then
 		cx.layout:name_tab(tab, res.branch)
 	end
 	if tab ~= nil then
-		rebuild_managed(cx.session:panes())
+		Index.rebuild_managed(cx.session:panes())
 	end
 	if shellPane ~= nil then
 		return { kind = "shell", pane = shellPane }
@@ -196,7 +172,7 @@ local function type_setup(
 	done: (typed: boolean, warning: string?) -> ()
 )
 	local function give_up(cx2: WindowCx, warning: string)
-		cx2:toast("error", sentence_case(warning), line)
+		cx2:toast("error", Text.sentence_case(warning), line)
 		done(false, warning)
 	end
 	if outcome.kind == "no_shell" then
@@ -236,9 +212,9 @@ end
 -- An `open_tab` that raises adds the warning `tab not opened: <error>`, and then no setup step runs.
 local function worktree_opened(
 	cx: WindowCx,
-	res: CreateResult,
+	res: Types.CreateResult,
 	opened: ((cx: WindowCx) -> ())?,
-	settled: ((res: CreateResult) -> ())?
+	settled: ((res: Types.CreateResult) -> ())?
 )
 	local function add_warning(text: string)
 		res.warnings = res.warnings or {}
@@ -250,15 +226,15 @@ local function worktree_opened(
 		end
 	end
 	if res.owner ~= "main" then
-		set_entry(res.path, {
+		Index.set_entry(res.path, {
 			main = res.repo,
 			branch = res.branch,
 			changed = 0,
 			owner = res.owner,
-			kind = worktree_kind(res.kind),
+			kind = Index.worktree_kind(res.kind),
 		})
 	end
-	resolve_sessions(cx, function(cx2)
+	Sessions.resolve_sessions(cx, function(cx2)
 		local ok, outcomeOrErr = pcall(open_tab, cx2, res)
 		if not ok then
 			add_warning("tab not opened: " .. tostring(outcomeOrErr))
@@ -286,9 +262,9 @@ end
 -- `asked` is the path that the window passed to `remove`. The CLI gives `removed` as a real path, and an index key of
 -- a checkout under a mount behind a symbolic link differs from it, so the entry of `asked` goes too.
 local function worktree_torn_down(cx: WindowCx, removed: string, asked: string, repo: string)
-	set_entry(removed, nil)
+	Index.set_entry(removed, nil)
 	if asked ~= removed then
-		set_entry(asked, nil)
+		Index.set_entry(asked, nil)
 	end
 	State.hooks.refresh_branches(cx, repo)
 end

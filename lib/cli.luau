@@ -4,18 +4,15 @@
 local Types = require("./types")
 local Ui = require("./ui")
 
-local toast_error = Ui.toast_error
-
 type CliCb<T> = Types.CliCb<T>
-type CliError = Types.CliError
 
 local CLI = tern.plugin.dir .. "/bin/tern-wt"
 local CLI_OPTIONS = { timeout_ms = 120000 }
 
 -- Returns the `error` of the envelope of a failed run, or a new table when there is no `error`. It writes a string
 -- `code` and a string `message` into the result when they are missing.
-local function cli_error(decodedError: any, stderr: string): CliError
-	local err: CliError = if type(decodedError) == "table" then decodedError else {} :: any
+local function cli_error(decodedError: any, stderr: string): Types.CliError
+	local err: Types.CliError = if type(decodedError) == "table" then decodedError else {} :: any
 	if type(err.code) ~= "string" then
 		err.code = "cli_failed"
 	end
@@ -52,11 +49,11 @@ end
 
 local function cli_or_else<T>(
 	args: { string },
-	on_error: (cx: WindowCx, err: CliError) -> (),
+	on_error: (cx: WindowCx, err: Types.CliError) -> (),
 	cb: (res: T, cx: WindowCx) -> (),
 	stdin: string?
 )
-	cli(args, function(res: T, err: CliError?, cx: WindowCx)
+	cli(args, function(res: T, err: Types.CliError?, cx: WindowCx)
 		if err ~= nil then
 			on_error(cx, err)
 			return
@@ -66,7 +63,7 @@ local function cli_or_else<T>(
 end
 
 local function cli_or_toast<T>(args: { string }, cb: (res: T, cx: WindowCx) -> ())
-	cli_or_else(args, toast_error, cb)
+	cli_or_else(args, Ui.toast_error, cb)
 end
 
 return {

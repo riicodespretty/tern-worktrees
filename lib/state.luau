@@ -4,10 +4,6 @@
 local Types = require("./types")
 local Text = require("./text")
 
-local without_trailing_slash = Text.without_trailing_slash
-
-type Repo = Types.Repo
-type SessionRepos = Types.SessionRepos
 type Hooks = {
 	refresh_branches: (cx: WindowCx, root: string) -> (),
 	repo_picker: (cx: WindowCx) -> (),
@@ -20,8 +16,7 @@ end
 
 local HOME = env("HOME")
 
--- `dir` with a leading `~` or `~/` as the home folder, as the spawn filter in host.luau expands it. Tern can give a
--- pane or agent folder in that form.
+-- `dir` with a leading `~` or `~/` as the home folder. Tern can give a pane, agent or shell folder in that form.
 local function expand_home(dir: string): string
 	if HOME ~= nil and (dir == "~" or string.sub(dir, 1, 2) == "~/") then
 		return HOME .. string.sub(dir, 2)
@@ -36,7 +31,7 @@ local CHECKOUT_ROOT_KEY = "checkoutRoot"
 local function remembered(key: string): string?
 	local ok, value = pcall(tern.kv.get, key)
 	if ok and type(value) == "string" and value ~= "" then
-		return without_trailing_slash(value)
+		return Text.without_trailing_slash(value)
 	end
 	return nil
 end
@@ -50,7 +45,7 @@ State.checkoutRoot = remembered(CHECKOUT_ROOT_KEY)
 -- Sets the worktree root to the root of a `list --all` answer without a trailing `/`, and writes it to kv. Skips a
 -- root that is not a string, is empty, or is the same.
 local function learn_root(root: any)
-	local learned = if type(root) == "string" then without_trailing_slash(root) else nil
+	local learned = if type(root) == "string" then Text.without_trailing_slash(root) else nil
 	if learned ~= nil and learned ~= "" and learned ~= State.root then
 		State.root = learned
 		pcall(tern.kv.set, ROOT_KEY, learned)
@@ -61,7 +56,7 @@ end
 -- string, or is empty or `/`, it deletes the checkout root: `list` gives null when ovnfs checkouts are off, or when
 -- `ovnfs status` fails before the first checkout.
 local function learn_checkout_root(checkoutRoot: any)
-	local learned = if type(checkoutRoot) == "string" then without_trailing_slash(checkoutRoot) else nil
+	local learned = if type(checkoutRoot) == "string" then Text.without_trailing_slash(checkoutRoot) else nil
 	if learned == "" then
 		learned = nil
 	end
@@ -77,8 +72,8 @@ State.startCount = 0
 State.hooks = {} :: Hooks
 local managed: { [number]: { string } } = {}
 local handled: { [string]: boolean } = {}
-local reposOfSession: { [number]: SessionRepos } = {}
-local localRepos: { Repo } = {}
+local reposOfSession: { [number]: Types.SessionRepos } = {}
+local localRepos: { Types.Repo } = {}
 local queuedErrors: { string } = {}
 local rootOfDir: { [string]: string | false } = {}
 local cwdOfPane: { [number]: string? } = {}
@@ -135,6 +130,17 @@ State.cwdOfPane = cwdOfPane
 State.flush = flush
 State.handled = handled
 State.is_under = is_under
+-- The longest string key of `index` that `cwd`, with a leading `~` expanded, is under, or nil. The window half and the
+-- spawn filter in host.luau look up the worktree index with it.
+function State.longest_under(index: { [any]: any }, cwd: string?): string?
+	local found: string? = nil
+	for path in pairs(index) do
+		if type(path) == "string" and is_under(cwd, path) and (found == nil or #path > #found) then
+			found = path
+		end
+	end
+	return found
+end
 State.known_cwd = known_cwd
 State.learn_checkout_root = learn_checkout_root
 State.learn_root = learn_root

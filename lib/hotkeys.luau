@@ -3,14 +3,12 @@
 
 local State = require("./state")
 
-local queuedErrors = State.queuedErrors
-
 local DEFAULT_KEYS = { "cmd+shift+w" }
 local configWarned = false
 local function warn_config()
 	if not configWarned then
 		configWarned = true
-		table.insert(queuedErrors, "tern-worktrees: invalid config.json, using defaults")
+		table.insert(State.queuedErrors, "tern-worktrees: invalid config.json, using defaults")
 	end
 end
 

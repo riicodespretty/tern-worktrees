@@ -8,22 +8,8 @@ local Ui = require("./ui")
 local Cli = require("./cli")
 local Index = require("./index")
 
-local basename = Text.basename
-local is_under = State.is_under
-local known_cwd = State.known_cwd
-local localRepos = State.localRepos
-local reposOfSession = State.reposOfSession
-local rootOfDir = State.rootOfDir
-local toast_error = Ui.toast_error
-local cli_or_else = Cli.cli_or_else
-local index_lookup = Index.index_lookup
-
-type ResolveResult = Types.ResolveResult
-type SessionIndex = Types.SessionIndex
-type SessionRepos = Types.SessionRepos
-
-local function session_index(cx: WindowCx): SessionIndex
-	local index: SessionIndex = { byId = {}, byTab = {}, current = nil }
+local function session_index(cx: WindowCx): Types.SessionIndex
+	local index: Types.SessionIndex = { byId = {}, byTab = {}, current = nil }
 	for _, s in ipairs(cx.session:sessions()) do
 		index.byId[s.id] = s
 		for _, tab in ipairs(s.tabs) do
@@ -38,7 +24,7 @@ local function session_index(cx: WindowCx): SessionIndex
 	return index
 end
 
-local function session_of_tab(index: SessionIndex, tab: number?): number?
+local function session_of_tab(index: Types.SessionIndex, tab: number?): number?
 	if tab == nil then
 		return nil
 	end
@@ -49,7 +35,7 @@ end
 -- The session to switch to before an effect in session `sid`, or nil when no switch is needed. With `strict` false,
 -- a switch runs only when the current session is known and is not `sid`. With `strict` true, a switch runs unless the
 -- current session is known to be `sid`.
-local function switch_for(index: SessionIndex, sid: number, strict: boolean): number?
+local function switch_for(index: Types.SessionIndex, sid: number, strict: boolean): number?
 	local current = index.current
 	if current == nil then
 		return if strict then sid else nil
@@ -88,7 +74,7 @@ end
 
 local function pane_under(cx: WindowCx, path: string, exceptTab: number?): boolean
 	for _, pane in ipairs(cx.session:panes()) do
-		if (exceptTab == nil or pane.tab ~= exceptTab) and is_under(pane.cwd, path) then
+		if (exceptTab == nil or pane.tab ~= exceptTab) and State.is_under(pane.cwd, path) then
 			return true
 		end
 	end
@@ -107,13 +93,13 @@ local function paths_to_ask(cx: WindowCx, paths: { string }, exceptTab: number?)
 	return found
 end
 
-local function learn_roots(res: ResolveResult)
+local function learn_roots(res: Types.ResolveResult)
 	for _, r in ipairs(res.repos or {}) do
 		if type(r.dir) == "string" then
 			if type(r.root) == "string" then
-				rootOfDir[r.dir] = r.root
+				State.rootOfDir[r.dir] = r.root
 			else
-				rootOfDir[r.dir] = false
+				State.rootOfDir[r.dir] = false
 			end
 		end
 	end
@@ -122,19 +108,19 @@ end
 -- Whether `cwd`, whose repository root is `root`, is the main checkout `root` or a folder in it, not a folder of a
 -- linked worktree in the index.
 local function in_main_checkout(cwd: string, root: string): boolean
-	local path = index_lookup(cwd)
-	return is_under(cwd, root) and (path == nil or path == root)
+	local path = Index.index_lookup(cwd)
+	return State.is_under(cwd, root) and (path == nil or path == root)
 end
 
 -- The repositories of each session, from the panes in its tabs. A session of `previous` that is open and has no tab
 -- keeps its repositories. A session that closed drops out.
 local function repos_of_sessions(
 	panes: { PaneInfo },
-	index: SessionIndex,
+	index: Types.SessionIndex,
 	rootOf: { [string]: string | false },
-	previous: { [number]: SessionRepos }
-): { [number]: SessionRepos }
-	local repos: { [number]: SessionRepos } = {}
+	previous: { [number]: Types.SessionRepos }
+): { [number]: Types.SessionRepos }
+	local repos: { [number]: Types.SessionRepos } = {}
 	for _, pane in ipairs(panes) do
 		local sid = session_of_tab(index, pane.tab)
 		local cwd = pane.cwd
@@ -168,13 +154,13 @@ local function focused_cwd(cx: WindowCx): string?
 		return nil
 	end
 	local pane = cx.session:pane(focused)
-	local cwd = if pane ~= nil then known_cwd(pane.cwd) else nil
+	local cwd = if pane ~= nil then State.known_cwd(pane.cwd) else nil
 	if cwd ~= nil then
 		return cwd
 	end
 	for _, agent in ipairs(cx.agents:list()) do
 		if agent.pane == focused then
-			cwd = known_cwd(agent.cwd)
+			cwd = State.known_cwd(agent.cwd)
 			if cwd ~= nil then
 				return cwd
 			end
@@ -184,7 +170,7 @@ local function focused_cwd(cx: WindowCx): string?
 	if tab ~= nil then
 		for _, other in ipairs(cx.session:panes()) do
 			if other.tab == tab then
-				cwd = known_cwd(other.cwd)
+				cwd = State.known_cwd(other.cwd)
 				if cwd ~= nil then
 					return cwd
 				end
@@ -197,12 +183,12 @@ end
 -- The repository root that the branch picker opens for: the root of `cwd`, the result of `focused_cwd` at the press,
 -- else the first repository of the current session. Nil when neither is known.
 local function selected_root(cx: WindowCx, cwd: string?): string?
-	local root = if cwd ~= nil then rootOfDir[cwd] else nil
+	local root = if cwd ~= nil then State.rootOfDir[cwd] else nil
 	if type(root) == "string" then
 		return root
 	end
 	local cur = session_index(cx).current
-	local facts = if cur ~= nil then reposOfSession[cur.id] else nil
+	local facts = if cur ~= nil then State.reposOfSession[cur.id] else nil
 	return if facts ~= nil then facts.first else nil
 end
 
@@ -211,7 +197,7 @@ local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> (), extra: s
 	local cwds: { string } = {}
 	local seen: { [string]: boolean } = {}
 	for _, pane in ipairs(cx.session:panes()) do
-		local cwd = known_cwd(pane.cwd)
+		local cwd = State.known_cwd(pane.cwd)
 		if cwd ~= nil and not seen[cwd] then
 			seen[cwd] = true
 			table.insert(cwds, cwd)
@@ -221,30 +207,33 @@ local function resolve_sessions(cx: WindowCx, cb: (cx: WindowCx) -> (), extra: s
 		table.insert(cwds, extra)
 	end
 	if #cwds == 0 then
-		table.clear(reposOfSession)
-		table.clear(localRepos)
+		table.clear(State.reposOfSession)
+		table.clear(State.localRepos)
 		cb(cx)
 		return
 	end
 	table.insert(cwds, 1, "resolve")
-	cli_or_else(cwds, function(cx2, err)
-		toast_error(cx2, err)
+	Cli.cli_or_else(cwds, function(cx2, err)
+		Ui.toast_error(cx2, err)
 		cb(cx2)
-	end, function(res: ResolveResult, cx2)
+	end, function(res: Types.ResolveResult, cx2)
 		learn_roots(res)
-		table.clear(localRepos)
+		table.clear(State.localRepos)
 		local listedRoots: { [string]: boolean } = {}
 		for _, r in ipairs(res.repos or {}) do
 			local repoRoot = r.root
 			if type(repoRoot) == "string" and not listedRoots[repoRoot] then
 				listedRoots[repoRoot] = true
-				table.insert(localRepos, { root = repoRoot, name = r.name or basename(repoRoot), origin = r.origin })
+				table.insert(
+					State.localRepos,
+					{ root = repoRoot, name = r.name or Text.basename(repoRoot), origin = r.origin }
+				)
 			end
 		end
-		local repos = repos_of_sessions(cx2.session:panes(), session_index(cx2), rootOfDir, reposOfSession)
-		table.clear(reposOfSession)
+		local repos = repos_of_sessions(cx2.session:panes(), session_index(cx2), State.rootOfDir, State.reposOfSession)
+		table.clear(State.reposOfSession)
 		for id, facts in pairs(repos) do
-			reposOfSession[id] = facts
+			State.reposOfSession[id] = facts
 		end
 		cb(cx2)
 	end)

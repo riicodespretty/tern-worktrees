@@ -3,9 +3,6 @@
 
 local Types = require("./types")
 
-type BranchesResult = Types.BranchesResult
-type Checkout = Types.Checkout
-
 -- One pull request or branch of a `branches` answer, as the branch picker, the worktree rows and `create` see it.
 -- `pickId` is the id of the picker item. The worktree row id is a hash of `rowKey`. `branch` is the branch name that
 -- the progress toast shows.
@@ -14,7 +11,7 @@ type BranchTarget = {
 	rowKey: string,
 	branch: string,
 	createArgs: { string },
-	checkout: Checkout,
+	checkout: Types.Checkout,
 	pickLabel: string,
 	rowLabel: string,
 	detail: string?,
@@ -23,8 +20,8 @@ type BranchTarget = {
 }
 
 -- The targets of `res`: the pull requests, then the branches, each in the order of `res`.
-local function branch_targets(res: BranchesResult): { BranchTarget }
-	local checkouts: { [string]: Checkout } = {}
+local function branch_targets(res: Types.BranchesResult): { BranchTarget }
+	local checkouts: { [string]: Types.Checkout } = {}
 	for _, w in ipairs(res.worktrees or {}) do
 		if type(w.branch) == "string" then
 			checkouts[w.branch] = if w.main == true then "main" else "worktree"
@@ -49,7 +46,7 @@ local function branch_targets(res: BranchesResult): { BranchTarget }
 		})
 	end
 	for _, branch in ipairs(res.branches or {}) do
-		local checkout: Checkout = checkouts[branch] or "new"
+		local checkout: Types.Checkout = checkouts[branch] or "new"
 		local inWorktree = checkout == "worktree"
 		table.insert(targets, {
 			pickId = "b:" .. branch,
@@ -90,7 +87,7 @@ end
 
 -- Whether the branch picker shows the same items for `a` and `b`, in the same order: the same ids, labels, dim text
 -- and groups.
-local function same_branch_picker_items(a: BranchesResult, b: BranchesResult): boolean
+local function same_branch_picker_items(a: Types.BranchesResult, b: Types.BranchesResult): boolean
 	local itemsA = branch_picker_items(tostring(a.default), branch_targets(a))
 	local itemsB = branch_picker_items(tostring(b.default), branch_targets(b))
 	if #itemsA ~= #itemsB then

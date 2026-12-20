@@ -5,16 +5,7 @@ local Types = require("./types")
 local Cli = require("./cli")
 local Tab = require("./tab")
 
-local cli = Cli.cli
-local cli_or_else = Cli.cli_or_else
-local worktree_opened = Tab.worktree_opened
-local worktree_torn_down = Tab.worktree_torn_down
-
 type CliCb<T> = Types.CliCb<T>
-type CliError = Types.CliError
-type CreateResult = Types.CreateResult
-type ListResult = Types.ListResult
-type RemoveResult = Types.RemoveResult
 
 local function export_args(...: any): ({ any }, WindowCx, any)
 	local n = select("#", ...)
@@ -26,7 +17,7 @@ local function export_args(...: any): ({ any }, WindowCx, any)
 	return args, cx, call
 end
 
-local function err_text(err: CliError): string
+local function err_text(err: Types.CliError): string
 	return err.code .. ": " .. err.message
 end
 
@@ -54,10 +45,10 @@ local function install()
 		if isNew == true then
 			table.insert(argv, "--new")
 		end
-		cli_or_else(argv, function(_cx, err)
+		Cli.cli_or_else(argv, function(_cx, err)
 			call:fail(err_text(err))
-		end, function(res: CreateResult, cx2)
-			worktree_opened(cx2, res, nil, function(settledRes)
+		end, function(res: Types.CreateResult, cx2)
+			Tab.worktree_opened(cx2, res, nil, function(settledRes)
 				call:reply(settledRes)
 			end)
 		end)
@@ -69,8 +60,8 @@ local function install()
 		doc = "List the managed worktrees: the linked worktrees in the worktree root and the checkouts, each with its kind.",
 	}, function(...: any): ...any
 		local _args, _cx, call = export_args(...)
-		local reply: CliCb<ListResult> = reply_to(call)
-		cli({ "list" }, reply)
+		local reply: CliCb<Types.ListResult> = reply_to(call)
+		Cli.cli({ "list" }, reply)
 		return call:wait(120000)
 	end)
 
@@ -90,9 +81,9 @@ local function install()
 		if closeBusyTabs == true then
 			table.insert(argv, "--close-busy-tabs")
 		end
-		cli(argv, function(res: RemoveResult, err, cx2)
+		Cli.cli(argv, function(res: Types.RemoveResult, err, cx2)
 			if err == nil then
-				worktree_torn_down(cx2, res.removed, path, res.repo)
+				Tab.worktree_torn_down(cx2, res.removed, path, res.repo)
 			end
 			reply_to(call)(res, err, cx2)
 		end)
