@@ -1,10 +1,19 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
+import {
+  contract,
+  useGithubOrigin,
+  useHome,
+  useRepo,
+} from "@test/harness/repo.ts";
 import type { Answer } from "@test/harness/tools.ts";
 import { fakeTool, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
+
+import type { Placed } from "@/commands/create/plan.ts";
+import { tryOpenTab, typeSetup } from "@/commands/create/tab.ts";
+import { loadConfig } from "@/config/config.ts";
 
 const failed = (code: string, message: string) => ({
   code: 1,
@@ -306,6 +315,72 @@ const useTern = (ls: Answer, wait: Answer = {}) =>
     return answers.get(args[0]) ?? { status: 1 };
   });
 
+describe("the tab and setup steps of create", () => {
+  useHome();
+
+  const placed = {
+    branch: "n",
+    carried: [],
+    kind: "linked",
+    owner: "tern",
+    path: "/w/r/n",
+    status: "created",
+  } satisfies Placed;
+
+  it.each([
+    [
+      "the tab was open before",
+      placed.path,
+      {},
+      { block: 3, opened: false, session: "work" },
+      "setup not run: the tab was open before",
+    ],
+    [
+      "no prompt shows",
+      "/elsewhere",
+      { status: 124 },
+      { block: 9, opened: true, session: "r" },
+      "setup not run: no shell prompt in 30 s",
+    ],
+    [
+      "wait fails",
+      "/elsewhere",
+      { status: 2, stderr: "wait broke" },
+      { block: 9, opened: true, session: "r" },
+      "setup not run: wait broke",
+    ],
+    [
+      "wait fails without a message",
+      "/elsewhere",
+      { status: 2 },
+      { block: 9, opened: true, session: "r" },
+      "setup not run: TERN exited 2",
+    ],
+  ])(
+    "keeps the worktree and warns when %s",
+    async (_name, cwd, wait, tab, warning) => {
+      useTern({ stdout: JSON.stringify(listing(cwd)) }, wait);
+
+      const ctx = {
+        checkouts: [],
+        config: loadConfig(),
+        origin: { github: null, present: false, url: "" },
+        root: "/r",
+        warnings: [],
+      };
+
+      const opened = await tryOpenTab(ctx, placed);
+      const typed = await typeSetup(ctx, "npm ci", opened);
+
+      expect({ opened, typed, warnings: ctx.warnings }).toStrictEqual({
+        opened: tab,
+        typed: false,
+        warnings: [warning.replace("TERN", String(process.env.TERN_BIN))],
+      });
+    }
+  );
+});
+
 describe("create with a tab", () => {
   const repo = useRepo("origin");
   const dir = () => path.join(repo.home, "tern-wt", "worktrees", "repo", "n");
@@ -349,53 +424,6 @@ describe("create with a tab", () => {
         ["wait", "9", "--until", "prompt", "--timeout", "30"],
         ["run", "9", "npm ci && npm test"],
       ]);
-    }
-  );
-
-  it.each([
-    [
-      "the tab was open before",
-      "DIR",
-      {},
-      { block: 3, opened: false, session: "work" },
-      "setup not run: the tab was open before",
-    ],
-    [
-      "no prompt shows",
-      "/elsewhere",
-      { status: 124 },
-      { block: 9, opened: true, session: "repo" },
-      "setup not run: no shell prompt in 30 s",
-    ],
-    [
-      "wait fails",
-      "/elsewhere",
-      { status: 2, stderr: "wait broke" },
-      { block: 9, opened: true, session: "repo" },
-      "setup not run: wait broke",
-    ],
-    [
-      "wait fails without a message",
-      "/elsewhere",
-      { status: 2 },
-      { block: 9, opened: true, session: "repo" },
-      "setup not run: TERN exited 2",
-    ],
-  ])(
-    "keeps the worktree and warns when %s",
-    async (_name, cwd, wait, tab, warning) => {
-      await withSetup();
-      useTern(
-        { stdout: JSON.stringify(listing(cwd.replace("DIR", dir()))) },
-        wait
-      );
-      await expect(create("--new")).resolves.toMatchObject({
-        json: {
-          setup: { typed: false },
-          warnings: [warning.replace("TERN", String(process.env.TERN_BIN))],
-          tab,
-        },
-      });
     }
   );
 

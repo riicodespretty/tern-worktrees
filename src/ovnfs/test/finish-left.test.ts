@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
-import { failGit, fakeOvnfs } from "@test/harness/tools.ts";
+import { failGit, fakeOvnfs, fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
@@ -233,7 +233,7 @@ describe(finishLeft, () => {
     await expect(
       openCheckoutThen("ovnfs", repo.root, "repo-x", "main", failing)
     ).rejects.toStrictEqual(new TypeError("broken step"));
-    fakeOvnfs(repo);
+    const ovnfs = fakeOvnfs(repo);
 
     await expect(
       openCheckoutThen("ovnfs", repo.root, "repo-y", "main", stepFails)
@@ -241,5 +241,25 @@ describe(finishLeft, () => {
     expect(
       readdirSync(path.join(path.dirname(repo.root), "ovnfs", "mount"))
     ).not.toContain("repo-y");
+    expect(ovnfs.calls.filter(([verb]) => verb === "rm")).toStrictEqual([
+      ["rm", "--force", "repo-y"],
+    ]);
+  });
+
+  it("names the exit status of a failed removal that prints nothing", async () => {
+    const { handler } = fakeOvnfs(repo);
+    fakeTool("ovnfs", async (args, cwd, stdin) =>
+      args[0] === "rm" ? { status: 3 } : await handler(args, cwd, stdin)
+    );
+    const dir = path.join(path.dirname(repo.root), "ovnfs", "mount", "repo-z");
+
+    await expect(
+      openCheckoutThen("ovnfs", repo.root, "repo-z", "main", stepFails)
+    ).rejects.toStrictEqual(
+      new CliError(
+        "gh_failed",
+        `no pr; checkout repo-z not removed: ovnfs exited 3; run create again to finish it, or remove ${dir}`
+      )
+    );
   });
 });

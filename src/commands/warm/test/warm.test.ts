@@ -4,6 +4,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   utimesSync,
   writeFileSync,
@@ -149,6 +150,7 @@ describe("warm", () => {
   });
 
   it("makes the pool at origin/HEAD when HEAD has a commit that is not pushed, in a tern-wt folder of mode 700", async () => {
+    rmSync(ternWt(), { recursive: true });
     await repo.git("commit", "-q", "--allow-empty", "-m", "local");
     await warm();
     await expect(headOf(pool())).resolves.toBe(

@@ -22,7 +22,7 @@ import {
   isAncestor,
   originFetches,
 } from "@/git/git.ts";
-import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
+import { openCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
 const readText = (file: string) => readFileSync(file, "utf-8");
@@ -274,9 +274,10 @@ const withRecovery = (failed: CliError, detail: string) =>
 
 /**
  * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it, and gives
- * the path of the checkout. When `step` throws, it removes the checkout with {@link removeCheckout} and throws the error of `step`. When the
+ * the path of the checkout. When `step` throws, it removes the checkout with `ovnfs rm --force <name>` and throws the error of `step`. When the
  * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
- * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. A different error stays as it is.
+ * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`, where the message is the standard error of
+ * ovnfs, or `<bin> exited <status>` when it printed none. A different error stays as it is.
  *
  * @param bin - The path of the ovnfs program.
  * @param main - The directory of the main checkout.
@@ -297,21 +298,18 @@ export const openCheckoutThen = async (
   try {
     await step(dir);
   } catch (error) {
-    try {
-      await removeCheckout(bin, name);
-    } catch (removalError) {
-      if (!(error instanceof CliError)) {
-        throw error;
-      }
+    const removed = await run([bin, "rm", "--force", name]);
 
-      // SAFETY: `removeCheckout` throws a CliError only.
-      throw withRecovery(
-        error,
-        `checkout ${name} not removed: ${(removalError as CliError).message}; run create again to finish it, or remove ${dir}`
-      );
+    if (removed.status === 0 || !(error instanceof CliError)) {
+      throw error;
     }
 
-    throw error;
+    const why = removed.stderr.trim() || `${bin} exited ${removed.status}`;
+
+    throw withRecovery(
+      error,
+      `checkout ${name} not removed: ${why}; run create again to finish it, or remove ${dir}`
+    );
   }
 
   return dir;

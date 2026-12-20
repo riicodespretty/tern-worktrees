@@ -1,9 +1,9 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { openCheckoutThen } from "@/ovnfs/checkout-place.ts";
@@ -13,6 +13,7 @@ import {
   checkoutName,
   isManagedCheckout,
   checkoutsByBranch,
+  findOvnfs,
   listCheckouts,
   sourceDirOf,
 } from "@/ovnfs/ovnfs.ts";
@@ -41,6 +42,15 @@ describe("ovnfs reads", () => {
     const listing = listCheckouts("ovnfs");
     await expect(listing).rejects.toThrow(message);
     await expect(listing).rejects.toHaveProperty("code", "ovnfs_failed");
+  });
+
+  it("finds ovnfs on PATH when TERN_WT_OVNFS is empty", () => {
+    const bin = path.join(reads.home, "bin");
+    mkdirSync(bin);
+    writeFileSync(path.join(bin, "ovnfs"), "", { mode: 0o755 });
+    vi.stubEnv("TERN_WT_OVNFS", "");
+    vi.stubEnv("PATH", bin);
+    expect(findOvnfs()).toBe(path.join(bin, "ovnfs"));
   });
 
   it("keeps each entry with a string name, path and source and a boolean git, with only those keys", async () => {

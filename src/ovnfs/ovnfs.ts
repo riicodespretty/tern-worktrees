@@ -286,16 +286,6 @@ export const openCheckout = async (
 };
 
 /**
- * Runs `ovnfs rm --force <name>`. `--force` skips the check of ovnfs, so the caller checks for work to lose first. Throws `ovnfs_failed` when ovnfs fails.
- *
- * @param bin - The path of the ovnfs binary.
- * @param name - The name of the checkout to remove.
- */
-export const removeCheckout = async (bin: string, name: string) => {
-  await must([bin, "rm", "--force", name], "ovnfs_failed");
-};
-
-/**
  * Each managed checkout of the main checkout `main` in `all` ({@link managedCheckouts}), with `branch`, the branch of its HEAD, null when
  * HEAD is detached.
  *
