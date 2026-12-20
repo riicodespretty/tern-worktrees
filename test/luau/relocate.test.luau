@@ -31,8 +31,9 @@ local function relocated(answer: string): (Stub.Harness, any)
 	return plugin, cx
 end
 
-test("relocate asks with one Relocate item", function()
+test("a worktree outside the root replaces the create toast, then relocate asks with one Relocate item", function()
 	local _, cx = open_relocate()
+	eq(Stub.last(cx).title, "Worktree of x is outside the worktree root", "toast title")
 	same(cx.asked[2].opts, {
 		placeholder = `Worktree of this branch is at {Stub.ELSEWHERE_VARS.existing}`,
 		items = { { id = "relocate", label = "Relocate to …/worktrees/app/x", icon = "folder" } },
@@ -42,11 +43,6 @@ end)
 test("without a worktree root the Relocate item shows the whole target path", function()
 	local _, cx = open_relocate({})
 	eq(cx.asked[2].opts.items[1].label, "Relocate to /wt/worktrees/app/x", "items[1].label")
-end)
-
-test("a worktree outside the root replaces the create toast before the relocate picker", function()
-	local _, cx = open_relocate()
-	eq(Stub.last(cx).title, "Worktree of x is outside the worktree root", "toast title")
 end)
 
 runner.cases(
@@ -85,35 +81,28 @@ end
 local JUNK = "1 file with work to lose: ?? junk.txt"
 local STAGING = "/tmp/tern-wt-carry-a"
 
--- Each failed `create` and the error toast it shows.
+-- Each failed `create` (of a Relocate with `relocate`, else of the pick of `branch`) and the error toast it shows.
 runner.cases(
 	{
 		{
 			name = "a relocate of a worktree with work to lose toasts its files",
-			run = function()
-				return relocated(Stub.fixture("relocate-dirty", { worktree = "/old/app/x" }))
-			end,
+			relocate = Stub.fixture("relocate-dirty", { worktree = "/old/app/x" }),
 			toast = { title = "Cannot relocate: uncommitted changes", detail = JUNK },
 		},
 		{
 			name = "a create that finds an earlier checkout with work to lose toasts its files, not a relocate",
-			run = function()
-				return picked(dirty_answer("/c/app-x has work that finishing it would lose"))
-			end,
+			answer = dirty_answer("/c/app-x has work that finishing it would lose"),
 			toast = { title = "Cannot finish the earlier worktree of x: it has work to lose", detail = JUNK },
 		},
 		{
 			name = "a dirty_worktree of a create that opens the main checkout toasts the message of the CLI",
-			run = function()
-				return picked(dirty_answer("/r/app has work to lose"), "main")
-			end,
+			answer = dirty_answer("/r/app has work to lose"),
+			branch = "main",
 			toast = { title = "/r/app has work to lose" },
 		},
 		{
 			name = "a failed relocate toasts the error and the saved files",
-			run = function()
-				return relocated(Stub.fixture("relocate-staging", { staging = STAGING }))
-			end,
+			relocate = Stub.fixture("relocate-staging", { staging = STAGING }),
 			toast = {
 				title = `fake gh: no fixture; the carried files stay in {STAGING}`,
 				detail = `Saved files: {STAGING}`,
@@ -121,7 +110,8 @@ runner.cases(
 		},
 	} :: { any },
 	function(case)
-		local _, cx = case.run()
+		local run = if case.relocate ~= nil then relocated else picked
+		local _, cx = run(case.relocate or case.answer, case.branch)
 		case.toast.level = "error"
 		same(Stub.last(cx), case.toast, "toast")
 	end
