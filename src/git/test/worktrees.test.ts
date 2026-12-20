@@ -32,8 +32,18 @@ import {
   worktrees,
   worktreeStatus,
 } from "@/git/worktrees/worktrees.ts";
+import type { Worktree } from "@/git/worktrees/worktrees.ts";
 
 const gitCalls = () => spawned().filter(([program]) => program === "git");
+
+const entry = (fields: Partial<Worktree>) => ({
+  branch: null,
+  head: "",
+  locked: null,
+  main: false,
+  prunable: false,
+  ...fields,
+});
 
 const write = (file: string, text = "") => {
   mkdirSync(path.dirname(file), { recursive: true });
@@ -161,104 +171,37 @@ describe(configValues, () => {
 });
 
 describe(parseWorktrees, () => {
-  it("reads each field, keeps the main checkout at root and drops pool worktrees and trash folders with a UUID name", () => {
-    const records = [
-      "worktree /git\0HEAD aaa\0branch refs/heads/main\0",
-      "worktree /wt/a\0HEAD bbb\0detached\0locked\0",
-      "worktree /wt/b\0HEAD ccc\0branch refs/heads/feat/x\0locked why\0prunable gitdir file points to non-existent location\0",
-      "worktree /wt/.pool/r\0HEAD ddd\0detached\0",
-      "worktree /wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD eee\0detached\0",
-      "worktree /x/.pool/r\0HEAD fff\0detached\0",
-      "worktree /wt/.trash/slug\0HEAD ggg\0detached\0",
-      "worktree /wt/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD hhh\0detached\0",
-      "worktree /wt/.trash/x0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c\0HEAD iii\0detached\0",
-      "worktree /wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2cx\0HEAD jjj\0detached\0",
-      "",
-    ];
+  const UUID = "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c";
+  const MAIN = "worktree /git\0HEAD aaa\0branch refs/heads/main\0";
+  const ROOT = "/r/.trash/root";
 
-    expect(
-      parseWorktrees(records.join("\0"), "/r/.trash/root", "/wt")
-    ).toStrictEqual([
-      {
-        branch: "main",
-        head: "aaa",
-        locked: null,
-        main: true,
-        path: "/r/.trash/root",
-        prunable: false,
-      },
-      {
-        branch: null,
-        head: "bbb",
-        locked: "",
-        main: false,
-        path: "/wt/a",
-        prunable: false,
-      },
-      {
-        branch: "feat/x",
-        head: "ccc",
-        locked: "why",
-        main: false,
-        path: "/wt/b",
-        prunable: true,
-      },
-      {
-        branch: null,
-        head: "fff",
-        locked: null,
-        main: false,
-        path: "/x/.pool/r",
-        prunable: false,
-      },
-      {
-        branch: null,
-        head: "ggg",
-        locked: null,
-        main: false,
-        path: "/wt/.trash/slug",
-        prunable: false,
-      },
-      {
-        branch: null,
-        head: "hhh",
-        locked: null,
-        main: false,
-        path: "/wt/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c",
-        prunable: false,
-      },
-      {
-        branch: null,
-        head: "iii",
-        locked: null,
-        main: false,
-        path: "/wt/.trash/x0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c",
-        prunable: false,
-      },
-      {
-        branch: null,
-        head: "jjj",
-        locked: null,
-        main: false,
-        path: "/wt/.trash/0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2cx",
-        prunable: false,
-      },
+  it.each([
+    ["/wt/a", "detached\0locked", { locked: "" }],
+    [
+      "/wt/b",
+      "branch refs/heads/feat/x\0locked why\0prunable gitdir is gone",
+      { branch: "feat/x", locked: "why", prunable: true },
+    ],
+    ["/x/.pool/r", "detached", {}],
+    ["/wt/.trash/slug", "detached", {}],
+    [`/wt/${UUID}`, "detached", {}],
+    [`/wt/.trash/x${UUID}`, "detached", {}],
+    [`/wt/.trash/${UUID}x`, "detached", {}],
+    ["/wt/.pool/r", "detached", null],
+    [`/wt/.trash/${UUID}`, "detached", null],
+  ])("reads the worktree %s with %j", (dir, fields, expected) => {
+    const output = `${MAIN}\0worktree ${dir}\0HEAD bbb\0${fields}\0\0`;
+
+    expect(parseWorktrees(output, ROOT, "/wt")).toStrictEqual([
+      entry({ branch: "main", head: "aaa", main: true, path: ROOT }),
+      ...(expected ? [entry({ head: "bbb", path: dir, ...expected })] : []),
     ]);
   });
 
   it("gives a bare main repository no HEAD", () => {
     expect(
       parseWorktrees("worktree /r.git\0bare\0\0", "/r.git", "/wt")
-    ).toStrictEqual([
-      {
-        branch: null,
-        head: "",
-        locked: null,
-        main: true,
-        path: "/r.git",
-        prunable: false,
-      },
-    ]);
+    ).toStrictEqual([entry({ main: true, path: "/r.git" })]);
   });
 });
 
@@ -280,39 +223,16 @@ describe(parseStatus, () => {
 describe("worktree reads", () => {
   const repo = useRepo("plain");
 
-  it("lists the worktrees without the pool and trash folders, keeps those of a repository named .trash, and fails outside a repository", async () => {
+  it("reads what git worktree list prints, without the pool, and fails outside a repository", async () => {
     const base = path.join(path.dirname(repo.root), "wt");
-    await repo.git("worktree", "add", "-q", "-b", "a", path.join(base, "a"));
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "--detach",
-      path.join(base, ".pool", "repo")
-    );
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "--detach",
-      path.join(base, ".trash", "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c")
-    );
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "s",
-      path.join(base, ".trash", "s")
-    );
+    const add = ["worktree", "add", "-q", "--no-checkout"];
+    await repo.git(...add, "-b", "a", path.join(base, "a"));
+    await repo.git(...add, "--detach", path.join(base, ".pool", "repo"));
     const listed = await worktrees(repo.root, base);
     expect(
-      listed
-        .map((worktree) => [worktree.path, worktree.branch])
-        .toSorted(([a], [b]) => String(a).localeCompare(String(b)))
+      listed.map((worktree) => [worktree.path, worktree.branch])
     ).toStrictEqual([
       [repo.root, "main"],
-      [path.join(base, ".trash", "s"), "s"],
       [path.join(base, "a"), "a"],
     ]);
     await expect(

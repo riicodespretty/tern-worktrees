@@ -115,15 +115,9 @@ describe("repos, clone and new-repo", () => {
   it("lists each org, marks a local clone, and drops an org whose list fails", async () => {
     fakeGh({ stdout: "acme\nbad\n" }, "bad");
     const local = path.join(cloneRoot(), "me", "aoyama");
-    await repo.git("clone", "-q", repo.root, local);
-    await repo.git(
-      "-C",
-      local,
-      "remote",
-      "set-url",
-      "origin",
-      "https://github.com/me/aoyama"
-    );
+    await repo.git("init", "-q", local);
+    const url = "https://github.com/me/aoyama";
+    await repo.git("-C", local, "remote", "add", "origin", url);
     const run = await repo.cli("repos");
     expect(run.json).toStrictEqual({
       owners: ["me", "acme"],

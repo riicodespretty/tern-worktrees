@@ -20,87 +20,64 @@ import { issueBranchName } from "@/github/issue.ts";
 const FIX = ["bug", "fix", "regression", "hotfix"];
 const ME_APP = { name: "app", owner: "me" };
 
-type NameRow = [string, string | null, string[], string[], string];
+const PREFIX_ROWS: [string | null, string[], string[], string][] = [
+  ["Bug", [], FIX, "fix"],
+  ["Feature", ["BUG"], FIX, "fix"],
+  ["Feature", ["FIX"], FIX, "fix"],
+  ["Feature", ["REGRESSION"], FIX, "fix"],
+  ["Feature", ["HOTFIX"], FIX, "fix"],
+  [null, ["Urgent"], ["URGENT"], "fix"],
+  [null, ["bug"], ["urgent"], "feat"],
+  ["Feature", ["debug"], ["bug"], "feat"],
+];
 
-const NAME_ROWS: NameRow[] = [
-  ["Crash", "Bug", [], FIX, "fix/12-crash"],
-  ...FIX.map(
-    (label) =>
-      [
-        "Crash",
-        "Feature",
-        [label.toUpperCase()],
-        FIX,
-        "fix/12-crash",
-      ] satisfies NameRow
-  ),
-  ["Crash", null, ["Urgent"], ["URGENT"], "fix/12-crash"],
-  ["Crash", null, ["bug"], ["urgent"], "feat/12-crash"],
-  ["Debug startup", "Feature", ["debug"], ["bug"], "feat/12-debug-startup"],
-  ["[UI] The café of the états (#342)", null, [], FIX, "feat/12-cafe-etats"],
-  ["la journée des données", null, [], FIX, "feat/12-la-journee-des-donnees"],
-  ["alpha [UI] beta", null, [], FIX, "feat/12-alpha-ui-beta"],
-  [" \t[UI] alpha", null, [], FIX, "feat/12-alpha"],
-  ["[UI]alpha", null, [], FIX, "feat/12-alpha"],
-  ["alpha(#12)beta", null, [], FIX, "feat/12-alphabeta"],
-  ["Fix the constructor crash", null, [], FIX, "feat/12-fix-constructor-crash"],
-  [`« L'IA » “can't” "stop" #12`, null, [], FIX, "feat/12-lia-cant-stop"],
-  [
-    "a an and for in of on the to dashboard",
-    null,
-    [],
-    FIX,
-    "feat/12-dashboard",
-  ],
-  [
-    "one two three four five six seven",
-    null,
-    [],
-    FIX,
-    "feat/12-one-two-three-four-five",
-  ],
+const TITLE_ROWS = [
+  ["Debug startup", "-debug-startup"],
+  ["[UI] The café of the états (#342)", "-cafe-etats"],
+  ["la journée des données", "-la-journee-des-donnees"],
+  ["alpha [UI] beta", "-alpha-ui-beta"],
+  [" \t[UI] alpha", "-alpha"],
+  ["[UI]alpha", "-alpha"],
+  ["alpha(#12)beta", "-alphabeta"],
+  ["Fix the constructor crash", "-fix-constructor-crash"],
+  [`« L'IA » “can't” "stop" #12`, "-lia-cant-stop"],
+  ["a an and for in of on the to dashboard", "-dashboard"],
+  ["one two three four five six seven", "-one-two-three-four-five"],
   [
     "abcdefghij klmnopqrst uvwxyzabcd efghijk z",
-    null,
-    [],
-    FIX,
-    "feat/12-abcdefghij-klmnopqrst-uvwxyzabcd-efghijk",
+    "-abcdefghij-klmnopqrst-uvwxyzabcd-efghijk",
   ],
   [
     "abcdefghij klmnopqrst uvwxyzabcd efghijkl z",
-    null,
-    [],
-    FIX,
-    "feat/12-abcdefghij-klmnopqrst-uvwxyzabcd",
+    "-abcdefghij-klmnopqrst-uvwxyzabcd",
   ],
   [
     "... crash@{startup} / then..retry.lock ---",
-    null,
-    [],
-    FIX,
-    "feat/12-crash-startup-then-retry-lock",
+    "-crash-startup-then-retry-lock",
   ],
-  ["Journée cafe\u0301 v2 #34", null, [], [], "feat/12-journee-cafe-v2"],
-  ...[
-    "",
-    "[UI] (#12) #34",
-    "a the of",
-    "!!!",
-    "abcdefghijklmnopqrstuvwxyzabcdefghijklmno",
-  ].map((title) => [title, null, [], FIX, "feat/12"] satisfies NameRow),
+  ["Journée cafe\u0301 v2 #34", "-journee-cafe-v2"],
+  ["", ""],
+  ["[UI] (#12) #34", ""],
+  ["a the of", ""],
+  ["!!!", ""],
+  ["abcdefghijklmnopqrstuvwxyzabcdefghijklmno", ""],
 ];
 
 describe(issueBranchName, () => {
-  it.each(NAME_ROWS)(
-    "names %j with type %s and labels %j",
-    (title, type, labels, fixLabels, expected) => {
+  it.each(PREFIX_ROWS)(
+    "gives the type %s and the labels %j with the fix labels %j the prefix %s",
+    (type, labels, fixLabels, prefix) => {
       const issueType = type === null ? null : { name: type };
       const named = labels.map((name) => ({ name }));
-      expect(issueBranchName(12, title, issueType, named, fixLabels)).toBe(
-        expected
+      expect(issueBranchName(12, "Crash", issueType, named, fixLabels)).toBe(
+        `${prefix}/12-crash`
       );
     }
   );
+
+  it.each(TITLE_ROWS)("names the title %j with %j", (title, slug) => {
+    expect(issueBranchName(12, title, null, [], FIX)).toBe(`feat/12${slug}`);
+  });
 });
 
 describe(parseNameWithOwner, () => {
@@ -210,11 +187,11 @@ describe("clone paths", () => {
   };
 
   const makeClone = async (dir: string, url: string | null) => {
-    await repo.git("clone", "-q", repo.root, dir);
+    await repo.git("init", "-q", dir);
 
-    await (url === null
-      ? repo.git("-C", dir, "remote", "remove", "origin")
-      : repo.git("-C", dir, "remote", "set-url", "origin", url));
+    if (url !== null) {
+      await repo.git("-C", dir, "remote", "add", "origin", url);
+    }
   };
 
   it("tells a clone of the repository from anything else at the path", async () => {

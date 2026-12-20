@@ -24,6 +24,9 @@ const gitCalls = () => spawned().filter(([program]) => program === "git");
 
 const wtRoot = (repo: Repo) => path.join(repo.home, "tern-wt", "worktrees");
 
+const addWorktree = async (repo: Repo, from: string, ...args: string[]) =>
+  await repo.git("-C", from, "worktree", "add", "-q", ...args);
+
 const useOmpRoot = (repo: Repo) => {
   const root = path.join(repo.home, "omp-wt");
   vi.stubEnv("TERN_WT_HOME", "");
@@ -94,13 +97,10 @@ describe("branches", () => {
     await useGithubOrigin(repo, app, bare);
     const gh = fakeTool("gh", () => ({ stdout: JSON.stringify([PR]) }));
     const worktree = path.join(wtRoot(repo), "app", "x");
-    await repo.git("-C", app, "worktree", "add", "-q", worktree, "x");
-    await repo.git(
-      "-C",
+    await addWorktree(repo, app, worktree, "x");
+    await addWorktree(
+      repo,
       app,
-      "worktree",
-      "add",
-      "-q",
       "--detach",
       path.join(wtRoot(repo), ".pool", "app")
     );
@@ -138,7 +138,7 @@ describe("branches", () => {
     await useGithubOrigin(repo, app, bare);
     fakeTool("gh", () => ({ status: 1, stderr: "fake gh: no fixture\n" }));
     const worktree = path.join(wtRoot(repo), "app", "x");
-    await repo.git("-C", app, "worktree", "add", "-q", worktree, "x");
+    await addWorktree(repo, app, worktree, "x");
     await expect(repo.cli("branches", "--repo", app)).resolves.toMatchObject({
       json: contract("branches-pr-list-failed", { repo: app, worktree }),
     });
@@ -172,30 +172,9 @@ describe("branches", () => {
 
   it("tells tern-managed worktrees from omp-owned ones in the omp root", async () => {
     const root = useOmpRoot(repo);
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "t",
-      path.join(root, "repo", "t")
-    );
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "o",
-      path.join(root, "o", "deep")
-    );
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "e",
-      path.join(repo.home, "else")
-    );
+    await addWorktree(repo, repo.root, "-b", "t", path.join(root, "repo", "t"));
+    await addWorktree(repo, repo.root, "-b", "o", path.join(root, "o", "deep"));
+    await addWorktree(repo, repo.root, "-b", "e", path.join(repo.home, "else"));
     const run = await repo.cli("branches", "--repo", repo.root, "--offline");
     expect(run.json).toMatchObject({
       branches: ["e", "main", "o", "t"],
@@ -384,32 +363,12 @@ describe("list", () => {
     const app = await cloneApp(repo, repo.root);
     const feat = path.join(root, "app", "feat");
     const omp = path.join(root, "a-omp", "y", "z");
-    await repo.git("-C", app, "worktree", "add", "-q", "-b", "feat", feat);
-    await repo.git("-C", app, "worktree", "add", "-q", "--detach", omp);
-    await repo.git(
-      "-C",
-      app,
-      "worktree",
-      "add",
-      "-q",
-      "--detach",
-      path.join(root, "app", "feat", "inside")
-    );
-    await repo.git(
-      "-C",
-      app,
-      "worktree",
-      "add",
-      "-q",
-      "--detach",
-      path.join(root, ".pool", "app")
-    );
-    await repo.git(
-      "clone",
-      "-q",
-      repo.root,
-      path.join(root, "app", "main-clone")
-    );
+    const unread = ["--no-checkout", "--detach"];
+    await addWorktree(repo, app, "-b", "feat", feat);
+    await addWorktree(repo, app, "--detach", omp);
+    await addWorktree(repo, app, ...unread, path.join(feat, "inside"));
+    await addWorktree(repo, app, ...unread, path.join(root, ".pool", "app"));
+    await repo.git("init", "-q", path.join(root, "app", "main-clone"));
 
     for (const file of ["a.txt", "src/b.txt"]) {
       writeFileSync(path.join(feat, file), "");
@@ -431,41 +390,12 @@ describe("list", () => {
       json: { root: wtRoot(repo), worktrees: [] },
     });
     const other = path.join(path.dirname(repo.root), "other", "repo");
+    const at = (...parts: string[]) => path.join(wtRoot(repo), ...parts);
     await repo.git("clone", "-q", repo.root, other);
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "a",
-      path.join(wtRoot(repo), "repo", "a")
-    );
-    await repo.git(
-      "-C",
-      other,
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "b",
-      path.join(wtRoot(repo), "repo", "b")
-    );
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "c",
-      path.join(wtRoot(repo), "c")
-    );
-    await repo.git(
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "d",
-      path.join(wtRoot(repo), "repo", "C")
-    );
+    await addWorktree(repo, repo.root, "-b", "a", at("repo", "a"));
+    await addWorktree(repo, other, "-b", "b", at("repo", "b"));
+    await addWorktree(repo, repo.root, "-b", "c", at("c"));
+    await addWorktree(repo, repo.root, "-b", "d", at("repo", "C"));
     spawned().length = 0;
     const all = await repo.cli("list", "--all");
     expect(all.json).toMatchObject({
@@ -478,16 +408,7 @@ describe("list", () => {
     expect(gitCalls()).toHaveLength(3);
     const zz = path.join(path.dirname(repo.root), "zz");
     await repo.git("clone", "-q", repo.root, zz);
-    await repo.git(
-      "-C",
-      zz,
-      "worktree",
-      "add",
-      "-q",
-      "-b",
-      "z",
-      path.join(wtRoot(repo), "zz", "z")
-    );
+    await addWorktree(repo, zz, "-b", "z", at("zz", "z"));
     spawned().length = 0;
     const run = await repo.cli("list", "--repo", repo.root);
     expect(run.json).toMatchObject({
