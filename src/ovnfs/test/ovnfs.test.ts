@@ -10,6 +10,8 @@ import { openCheckoutThen } from "@/ovnfs/checkout-place.ts";
 import {
   checkoutHeads,
   checkoutMount,
+  checkoutName,
+  isManagedCheckout,
   checkoutsByBranch,
   listCheckouts,
   sourceDirOf,
@@ -41,6 +43,74 @@ describe("ovnfs reads", () => {
     await expect(listing).rejects.toHaveProperty("code", "ovnfs_failed");
   });
 
+  it("keeps each entry with a string name, path and source and a boolean git, with only those keys", async () => {
+    const valid = { ...entry("a", "/r"), git: false };
+
+    const checkouts = [
+      null,
+      3,
+      { ...valid, git: "yes" },
+      { ...valid, name: 1 },
+      { ...valid, path: null },
+      { ...valid, source: 2 },
+      { ...valid, size: 9 },
+    ];
+
+    const ovnfs = ovnfsAnswering(JSON.stringify({ checkouts }));
+    await expect(listCheckouts("ovnfs")).resolves.toStrictEqual([valid]);
+    expect(ovnfs.calls).toStrictEqual([["ls", "--json"]]);
+  });
+
+  it("names a checkout from the repository folder and the branch, and knows only a git checkout of the repository with that name", () => {
+    expect(checkoutName("/x/My Repo", "Feat/ünï")).toBe("my-repo-feat--n-");
+
+    const own = {
+      git: true,
+      name: "repo-a",
+      path: "/m/repo-a",
+      source: reads.root,
+    };
+
+    expect(isManagedCheckout(own, reads.root)).toBeTruthy();
+    expect(
+      isManagedCheckout(
+        { ...own, source: path.dirname(reads.root) },
+        reads.root
+      )
+    ).toBeFalsy();
+  });
+
+  it("gives the code ovnfs_failed when ovnfs status or ovnfs new fails, and opens the checkout with its name and commit", async () => {
+    const ovnfs = fakeTool("ovnfs", (args) =>
+      args[0] === "new"
+        ? { stdout: "Opening\n/m/repo-z\n" }
+        : { status: 1, stderr: "down" }
+    );
+
+    const steps: string[] = [];
+
+    await expect(checkoutMount("ovnfs")).rejects.toMatchObject({
+      code: "ovnfs_failed",
+    });
+    await expect(
+      openCheckoutThen("ovnfs", reads.root, "repo-z", "c0", async (dir) => {
+        steps.push(dir);
+        await Promise.resolve();
+      })
+    ).resolves.toBe("/m/repo-z");
+    expect([steps, ovnfs.calls]).toStrictEqual([
+      ["/m/repo-z"],
+      [
+        ["status", "--json"],
+        ["new", reads.root, "--name", "repo-z", "--rev", "c0"],
+      ],
+    ]);
+    fakeTool("ovnfs", () => ({ status: 1, stderr: "exists" }));
+    await expect(
+      openCheckoutThen("ovnfs", reads.root, "repo-z", "c0", async () => {})
+    ).rejects.toMatchObject({ code: "ovnfs_failed" });
+  });
+
   it.each(["{", "null", '{"mount":3}'])(
     "refuses the status %s",
     async (stdout) => {
@@ -54,6 +124,8 @@ describe("ovnfs reads", () => {
   it("follows the source of each checkout to the end of the list", () => {
     const all = [entry("a", "/m/b/x"), entry("b", "/r")];
     expect(sourceDirOf(all, "/m/a/src")).toBe("/r");
+    const loop = [entry("a", "/m/b/x"), entry("b", "/m/a/y"), entry("c", "/r")];
+    expect(sourceDirOf(loop, "/m/a/z")).toBe("/m/a/y");
   });
 
   it("reads the branch and the commit time of HEAD, 0 without a commit, and skips a detached checkout", async () => {

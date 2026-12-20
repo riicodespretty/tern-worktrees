@@ -43,6 +43,10 @@ vi.mock(import("node:fs"), async (importOriginal) => {
       race.before("rename", String(from));
       actual.renameSync(from, to);
     }) satisfies typeof actual.renameSync,
+    rmSync: ((file, options) => {
+      race.before("rm", String(file));
+      actual.rmSync(file, options);
+    }) satisfies typeof actual.rmSync,
   };
 
   return { ...actual, ...hooked, default: { ...actual, ...hooked } };
@@ -281,6 +285,22 @@ describe(holdCheckout, () => {
       "no access"
     );
     expect(readdirSync(locks())).toStrictEqual([]);
+  });
+
+  it("ends the work when its lock goes away before the removal, and takes a lock whose holder ps cannot read", async () => {
+    const ps = useClock({ [process.pid]: "T" });
+    onceBefore("rm", lock(), () => {
+      rmSync(lock());
+    });
+    await expect(hold(async () => await Promise.resolve(1))).resolves.toBe(1);
+    write("99\n");
+    await expect(hold(async () => await Promise.resolve(2))).resolves.toBe(2);
+    expect(ps.calls[0]).toStrictEqual([
+      "-o",
+      "lstart=",
+      "-p",
+      String(process.pid),
+    ]);
   });
 
   it("takes a stale lock, and one that goes away while it reads or moves it", async () => {

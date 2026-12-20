@@ -97,6 +97,7 @@ describe(loadConfig, () => {
     [{ teardown: "worktree+branch" }, { teardown: "worktree+branch" }],
     [{ checkout: "linked" }, { checkout: "linked" }],
     [{ pool: false }, { pool: false }],
+    [{ pool: true }, { pool: true }],
     [{ cloneRoot: "/src" }, { cloneRoot: "/src" }],
     [{ cloneRoot: "~/code" }, { cloneRoot: "$H/code" }],
     [{ hotkeys: {} }, {}],

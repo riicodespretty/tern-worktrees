@@ -1,6 +1,6 @@
 import path from "node:path";
 
-import { detach, tool } from "@/core/proc/proc.ts";
+import { CliError, detach, tool } from "@/core/proc/proc.ts";
 import type { ErrorCode } from "@/core/proc/proc.ts";
 import { findExecutable } from "@/omp/omp.ts";
 
@@ -52,21 +52,17 @@ const runStep = async (step: Step) => {
   }
 };
 
-const ran = async (step: Step) => {
-  try {
-    await runStep(step);
-
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 const undoSteps = async (done: Step[]) => {
   for (const { undo } of done.toReversed()) {
     if (undo) {
-      // oxlint-disable-next-line no-await-in-loop -- An undo reverses the steps one at a time, last step first.
-      await ran(undo);
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- An undo reverses the steps one at a time, last step first.
+        await runStep(undo);
+      } catch (error) {
+        if (!(error instanceof CliError)) {
+          throw error;
+        }
+      }
     }
   }
 };

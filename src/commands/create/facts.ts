@@ -374,7 +374,7 @@ export const gatherCreate = async (
   };
 
   const [refs, listed, managedRead, ompPrHeadRef] = await Promise.all([
-    early === null || fetches ? readRefs(root, base.branch) : early,
+    (fetches ? null : early) ?? readRefs(root, base.branch),
     listing,
     managed,
     readHeadRef(root, base.ompPrBranch),

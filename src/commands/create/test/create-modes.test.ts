@@ -101,18 +101,32 @@ describe("create of a pull request", () => {
     await useGithubOrigin(repo);
     await repo.git("config", "remote.origin.followRemoteHEAD", "never");
     await repo.git("remote", "set-head", "origin", "-d");
-    const gh = fakeGh({ "repo view": { stdout: "main\n" } });
-    await expect(create("--branch", "n", "--new")).resolves.toMatchObject({
-      json: { branch: "n", status: "created" },
+
+    const gh = fakeGh({
+      "pr checkout": {},
+      "pr view": pr("x", true),
+      "repo view": { stdout: "main\n" },
     });
-    expect(gh.calls).toHaveLength(1);
+
+    await repo.git("branch", "old");
+    await create("--branch", "old");
+    await create("--branch", "n", "--new");
+    await expect(create("--pr", "7")).resolves.toMatchObject({
+      json: { branch: "pr-7", status: "created" },
+    });
+    expect(gh.calls.map((call) => call.slice(0, 2).join(" "))).toStrictEqual([
+      "repo view",
+      "pr view",
+      "repo view",
+      "pr checkout",
+    ]);
     fakeGh({ "repo view": { status: 1, stderr: "gh down" } });
     await expect(create("--branch", "m", "--new")).resolves.toMatchObject(
       failed("gh_failed", "gh down")
     );
   });
 
-  it("reuses the omp checkout pr-<n> whose ompPrHeadRef names the head branch", async () => {
+  it("reuses the omp checkout pr-<n> without ompPrHeadRef or with the head branch in it, and makes a worktree for a different one", async () => {
     await useGithubOrigin(repo);
     const ompRoot = path.join(repo.home, "omp-wt");
     vi.stubEnv("TERN_WT_HOME", "");
@@ -121,10 +135,19 @@ describe("create of a pull request", () => {
     }));
     const checkout = path.join(ompRoot, "elsewhere");
     await repo.git("worktree", "add", "-q", "-b", "pr-7", checkout);
-    await repo.git("config", "branch.pr-7.ompPrHeadRef", "feature");
     fakeGh({ "pr view": pr("feature", false) });
-    await expect(create("--pr", "7")).resolves.toMatchObject({
+
+    const reused = {
       json: { branch: "pr-7", owner: "omp", path: checkout, status: "reused" },
+    };
+
+    await expect(create("--pr", "7")).resolves.toMatchObject(reused);
+    await repo.git("config", "branch.pr-7.ompPrHeadRef", "feature");
+    await expect(create("--pr", "7")).resolves.toMatchObject(reused);
+    await repo.git("config", "branch.pr-7.ompPrHeadRef", "other");
+    await repo.git("branch", "feature");
+    await expect(create("--pr", "7")).resolves.toMatchObject({
+      json: { branch: "feature", status: "created" },
     });
   });
 });

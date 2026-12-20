@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   rmSync,
+  statSync,
   utimesSync,
   writeFileSync,
 } from "node:fs";
@@ -9,7 +10,7 @@ import path from "node:path";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
 import { background, failGit, settle, spawned } from "@test/harness/tools.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 const TERN_WT = path.resolve(import.meta.dirname, "../../../../bin/tern-wt");
 
@@ -17,6 +18,8 @@ const failed = (code: string, message: string, extra = {}) => ({
   code: 1,
   json: { error: { code, message, ...extra } },
 });
+
+const modeOf = (dir: string) => statSync(dir).mode.toString(8).slice(-3);
 
 const gitCalls = (word: string) =>
   spawned().filter((call) => call[0] === "git" && call.includes(word));
@@ -108,22 +111,28 @@ describe("create", () => {
       await expect(create("--branch", branch)).resolves.toMatchObject({
         json: { path: dir, status: "reused" },
       });
+      expect(modeOf(path.join(repo.home, "tern-wt"))).toBe("700");
     }
   );
 
   it.each([
     ["missing", null, 1],
     ["1 s old", 1000, 0],
+    ["exactly 120 s old", 120_000, 0],
     ["121 s old", 121_000, 1],
   ])(
-    "fetches with prune when FETCH_HEAD is %s: %i fetch",
+    "counts the fetches with prune when FETCH_HEAD is %s",
     async (_name, age, count) => {
+      vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+
       if (age !== null) {
         fetchedAgo(age);
       }
 
       await repo.git("branch", "feature");
       await create("--branch", "feature");
+      vi.useRealTimers();
+      expect(gitCalls("for-each-ref")).toHaveLength(count + 1);
       expect(gitCalls("fetch")).toStrictEqual(
         Array.from({ length: count }, () => [
           "git",
@@ -136,6 +145,22 @@ describe("create", () => {
       );
     }
   );
+
+  it("starts a new branch at the branch of origin/HEAD, and without origin/HEAD at the branch of the main checkout", async () => {
+    await repo.git("switch", "-q", "-c", "side");
+    await repo.git("commit", "-q", "--allow-empty", "-m", "side");
+    await repo.git("push", "-q", "origin", "side");
+    await create("--branch", "n", "--new");
+    await expect(branchOf(wt("n"))).resolves.toMatchObject({
+      upstream: "origin/main",
+    });
+    await repo.git("config", "remote.origin.followRemoteHEAD", "never");
+    await repo.git("remote", "set-head", "origin", "-d");
+    await create("--branch", "m", "--new");
+    await expect(branchOf(wt("m"))).resolves.toMatchObject({
+      upstream: "origin/side",
+    });
+  });
 
   it("warns when the fetch fails and goes on", async () => {
     await repo.git("remote", "set-url", "origin", path.join(repo.home, "none"));
@@ -341,7 +366,8 @@ describe("create", () => {
     ],
     [["--pr", "1", "--new"], "--new does not apply to --pr", true],
     [["--pr", "01"], "bad pull request number 01", true],
-    [["--pr", "1"], "--pr needs a GitHub origin", true],
+    [["--pr", "1x"], "bad pull request number 1x", true],
+    [["--pr", "12"], "--pr needs a GitHub origin", true],
     [["--branch", "a..b"], "bad branch name a..b", true],
     [["--branch", "nope"], "no branch nope; pass --new to create it", true],
     [["--branch", "main", "--new"], "branch main already exists", true],
@@ -367,7 +393,7 @@ describe("create", () => {
     ).resolves.toMatchObject(
       failed("not_a_repo", `${outside} is not in a git repository`)
     );
-    failGit((args) => args.includes("list"), "fatal: no list");
+    failGit((args) => args.includes("list"), "fatal: no list\n");
     await expect(create("--branch", "x", "--new")).resolves.toMatchObject(
       failed("git_failed", "fatal: no list")
     );
@@ -436,6 +462,7 @@ describe("create without origin", () => {
     await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
       await repo.git("rev-parse", "HEAD")
     );
+    expect(modeOf(path.join(repo.home, "tern-wt"))).toBe("700");
   });
 });
 

@@ -2,9 +2,17 @@ import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
+import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { sessionForRepo, TERN_APP_BIN, ternBin } from "@/tern/tern.ts";
+import {
+  focus,
+  sessionForRepo,
+  TERN_APP_BIN,
+  ternBin,
+  typeInto,
+  waitForPrompt,
+} from "@/tern/tern.ts";
 
 const app = vi.hoisted(() => ({ installed: false }));
 
@@ -65,5 +73,42 @@ describe(sessionForRepo, () => {
       sessionForRepo(listing, repo.root, checkouts)
     ).resolves.toMatchObject({ name: "s2" });
     await expect(sessionForRepo(listing, repo.root, [])).resolves.toBeNull();
+  });
+});
+
+describe("tern calls", () => {
+  useRepo("plain");
+
+  it("focuses a block, types a line, and names the failure of tern with its trimmed error or its exit status", async () => {
+    const tern = fakeTool("tern", (args) =>
+      args[0] === "wait"
+        ? {
+            status: Number(args[1]),
+            stderr: " boom \n".repeat(args[1] === "2" ? 1 : 0),
+          }
+        : {}
+    );
+
+    await focus(3);
+    await typeInto(4, "npm ci");
+    await expect(waitForPrompt(124, 5)).resolves.toBeFalsy();
+    await expect(waitForPrompt(2, 5)).rejects.toMatchObject({
+      code: "tern_failed",
+      message: "boom",
+    });
+    await expect(waitForPrompt(3, 5)).rejects.toMatchObject({
+      message: `${ternBin()} exited 3`,
+    });
+    expect(tern.calls.slice(0, 2)).toStrictEqual([
+      ["focus", "3", "--json"],
+      ["run", "4", "npm ci"],
+    ]);
+  });
+
+  it("gives the code tern_failed when typing fails", async () => {
+    fakeTool("tern", () => ({ status: 1, stderr: "no block" }));
+    await expect(typeInto(4, "x")).rejects.toMatchObject({
+      code: "tern_failed",
+    });
   });
 });
