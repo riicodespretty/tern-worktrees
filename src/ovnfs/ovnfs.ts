@@ -1,11 +1,7 @@
 import path from "node:path";
 
 import type { Config } from "@/config/config.ts";
-import {
-  isUnder,
-  pathConflict,
-  realpathOfExistingPart,
-} from "@/config/paths/paths.ts";
+import { isUnder, realpathOfExistingPart } from "@/config/paths/paths.ts";
 import { CliError, isJsonObject, isString, must } from "@/core/proc/proc.ts";
 import { currentBranch, git as gitTool } from "@/git/git.ts";
 import { findExecutable } from "@/omp/omp.ts";
@@ -325,51 +321,4 @@ export const checkoutsByBranch = async (
   });
 
   return new Map(onBranch.toReversed());
-};
-
-/** A checkout that `create` uses for a branch: `reuse`, a checkout on the branch, or `left`, a detached checkout that an earlier `create` left. */
-export type BranchCheckout = { reuse: OvnfsCheckout } | { left: OvnfsCheckout };
-
-/**
- * Gives the checkout that `create` uses for `branch`: the checkout of {@link checkoutsByBranch} on `branch` to reuse, else the managed checkout
- * of `main` with the name `name` and a detached HEAD to finish. Gives null when there is no such checkout. Throws `path_conflict` when a
- * different checkout has the name `name`: one on a different branch, or one that `tern-wt` does not manage for `main`.
- *
- * @param all - The checkouts that ovnfs lists.
- * @param main - The path of the main checkout.
- * @param name - The checkout name for `branch`.
- * @param branch - The branch that `create` makes a checkout for.
- * @returns The checkout to reuse or to finish, or null when there is no such checkout.
- */
-export const reusableCheckout = async (
-  all: readonly OvnfsCheckout[],
-  main: string,
-  name: string,
-  branch: string
-) => {
-  const byBranch = await checkoutsByBranch(all, main);
-  const onBranch = byBranch.get(branch);
-
-  if (onBranch) {
-    const reuse: BranchCheckout = { reuse: onBranch };
-
-    return reuse;
-  }
-
-  const taken = all.find((checkout) => checkout.name === name);
-
-  if (!taken) {
-    return null;
-  }
-
-  if (
-    managedCheckouts(all, main).includes(taken) &&
-    (await currentBranch(taken.path)) === null
-  ) {
-    const left: BranchCheckout = { left: taken };
-
-    return left;
-  }
-
-  throw pathConflict(taken.path, branch);
 };

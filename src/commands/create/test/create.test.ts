@@ -1,506 +1,401 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
-import {
-  contract,
-  FIXTURE_BIN,
-  ghFixture,
-  ghLog,
-  ghPrView,
-  git,
-  headName,
-  managedPath,
-  prepareRepos,
-  readLog,
-  tempDir,
-  ternLog,
-  tmpRepo,
-  useGithubOrigin,
-  useSandbox,
-  writeTernLs,
-  writeTernLsRaw,
-} from "@test/sandbox.test-utils.ts";
-import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { contract, useRepo } from "@test/harness/repo.ts";
+import { background, failGit, settle, spawned } from "@test/harness/tools.ts";
+import { describe, expect, it } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { run } from "@/commands/create/create.ts";
-import { git as gitTool } from "@/git/git.ts";
+const TERN_WT = path.resolve(import.meta.dirname, "../../../../bin/tern-wt");
 
-let sandbox: Sandbox;
-let repo: RepoFixture;
-let originShimDir: string;
+const failed = (code: string, message: string, extra = {}) => ({
+  code: 1,
+  json: { error: { code, message, ...extra } },
+});
 
-describe("create command", () => {
-  beforeAll(prepareRepos);
+const gitCalls = (word: string) =>
+  spawned().filter((call) => call[0] === "git" && call.includes(word));
 
-  beforeEach(async () => {
-    sandbox = useSandbox();
-    repo = await tmpRepo("aoyama", "feature/x");
-  });
+describe("create", () => {
+  const repo = useRepo("origin");
+  const wtRoot = () => path.join(repo.home, "tern-wt", "worktrees");
+  const wt = (slug: string) => path.join(wtRoot(), "repo", slug);
+  const pool = () => path.join(wtRoot(), ".pool", "repo");
 
-  describe("arguments", () => {
-    it.each([
-      [["--branch", "feature/x"], "--repo is required"],
-      [["--repo", "."], "pass one of --branch, --pr or --issue"],
-      [
-        ["--repo", ".", "--branch", "a", "--pr", "7"],
-        "pass one of --branch, --pr or --issue",
-      ],
-      [["--repo", ".", "--pr", "7", "--new"], "--new does not apply to --pr"],
-      [["--repo", ".", "--pr", "07"], "bad pull request number 07"],
-      [["--repo", ".", "--pr", "x7"], "bad pull request number x7"],
-      [["--repo", ".", "--pr", "7x"], "bad pull request number 7x"],
-    ])("rejects %j", async (args, message) => {
-      await expect(run(args)).rejects.toMatchObject({
-        code: "bad_args",
-        message,
-      });
+  const create = async (...args: string[]) =>
+    await repo.cli("create", "--repo", repo.root, "--no-tab", ...args);
+
+  const at = async (dir: string, ...args: string[]) => {
+    const out = await repo.git("-C", dir, ...args);
+
+    return out.trim();
+  };
+
+  const branchOf = async (dir: string) => {
+    const head = await at(dir, "rev-parse", "--abbrev-ref", "HEAD");
+    const upstream = `--format=%(upstream:short)`;
+
+    return {
+      commit: await at(dir, "rev-parse", "HEAD"),
+      upstream: await at(dir, "for-each-ref", upstream, `refs/heads/${head}`),
+      head,
+    };
+  };
+
+  const warmed = () => [
+    ["sh", "-c", `('${TERN_WT}' 'warm' '--repo' '${repo.root}')`],
+  ];
+
+  const created = (branch: string, slug: string) =>
+    contract("create-created", {
+      branch,
+      repo: repo.root,
+      worktree: wt(slug),
     });
 
-    it("rejects unknown options and stray values", async () => {
-      await expect(run(["--nope"])).rejects.toMatchObject({
-        code: "ERR_PARSE_ARGS_UNKNOWN_OPTION",
-      });
-      await expect(run(["--nope"])).rejects.toThrow(/'--nope'/u);
-      await expect(
-        run(["--repo", repo.dir, "--branch", "a", "extra"])
-      ).rejects.toMatchObject({ code: "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL" });
-    });
+  const pushOnly = async (branch: string) => {
+    await repo.git("push", "-q", "origin", `HEAD:refs/heads/${branch}`);
+    await repo.git("update-ref", "-d", `refs/remotes/origin/${branch}`);
+  };
 
-    it("rejects a dir outside a repo", async () => {
-      const plain = tempDir("plain");
-      await expect(
-        run(["--repo", plain, "--branch", "feature/x"])
-      ).rejects.toMatchObject({
-        code: "not_a_repo",
-        message: `${plain} is not in a git repository`,
-      });
-    });
-  });
+  const pushCommit = async () => {
+    await repo.git("commit", "-q", "--allow-empty", "-m", "next");
+    await repo.git("push", "-q", "origin", "main");
+  };
 
-  describe("branches", () => {
-    it("creates a tracking worktree for a remote branch, then reuses it", async () => {
-      const target = managedPath("feature-x");
-      await expect(
-        cliJson([
-          "create",
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/x",
-          "--no-tab",
-        ])
-      ).resolves.toStrictEqual(
-        contract("create-created", {
-          branch: "feature/x",
-          repo: repo.dir,
-          worktree: target,
-        })
+  const fetchedAgo = (ms: number) => {
+    const file = path.join(repo.root, ".git", "FETCH_HEAD");
+    writeFileSync(file, "");
+    const time = new Date(Date.now() - ms);
+    utimesSync(file, time, time);
+  };
+
+  it.each([
+    ["a local branch", "local", [], "", "local"],
+    [
+      "a branch only on origin",
+      "feature/x",
+      [],
+      "origin/feature/x",
+      "origin/feature/x",
+    ],
+    ["a new branch", "fresh", ["--new"], "origin/main", "origin/main"],
+  ])(
+    "makes the worktree of %s with the upstream of git worktree add, starts warm, then reuses it",
+    async (_name, branch, flags, upstream, start) => {
+      await repo.git("branch", "local", "HEAD");
+      await pushCommit();
+      await pushOnly("feature/x");
+      await repo.git("reset", "-q", "--hard", "HEAD~");
+      await expect(create("--branch", branch, ...flags)).resolves.toMatchObject(
+        {
+          code: 0,
+          json: created(branch, branch.replace("/", "-")),
+        }
       );
-      await expect(headName(target)).resolves.toBe("feature/x");
-      await expect(
-        git(target, "rev-parse", "--abbrev-ref", "feature/x@{upstream}")
-      ).resolves.toBe("origin/feature/x\n");
-      await expect(
-        run(["--repo", target, "--branch", "feature/x", "--no-tab"])
-      ).resolves.toMatchObject({
-        owner: "tern",
-        path: target,
-        status: "reused",
-        warnings: [],
+      expect(background()).toStrictEqual(warmed());
+      const dir = wt(branch.replace("/", "-"));
+      await expect(branchOf(dir)).resolves.toStrictEqual({
+        commit: await at(repo.root, "rev-parse", start),
+        head: branch,
+        upstream,
       });
-    });
-
-    it("checks out an existing local branch", async () => {
-      await git(repo.dir, "branch", "feature/local");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/local", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created" });
-      await expect(headName(managedPath("feature-local"))).resolves.toBe(
-        "feature/local"
-      );
-
-      const merge = await gitTool.run([
-        "-C",
-        repo.dir,
-        "config",
-        "--get",
-        "branch.feature/local.merge",
-      ]);
-
-      expect(merge).toStrictEqual({ status: 1, stderr: "", stdout: "" });
-    });
-
-    it("fetches before the lookup", async () => {
-      await git(repo.origin, "branch", "feature/late", "main");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/late", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created", warnings: [] });
-    });
-
-    it("prunes the tracking branches that origin deleted", async () => {
-      await repo.pushBranch("gone");
-      await git(repo.dir, "fetch", "--quiet", "origin");
-      await git(repo.origin, "branch", "--quiet", "-D", "gone");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created", warnings: [] });
-      await expect(
-        git(
-          repo.dir,
-          "for-each-ref",
-          "--format=%(refname)",
-          "refs/remotes/origin/gone"
-        )
-      ).resolves.toBe("");
-    });
-
-    it("warns when the fetch fails and goes on", async () => {
-      await git(
-        repo.dir,
-        "remote",
-        "set-url",
-        "origin",
-        path.join(tempDir("gone"), "missing.git")
-      );
-
-      const result = await run([
-        "--repo",
-        repo.dir,
-        "--branch",
-        "feature/x",
-        "--no-tab",
-      ]);
-
-      expect(result).toMatchObject({ status: "created" });
-      expect(result.warnings).toHaveLength(1);
-      expect(result.warnings[0]).toMatch(
-        /^fetch failed: fatal: .*missing\.git.*\S$/su
-      );
-    });
-
-    it("rejects a branch that does not exist", async () => {
-      await expect(
-        run(["--repo", repo.dir, "--branch", "nope", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "no branch nope; pass --new to create it",
+      await expect(create("--branch", branch)).resolves.toMatchObject({
+        json: { path: dir, status: "reused" },
       });
-      expect(existsSync(managedPath("nope"))).toBeFalsy();
-    });
+    }
+  );
 
-    it("rejects a target path that holds a plain dir", async () => {
-      mkdirSync(managedPath("feature-x"), { recursive: true });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "path_conflict",
-        extra: { path: managedPath("feature-x") },
-        message: `${managedPath("feature-x")} exists and is not the worktree of feature/x`,
-      });
-    });
-
-    it("rejects a slug that collides with another branch", async () => {
-      await repo.pushBranch("feature-x");
-      await run(["--repo", repo.dir, "--branch", "feature-x", "--no-tab"]);
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"])
-      ).rejects.toMatchObject({ code: "path_conflict" });
-    });
-  });
-
-  describe("new branches", () => {
-    it("creates a branch from the default branch of origin", async () => {
-      await git(
-        repo.dir,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "local only"
-      );
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/y", "--new", "--no-tab"])
-      ).resolves.toMatchObject({ branch: "feature/y", status: "created" });
-      const target = managedPath("feature-y");
-      await expect(headName(target)).resolves.toBe("feature/y");
-      await expect(git(target, "rev-parse", "HEAD")).resolves.toBe(
-        await git(repo.dir, "rev-parse", "origin/main")
-      );
-    });
-
-    it("rejects a branch that exists on origin or locally", async () => {
-      await git(repo.dir, "branch", "feature/local");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--new", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "branch feature/x already exists",
-      });
-      await expect(
-        run([
-          "--repo",
-          repo.dir,
-          "--branch",
-          "feature/local",
-          "--new",
-          "--no-tab",
-        ])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "branch feature/local already exists",
-      });
-    });
-
-    it("reports git refusing to add the worktree", async () => {
-      writeFileSync(path.join(repo.dir, ".git", "worktrees"), "");
-
-      const failure = run([
-        "--repo",
-        repo.dir,
-        "--branch",
-        "feature/x",
-        "--no-tab",
-      ]);
-
-      await expect(failure).rejects.toMatchObject({ code: "git_failed" });
-      await expect(failure).rejects.toThrow(
-        /could not create leading directories/u
-      );
-    });
-
-    it("bases the branch on the current branch without origin and skips the fetch", async () => {
-      await git(repo.dir, "remote", "remove", "origin");
-      await git(
-        repo.dir,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "local only"
-      );
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/z", "--new", "--no-tab"])
-      ).resolves.toMatchObject({ status: "created", warnings: [] });
-      await expect(
-        git(managedPath("feature-z"), "rev-parse", "HEAD")
-      ).resolves.toBe(await git(repo.dir, "rev-parse", "main"));
-    });
-
-    it.each([["bad..name"], ["-x"], ["HEAD"]])(
-      "rejects the bad branch name %s and adds no worktree",
-      async (name) => {
-        await expect(
-          run(["--repo", repo.dir, `--branch=${name}`, "--new", "--no-tab"])
-        ).rejects.toMatchObject({
-          code: "bad_args",
-          message: `bad branch name ${name}`,
-        });
-        await expect(
-          git(repo.dir, "worktree", "list", "--porcelain")
-        ).resolves.not.toContain(sandbox.wtHome);
+  it.each([
+    ["missing", null, 1],
+    ["1 s old", 1000, 0],
+    ["121 s old", 121_000, 1],
+  ])(
+    "fetches with prune when FETCH_HEAD is %s: %i fetch",
+    async (_name, age, count) => {
+      if (age !== null) {
+        fetchedAgo(age);
       }
+
+      await repo.git("branch", "feature");
+      await create("--branch", "feature");
+      expect(gitCalls("fetch")).toStrictEqual(
+        Array.from({ length: count }, () => [
+          "git",
+          "-C",
+          repo.root,
+          "fetch",
+          "--prune",
+          "origin",
+        ])
+      );
+    }
+  );
+
+  it("warns when the fetch fails and goes on", async () => {
+    await repo.git("remote", "set-url", "origin", path.join(repo.home, "none"));
+    await repo.git("branch", "feature");
+    await expect(create("--branch", "feature")).resolves.toMatchObject({
+      json: {
+        status: "created",
+        warnings: [expect.stringMatching(/^fetch failed: /u)],
+      },
+    });
+  });
+
+  it("claims a pool worktree at an older commit", async () => {
+    await repo.cli("warm", "--repo", repo.root);
+    await pushCommit();
+    spawned().length = 0;
+    await expect(create("--branch", "p", "--new")).resolves.toMatchObject({
+      json: created("p", "p"),
+    });
+    expect(gitCalls("move")).toStrictEqual([
+      ["git", "-C", repo.root, "worktree", "move", pool(), wt("p")],
+    ]);
+    expect(gitCalls("add")).toStrictEqual([]);
+    await expect(branchOf(wt("p"))).resolves.toStrictEqual({
+      commit: await at(repo.root, "rev-parse", "origin/main"),
+      head: "p",
+      upstream: "origin/main",
+    });
+    expect(existsSync(pool())).toBeFalsy();
+  });
+
+  it("makes the pool again with the background warm after a claim", async () => {
+    await repo.cli("warm", "--repo", repo.root);
+    await create("--branch", "p", "--new");
+    await settle();
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { reason: "ready", warmed: pool() },
+    });
+  });
+
+  it.each([
+    ["the move", "move"],
+    ["the switch", "switch"],
+  ])(
+    "falls back to git worktree add when %s of the claim fails, and keeps the pool",
+    async (_name, word) => {
+      await repo.cli("warm", "--repo", repo.root);
+      failGit((args) => args.includes(word), `fatal: ${word} refused`);
+      await expect(create("--branch", "p", "--new")).resolves.toMatchObject({
+        json: created("p", "p"),
+      });
+      await expect(
+        at(wt("p"), "rev-parse", "--abbrev-ref", "HEAD")
+      ).resolves.toBe("p");
+      await expect(
+        repo.cli("warm", "--repo", repo.root)
+      ).resolves.toMatchObject({
+        json: { reason: "ready" },
+      });
+    }
+  );
+
+  it("adds with git when the pool folder is not a worktree, and warm refuses that folder", async () => {
+    mkdirSync(pool(), { recursive: true });
+    writeFileSync(path.join(pool(), "x"), "");
+    await expect(create("--branch", "p", "--new")).resolves.toMatchObject({
+      json: created("p", "p"),
+    });
+    expect(gitCalls("move")).toStrictEqual([]);
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject(
+      failed(
+        "path_conflict",
+        `${pool()} exists and is not the pool worktree of ${repo.root}`,
+        {
+          path: pool(),
+        }
+      )
+    );
+  });
+
+  it("starts no warm and makes no pool with the key pool false", async () => {
+    repo.config({ pool: false });
+    await create("--branch", "p", "--new");
+    expect(background()).toStrictEqual([]);
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { reason: "off", warmed: null },
+    });
+  });
+
+  it("moves the pool to the new origin/HEAD", async () => {
+    await repo.cli("warm", "--repo", repo.root);
+    await pushCommit();
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { reason: "updated" },
+    });
+    await expect(at(pool(), "rev-parse", "HEAD")).resolves.toBe(
+      await at(repo.root, "rev-parse", "HEAD")
+    );
+    await expect(repo.cli("warm")).resolves.toMatchObject(
+      failed("bad_args", "--repo is required")
+    );
+  });
+
+  it("reuses the main checkout and refuses a worktree elsewhere without --relocate", async () => {
+    await expect(create("--branch", "main")).resolves.toMatchObject({
+      json: { kind: null, owner: "main", path: repo.root, status: "reused" },
+    });
+    const elsewhere = path.join(repo.home, "elsewhere");
+    await repo.git("worktree", "add", "-q", "-b", "e", elsewhere);
+    await expect(create("--branch", "e")).resolves.toMatchObject({
+      json: contract("create-elsewhere", {
+        branch: "e",
+        existing: elsewhere,
+        target: wt("e"),
+      }),
+    });
+    await expect(create("--branch", "e", "--relocate")).resolves.toMatchObject({
+      json: { path: wt("e"), status: "relocated" },
+    });
+    expect(existsSync(elsewhere)).toBeFalsy();
+  });
+
+  it("removes the record of a worktree whose folder is gone, then adds the worktree", async () => {
+    const gone = path.join(repo.home, "gone");
+    await repo.git("worktree", "add", "-q", "-b", "g", gone);
+    rmSync(gone, { recursive: true });
+    await expect(create("--branch", "g")).resolves.toMatchObject({
+      json: created("g", "g"),
+    });
+    expect(gitCalls("remove")).toStrictEqual([
+      ["git", "-C", repo.root, "worktree", "remove", gone],
+    ]);
+  });
+
+  it.each([
+    [["--branch", "x"], "--repo is required", false],
+    [[], "pass one of --branch, --pr or --issue", true],
+    [
+      ["--branch", "x", "--pr", "1"],
+      "pass one of --branch, --pr or --issue",
+      true,
+    ],
+    [["--pr", "1", "--new"], "--new does not apply to --pr", true],
+    [["--pr", "01"], "bad pull request number 01", true],
+    [["--pr", "1"], "--pr needs a GitHub origin", true],
+    [["--branch", "a..b"], "bad branch name a..b", true],
+    [["--branch", "nope"], "no branch nope; pass --new to create it", true],
+    [["--branch", "main", "--new"], "branch main already exists", true],
+  ])("refuses %j with bad_args", async (args, message, withRepo) => {
+    const run = withRepo ? create(...args) : repo.cli("create", ...args);
+    await expect(run).resolves.toMatchObject(failed("bad_args", message));
+  });
+
+  it("refuses a taken path, a folder outside a repository and a failed worktree list", async () => {
+    mkdirSync(wt("taken"), { recursive: true });
+    await expect(create("--branch", "taken", "--new")).resolves.toMatchObject(
+      failed(
+        "path_conflict",
+        `${wt("taken")} exists and is not the worktree of taken`,
+        {
+          path: wt("taken"),
+        }
+      )
+    );
+    const outside = path.dirname(repo.root);
+    await expect(
+      repo.cli("create", "--repo", outside, "--branch", "x")
+    ).resolves.toMatchObject(
+      failed("not_a_repo", `${outside} is not in a git repository`)
+    );
+    failGit((args) => args.includes("list"), "fatal: no list");
+    await expect(create("--branch", "x", "--new")).resolves.toMatchObject(
+      failed("git_failed", "fatal: no list")
+    );
+  });
+});
+
+describe("create without origin", () => {
+  const repo = useRepo("plain");
+
+  it("starts a new branch at the current branch, fetches nothing, and refuses a git folder elsewhere", async () => {
+    await repo.git("switch", "-q", "-c", "base");
+
+    const run = await repo.cli(
+      "create",
+      "--repo",
+      repo.root,
+      "--branch",
+      "n",
+      "--new",
+      "--no-tab"
     );
 
-    it("rejects a flag-shaped ref instead of reading it as an option", async () => {
-      await git(repo.dir, "update-ref", "refs/heads/--detach", "HEAD");
-      await expect(
-        run(["--repo", repo.dir, "--branch=--detach", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "bad branch name --detach",
-      });
-      expect(existsSync(managedPath("--detach"))).toBeFalsy();
-    });
+    expect(run.json).toMatchObject({ branch: "n", status: "created" });
+    expect(spawned().some((call) => call.includes("fetch"))).toBeFalsy();
+    const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "n");
+    await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
+      await repo.git("rev-parse", "base")
+    );
+    const sep = path.join(repo.home, "sep");
+    const meta = path.join(repo.home, "meta");
+    await repo.git("init", "-q", "--separate-git-dir", meta, sep);
+    await repo.git("-C", sep, "commit", "-q", "--allow-empty", "-m", "i");
+    await expect(
+      repo.cli("create", "--repo", sep, "--branch", "s", "--new", "--no-tab")
+    ).resolves.toMatchObject(
+      failed(
+        "not_managed",
+        `${sep} keeps its git folder at ${meta}, so tern-wt could not find a linked worktree of it again`
+      )
+    );
+  });
 
-    it("rejects --new for a branch that already has a worktree", async () => {
-      await run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"]);
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x", "--new", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "branch feature/x already exists",
-      });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "main", "--new", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "branch main already exists",
-      });
+  it("refuses a new branch when the main checkout has a detached HEAD and no origin", async () => {
+    await repo.git("switch", "-q", "--detach");
+    await expect(
+      repo.cli(
+        "create",
+        "--repo",
+        repo.root,
+        "--branch",
+        "d",
+        "--new",
+        "--no-tab"
+      )
+    ).resolves.toMatchObject({
+      code: 1,
+      json: { error: { code: "git_failed" } },
     });
   });
 
-  describe("pull requests", () => {
-    beforeEach(async () => {
-      originShimDir = await useGithubOrigin();
+  it("warms a pool at the HEAD of the main checkout", async () => {
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { reason: "created" },
     });
-
-    it("creates the worktree of a same-repo pull request", async () => {
-      ghPrView();
-      await expect(
-        run(["--repo", repo.dir, "--pr", "7", "--no-tab"])
-      ).resolves.toMatchObject({
-        branch: "feature/x",
-        path: managedPath("feature-x"),
-        status: "created",
-      });
-      await expect(headName(managedPath("feature-x"))).resolves.toBe(
-        "feature/x"
-      );
-    });
-
-    it("checks out a fork pull request as pr-<n>", async () => {
-      ghPrView("feature/x", { fork: true });
-      ghFixture(["pr", "checkout", "7", "--branch", "pr-7"], "");
-      const shimDir = tempDir("gh-shim");
-      const cwdLog = path.join(shimDir, "cwd.log");
-      writeFileSync(
-        path.join(shimDir, "gh"),
-        `#!/bin/sh\npwd -P >> '${cwdLog}'\nexec '${path.join(FIXTURE_BIN, "gh")}' "$@"\n`,
-        { mode: 0o755 }
-      );
-      vi.stubEnv("PATH", `${shimDir}:${process.env.PATH ?? ""}`);
-      await expect(
-        run(["--repo", repo.dir, "--pr", "7", "--no-tab"])
-      ).resolves.toMatchObject({
-        branch: "pr-7",
-        path: managedPath("pr-7"),
-        status: "created",
-        warnings: [],
-      });
-      expect(ghLog()).toContain("pr checkout 7 --branch pr-7");
-      expect(readLog(cwdLog).at(-1)).toBe(managedPath("pr-7"));
-      await expect(git(managedPath("pr-7"), "rev-parse", "HEAD")).resolves.toBe(
-        await git(repo.dir, "rev-parse", "origin/main")
-      );
-    });
-
-    it("applies the lookup rules to an existing pr-<n> worktree", async () => {
-      ghPrView("feature/x", { fork: true });
-      await git(
-        repo.dir,
-        "worktree",
-        "add",
-        "--quiet",
-        "-b",
-        "pr-7",
-        managedPath("pr-7")
-      );
-      await expect(
-        run(["--repo", repo.dir, "--pr", "7", "--no-tab"])
-      ).resolves.toMatchObject({ branch: "pr-7", status: "reused" });
-      expect(ghLog()).not.toContain("pr checkout 7 --branch pr-7");
-    });
-
-    it("reports a gh failure and removes the worktree of a failed fork checkout", async () => {
-      await expect(
-        run(["--repo", repo.dir, "--pr", "7", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "gh_failed",
-        message: "fake gh: no fixture",
-      });
-      ghPrView("feature/x", { fork: true });
-      await expect(
-        run(["--repo", repo.dir, "--pr", "7", "--no-tab"])
-      ).rejects.toMatchObject({ code: "gh_failed" });
-      expect(existsSync(managedPath("pr-7"))).toBeFalsy();
-      await expect(
-        git(repo.dir, "worktree", "list", "--porcelain")
-      ).resolves.not.toContain(managedPath("pr-7"));
-      await expect(
-        run(["--repo", repo.dir, "--pr", "7", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "gh_failed",
-        message: "fake gh: no fixture",
-      });
-    });
-
-    it("needs a GitHub origin", async () => {
-      vi.stubEnv(
-        "PATH",
-        process.env.PATH?.split(":")
-          .filter((dir) => dir !== originShimDir)
-          .join(":")
-      );
-      await expect(
-        run(["--repo", repo.dir, "--pr", "123", "--no-tab"])
-      ).rejects.toMatchObject({
-        code: "bad_args",
-        message: "--pr needs a GitHub origin",
-      });
-    });
+    const dir = path.join(repo.home, "tern-wt", "worktrees", ".pool", "repo");
+    await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
+      await repo.git("rev-parse", "HEAD")
+    );
   });
+});
 
-  describe("tabs", () => {
-    it("opens a tab in the session of the repo", async () => {
-      writeTernLs({ other: [tempDir("plain")], work: [repo.dir] });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x"])
-      ).resolves.toMatchObject({
-        tab: { block: 42, opened: true, session: "work" },
-        warnings: [],
-      });
-      expect(ternLog()).toStrictEqual([
-        "ls --json",
-        `new tab work --cwd ${managedPath("feature-x")} --json`,
-        "rename 42 feature/x --json",
-      ]);
-    });
+describe("create with submodules", () => {
+  const repo = useRepo("submodule");
 
-    it("opens a session named after the repo", async () => {
-      writeTernLs({});
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x"])
-      ).resolves.toMatchObject({
-        tab: { block: 42, opened: true, session: "aoyama" },
-      });
-      expect(ternLog()).toStrictEqual([
-        "ls --json",
-        `new session aoyama --cwd ${managedPath("feature-x")} --json`,
-        "rename 42 feature/x --json",
-      ]);
-    });
-
-    it("focuses the tab that already shows the worktree", async () => {
-      await run(["--repo", repo.dir, "--branch", "feature/x", "--no-tab"]);
-      writeTernLs({
-        work: [repo.dir, path.join(managedPath("feature-x"), "src")],
-      });
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x"])
-      ).resolves.toMatchObject({
-        status: "reused",
-        tab: { block: 2, opened: false, session: "work" },
-      });
-      expect(ternLog()).toStrictEqual(["ls --json", "focus 2 --json"]);
-    });
-
-    it("keeps the worktree when Tern fails", async () => {
-      writeTernLs({});
-      vi.stubEnv("FAKE_TERN_FAIL", "new");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x"])
-      ).resolves.toMatchObject({
-        status: "created",
-        tab: null,
-        warnings: ["tab not opened: fake tern: new failed"],
-      });
-      expect(existsSync(managedPath("feature-x"))).toBeTruthy();
-    });
-
-    it("passes on other errors", async () => {
-      writeTernLsRaw("{");
-      await expect(
-        run(["--repo", repo.dir, "--branch", "feature/x"])
-      ).rejects.toBeInstanceOf(SyntaxError);
+  it("updates the submodules of the new worktree and keeps no pool", async () => {
+    await repo.cli(
+      "create",
+      "--repo",
+      repo.root,
+      "--branch",
+      "s",
+      "--new",
+      "--no-tab"
+    );
+    const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "s");
+    expect(existsSync(path.join(dir, "sub", "lib.txt"))).toBeTruthy();
+    expect(background()).toStrictEqual([]);
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { reason: "submodules", warmed: null },
     });
   });
 });

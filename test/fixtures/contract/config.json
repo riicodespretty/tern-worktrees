@@ -3,6 +3,7 @@
   "cloneRoot": "{{home}}/Developer",
   "hotkeys": { "new": ["cmd+shift+w"] },
   "issueBranch": { "fixLabels": ["bug", "fix", "regression", "hotfix"] },
+  "pool": true,
   "rebuildable": {},
   "setup": {},
   "teardown": "worktree+merged-branch"

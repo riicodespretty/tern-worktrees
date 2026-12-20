@@ -75,9 +75,9 @@ jobs:
           - shard: 5
             mutate: "src/ovnfs/**/*.ts"
           - shard: 6
-            mutate: "src/commands/create/place/add/**/*.ts,src/git/commits/**/*.ts"
+            mutate: "src/commands/warm/**/*.ts,src/git/commits/**/*.ts"
           - shard: 7
-            mutate: "src/commands/create/place/*.ts,src/tern/**/*.ts"
+            mutate: "src/tern/**/*.ts"
           - shard: 8
             mutate: "src/commands/create/*.ts,src/worktree/own-commits/**/*.ts"
           - shard: 9

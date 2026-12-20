@@ -154,7 +154,6 @@ const plan = (over: Partial<Plan<string>>) =>
     fallback: null,
     result: "r",
     steps: [],
-    undo: [],
     ...over,
   }) satisfies Plan<string>;
 
@@ -189,21 +188,41 @@ describe(runPlan, () => {
     await expect(tags()).resolves.toBe("a\nc\n");
   });
 
-  it("undoes in order and ignores undo failures, before the fallback", async () => {
+  it("undoes the steps before the failed one, last first, ignores undo failures, and then runs the fallback", async () => {
+    const undone = (name: string, undo: string[]) => ({
+      ...git(["tag", name]),
+      undo: git(undo),
+    });
+
     await expect(
       runPlan(
         plan({
-          fallback: [git(["tag", "f"])],
-          steps: [git(["tag", "a"]), git(["tag", "a"])],
-          undo: [
-            git(["tag", "-d", "a"]),
-            git(["tag", "-d", "a"]),
-            git(["tag", "u"]),
+          fallback: [undone("f", ["tag", "-d", "f"]), git(["tag", "g"])],
+          steps: [
+            undone("a", ["tag", "u", "b"]),
+            git(["tag", "n"]),
+            undone("b", ["tag", "-d", "zz"]),
+            undone("a", ["tag", "-d", "a"]),
           ],
         })
       )
     ).resolves.toStrictEqual({ result: "r", used: "fallback" });
-    await expect(tags()).resolves.toBe("f\nu\n");
+    await expect(tags()).resolves.toBe("a\nb\nf\ng\nn\nu\n");
+  });
+
+  it("undoes the steps of a failed fallback too", async () => {
+    await expect(
+      runPlan(
+        plan({
+          fallback: [
+            { ...git(["tag", "f"]), undo: git(["tag", "-d", "f"]) },
+            git(["tag", "f"]),
+          ],
+          steps: [git(["tag", "-d", "none"])],
+        })
+      )
+    ).rejects.toThrow("already exists");
+    await expect(tags()).resolves.toBe("");
   });
 
   it.each([
@@ -218,15 +237,17 @@ describe(runPlan, () => {
         plan({
           background: [git(["tag", "bg"])],
           fallback: withFallback ? [git(["tag", "zz"], "gh_failed")] : null,
-          steps: [git(["tag", "zz"], "ovnfs_failed")],
-          undo: [git(["tag", "u"])],
+          steps: [
+            { ...git(["tag", "u"]), undo: git(["tag", "-d", "u"]) },
+            { ...git(["tag", "zz"], "ovnfs_failed"), undo: git(["tag", "x"]) },
+          ],
         })
       );
 
       await expect(failure).rejects.toStrictEqual(
         new CliError(code, "fatal: tag 'zz' already exists")
       );
-      await expect(tags()).resolves.toBe("u\nzz\n");
+      await expect(tags()).resolves.toBe("zz\n");
       expect(background()).toStrictEqual([]);
     }
   );

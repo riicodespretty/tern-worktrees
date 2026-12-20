@@ -67,7 +67,7 @@ afterEach(() => {
   running.clear();
 
   for (const dir of created.splice(0)) {
-    rmSync(dir, { force: true, recursive: true });
+    rmSync(dir, { force: true, maxRetries: 10, recursive: true });
   }
 });
 

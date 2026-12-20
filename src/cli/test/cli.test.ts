@@ -246,6 +246,7 @@ describe("cli", () => {
         cloneRoot: path.join(repo.home, "Developer"),
         hotkeys: { new: ["cmd+shift+w"] },
         issueBranch: { fixLabels: ["bug", "fix", "regression", "hotfix"] },
+        pool: true,
         rebuildable: {},
         setup: {},
         teardown: "worktree",

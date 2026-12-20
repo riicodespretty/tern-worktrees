@@ -110,6 +110,15 @@ const strings = (fallback: readonly string[]) =>
       isStringList(value) ? value : fail(key, "expected an array of strings"),
   }) satisfies Field<string[]>;
 
+const flag = (fallback: boolean) =>
+  ({
+    fallback: () => fallback,
+    read: (value, key, fail) =>
+      value === true || value === false
+        ? value
+        : fail(key, "expected a boolean"),
+  }) satisfies Field<boolean>;
+
 const cloneRootField: Field<string> = {
   fallback: () => expandHome("~/Developer"),
   read: (value, key, fail) => {
@@ -178,6 +187,7 @@ const FIELDS = {
   issueBranch: object({
     fixLabels: strings(["bug", "fix", "regression", "hotfix"]),
   }),
+  pool: flag(true),
   rebuildable: repoLists([
     [
       (list) =>

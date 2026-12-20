@@ -163,18 +163,3 @@ export const linkedMainOf = (dir: string) => {
     ? null
     : aboveGitFolder(path.resolve(realpathSync(absolute), common.trim()));
 };
-
-/**
- * Throws `not_managed` when the main checkout `root` keeps its git folder elsewhere than `<root>/.git`. git then records no path from a
- * linked worktree to `root`, so `list` and `remove` could not find the worktree.
- */
-export const requireLinkable = async (root: string) => {
-  const { commonDir } = await readLayout(root);
-
-  if (commonDir !== path.join(root, ".git")) {
-    throw new CliError(
-      "not_managed",
-      `${root} keeps its git folder at ${commonDir}, so tern-wt could not find a linked worktree of it again`
-    );
-  }
-};

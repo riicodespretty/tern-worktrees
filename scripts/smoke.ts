@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { CreateResult } from "@/commands/create/types.ts";
+import type { CreateResult } from "@/commands/create/plan.ts";
 import type { ListResult } from "@/commands/list/list.ts";
 import { userHome } from "@/config/paths/paths.ts";
 import { run } from "@/core/proc/proc.ts";

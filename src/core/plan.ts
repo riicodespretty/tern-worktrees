@@ -16,7 +16,7 @@ const PROGRAMS = {
 
 /**
  * One process of a plan: the tool, its arguments, its folder and the error code of its failure. When it fails with `retry.when` in its
- * error output, it runs one more time with `retry.args`.
+ * error output, it runs one more time with `retry.args`. `undo` reverses it when a subsequent step of its list fails.
  */
 export interface Step {
   tool: keyof typeof PROGRAMS;
@@ -24,12 +24,12 @@ export interface Step {
   cwd?: string;
   code: ErrorCode;
   retry?: { when: string; args: string[] };
+  undo?: Step;
 }
 
-/** What a mutating command does: `steps` in order, `undo` and then `fallback` when a step fails, and last `background` without a wait. */
+/** What a mutating command does: `steps` in order, else `fallback` when a step fails, and last `background` without a wait. */
 export interface Plan<R> {
   steps: Step[];
-  undo: Step[];
   fallback: Step[] | null;
   background: Step[];
   result: R;
@@ -52,22 +52,36 @@ const runStep = async (step: Step) => {
   }
 };
 
-const runSteps = async (steps: Step[], ignoreErrors = false) => {
-  if (steps.length === 0) {
-    return;
-  }
-
-  const [step, ...rest] = steps;
-
+const ran = async (step: Step) => {
   try {
     await runStep(step);
-  } catch (error) {
-    if (!ignoreErrors) {
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const undoSteps = async (done: Step[]) => {
+  for (const { undo } of done.toReversed()) {
+    if (undo) {
+      // oxlint-disable-next-line no-await-in-loop -- An undo reverses the steps one at a time, last step first.
+      await ran(undo);
+    }
+  }
+};
+
+const runSteps = async (steps: Step[]) => {
+  for (const [index, step] of steps.entries()) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- Each step needs the one before it.
+      await runStep(step);
+    } catch (error) {
+      // oxlint-disable-next-line no-await-in-loop -- The undo runs before the error goes on.
+      await undoSteps(steps.slice(0, index));
       throw error;
     }
   }
-
-  await runSteps(rest, ignoreErrors);
 };
 
 const QUOTE_IN_QUOTES = String.raw`'\''`;
@@ -80,15 +94,16 @@ const shellLine = (step: Step) => {
   return step.cwd === undefined ? line : `cd ${quote(step.cwd)} && ${line}`;
 };
 
-/** Runs `plan`: its steps, else its undo steps and its fallback from the start, then starts its background steps in one detached shell. */
+/**
+ * Runs `plan`: its steps, else its fallback from the start, then starts its background steps in one detached shell. When a step fails, the
+ * `undo` of each step before it in its list runs, last step first, and errors of an undo are ignored.
+ */
 export const runPlan = async <R>(plan: Plan<R>) => {
   let used: "steps" | "fallback" = "steps";
 
   try {
     await runSteps(plan.steps);
   } catch (error) {
-    await runSteps(plan.undo, true);
-
     if (plan.fallback === null) {
       throw error;
     }

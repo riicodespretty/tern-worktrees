@@ -1,410 +1,478 @@
-import { existsSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
-import {
-  FIXTURE_BIN,
-  git,
-  gitShim,
-  prepareRepos,
-  tempDir,
-  tmpRepo,
-  useOvnfs,
-  useSandbox,
-} from "@test/sandbox.test-utils.ts";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { useRepo } from "@test/harness/repo.ts";
+import { failGit, fakeOvnfs, fakeTool } from "@test/harness/tools.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { rejection } from "@/cli/test/cli.test-utils.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { finishLeft, openCheckoutThen } from "@/ovnfs/checkout-place.ts";
-import { listCheckouts, openCheckout } from "@/ovnfs/ovnfs.ts";
+import {
+  finishLeft,
+  holdCheckout,
+  openCheckoutThen,
+} from "@/ovnfs/checkout-place.ts";
 
-const FAKE_OVNFS = path.join(FIXTURE_BIN, "ovnfs");
+const race = vi.hoisted(() => ({
+  before: (_call: string, _file: string) => null,
+}));
 
-const finishLeftCheckout = async (
-  main: string,
-  branch: string,
-  start: string
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const actual = await importOriginal();
+
+  const hooked = {
+    linkSync: ((from, to) => {
+      race.before("link", String(to));
+      actual.linkSync(from, to);
+    }) satisfies typeof actual.linkSync,
+    // SAFETY: the wrapper passes its arguments to `readFileSync` and gives its result.
+    readFileSync: ((file, options) => {
+      race.before("read", String(file));
+
+      return actual.readFileSync(file, options);
+    }) as typeof actual.readFileSync,
+    renameSync: ((from, to) => {
+      race.before("rename", String(from));
+      actual.renameSync(from, to);
+    }) satisfies typeof actual.renameSync,
+  };
+
+  return { ...actual, ...hooked, default: { ...actual, ...hooked } };
+});
+
+const onceBefore = (
+  call: string,
+  file: string,
+  effect: () => void,
+  skip = 0
 ) => {
-  const [left] = await listCheckouts(FAKE_OVNFS);
+  let left = skip;
+  race.before = (seen, target) => {
+    if (seen === call && target === file) {
+      if (left === 0) {
+        race.before = () => null;
+        effect();
+      }
 
-  return await finishLeft(
-    main,
-    left.path,
-    { branch, start, isNew: false, ownFetch: false },
-    async () => {}
-  );
+      left -= 1;
+    }
+
+    return null;
+  };
 };
 
-const failingStep = async () => {
-  await Promise.reject(
-    new CliError("gh_failed", "no pull request", { path: "/p" })
-  );
+const failing = async () => {
+  await Promise.reject(new TypeError("broken step"));
 };
 
-describe("checkout place", () => {
-  beforeAll(prepareRepos);
+const stepFails = async () => {
+  await Promise.reject(new CliError("gh_failed", "no pr"));
+};
 
-  beforeEach(() => {
-    useSandbox();
+const hold = async <T>(work: () => Promise<T>) =>
+  await holdCheckout("repo-b", work);
+
+const useClock = (starts: Record<string, string>) =>
+  fakeTool("ps", (args) => {
+    const start = starts[args.at(-1) ?? ""];
+
+    return start === undefined ? { status: 1 } : { stdout: `${start}\n` };
   });
 
-  describe(finishLeft, () => {
-    it("refuses to move the remote-tracking ref of the checkout off a commit that only that ref holds while origin cannot be read, and tells the user to push that commit", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama", "feature/x");
+const isAside = (file: string) => file.endsWith(".stale");
 
-      const dir = await openCheckout(
-        FAKE_OVNFS,
-        repo.dir,
-        "aoyama-feature-x",
-        "HEAD"
-      );
+describe(finishLeft, () => {
+  const repo = useRepo("checkout");
 
-      await git(
-        dir,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "only in a remote-tracking ref"
-      );
-      const only = await git(dir, "rev-parse", "HEAD");
-      await git(
-        dir,
-        "update-ref",
-        "refs/remotes/origin/feature/x",
-        only.trim()
-      );
-      await git(dir, "switch", "--quiet", "--detach", "origin/main");
-      await git(
-        dir,
-        "remote",
-        "set-url",
-        "origin",
-        path.join(tempDir("gone"), "origin.git")
-      );
+  const left = () =>
+    path.join(path.dirname(repo.root), "ovnfs", "mount", "repo-feature");
 
-      const error = await rejection(
-        finishLeftCheckout(repo.dir, "feature/x", "origin/feature/x")
-      );
+  const at = async (...args: string[]) => {
+    const out = await repo.git("-C", left(), ...args);
 
-      const hint = `; refs/remotes/origin/feature/x of the checkout holds ${only.trim()}, which refs/remotes/origin/feature/x of the main checkout does not hold: push that commit, then remove ${dir}`;
-      expect(error.code).toBe("git_failed");
-      expect(error.message.slice(-hint.length)).toBe(hint);
-      expect(error.message.slice(0, -hint.length)).toContain("[rejected]");
-      await expect(
-        git(dir, "rev-parse", "refs/remotes/origin/feature/x")
-      ).resolves.toBe(only);
+    return out.trim();
+  };
+
+  const tipOf = async (ref: string) => {
+    const out = await repo.git("rev-parse", ref);
+
+    return out.trim();
+  };
+
+  const place = {
+    branch: "feature",
+    isNew: false,
+    ownFetch: false,
+    start: "main",
+  };
+
+  const steps: string[] = [];
+
+  const step = async (dir: string) => {
+    steps.push(dir);
+    await repo.git("-C", dir, "switch", "-q", "-c", "stepped");
+  };
+
+  const leave = async () => {
+    await repo.git("-C", left(), "switch", "-q", "--detach");
+    steps.length = 0;
+  };
+
+  it("fast-forwards its own branch to the start, keeps one with own commits with a warning, and runs the step for a new name", async () => {
+    await repo.git("commit", "-q", "--allow-empty", "-m", "ahead");
+    await leave();
+    await expect(
+      finishLeft(repo.root, left(), place, step)
+    ).resolves.toStrictEqual([]);
+    await expect(at("rev-parse", "HEAD")).resolves.toBe(await tipOf("main"));
+    await repo.git("switch", "-q", "-c", "side");
+    await repo.git("commit", "-q", "--allow-empty", "-m", "own");
+    await repo.git("switch", "-q", "main");
+    await repo.git("-C", left(), "fetch", "-q", repo.root, "side");
+    await repo.git("-C", left(), "reset", "-q", "--hard", "FETCH_HEAD");
+    const tip = await at("rev-parse", "HEAD");
+    await repo.git("commit", "-q", "--allow-empty", "-m", "apart");
+    await leave();
+    await expect(
+      finishLeft(repo.root, left(), place, step)
+    ).resolves.toStrictEqual([
+      `branch feature not moved to main: its tip ${tip} has commits that main does not hold`,
+    ]);
+    await leave();
+    await finishLeft(repo.root, left(), { ...place, isNew: true }, step);
+    await expect(at("branch", "--list", "feature")).resolves.toBe("");
+    expect(steps).toStrictEqual([left()]);
+  });
+
+  it("refuses a left checkout with a commit that only it holds, and keeps it", async () => {
+    await leave();
+    await repo.git("-C", left(), "commit", "-q", "--allow-empty", "-m", "own");
+    await expect(
+      finishLeft(repo.root, left(), place, step)
+    ).rejects.toMatchObject({
+      code: "dirty_worktree",
+      extra: { existing: left(), hardToRebuild: [] },
     });
+    expect(steps).toStrictEqual([]);
+  });
 
-    it("refuses to move a remote-tracking ref of a remote other than origin off a commit that only that ref holds, also when origin can be read", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama", "feature/x");
-      await git(repo.dir, "remote", "add", "upstream", repo.origin);
-      await git(repo.dir, "fetch", "--quiet", "upstream");
+  it("runs only the step for a branch with its own fetch, and for a name that the checkout lacks", async () => {
+    await leave();
+    await finishLeft(repo.root, left(), { ...place, ownFetch: true }, step);
+    await leave();
+    await repo.git("-C", left(), "branch", "-D", "stepped");
+    await finishLeft(repo.root, left(), { ...place, branch: "other" }, step);
+    expect(steps).toStrictEqual([left()]);
+  });
 
-      const dir = await openCheckout(
-        FAKE_OVNFS,
-        repo.dir,
-        "aoyama-feature-x",
-        "HEAD"
-      );
+  it("refuses to move a remote-tracking start ref off a commit that only the checkout holds, and names the push", async () => {
+    const ref = "refs/remotes/origin/feature";
+    await repo.git("update-ref", ref, "HEAD");
+    await leave();
+    await repo.git("-C", left(), "commit", "-q", "--allow-empty", "-m", "only");
+    const only = await at("rev-parse", "HEAD");
+    await repo.git("-C", left(), "update-ref", ref, only);
+    await repo.git("-C", left(), "switch", "-q", "--detach", "HEAD~");
+    await expect(
+      finishLeft(repo.root, left(), { ...place, start: "origin/feature" }, step)
+    ).rejects.toThrow(
+      `; ${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${left()}`
+    );
+    await repo.git("-C", left(), "update-ref", ref, "HEAD");
+    await repo.git("-C", left(), "branch", "-f", "feature", "HEAD");
+    await expect(
+      finishLeft(repo.root, left(), { ...place, start: "origin/feature" }, step)
+    ).resolves.toStrictEqual([]);
+  });
 
-      const ref = "refs/remotes/upstream/feature/x";
-
-      const printed = await git(
-        dir,
-        "commit-tree",
-        "HEAD^{tree}",
-        "-p",
-        ref,
-        "-m",
-        "only in a remote-tracking ref of upstream"
-      );
-
-      const only = printed.trim();
-      await git(dir, "update-ref", ref, only);
-
-      const error = await rejection(
-        finishLeftCheckout(repo.dir, "feature/x", "upstream/feature/x")
-      );
-
-      const hint = `; ${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`;
-      expect(error.code).toBe("git_failed");
-      expect(error.message.slice(-hint.length)).toBe(hint);
-      await expect(git(dir, "rev-parse", ref)).resolves.toBe(`${only}\n`);
+  it("copies a remote-tracking start ref that the checkout lacks or that its origin writes, and stops when that copy fails", async () => {
+    const ref = "refs/remotes/origin/feature";
+    const start = { ...place, start: "origin/feature" };
+    await repo.git("update-ref", ref, "HEAD");
+    await leave();
+    await expect(
+      finishLeft(repo.root, left(), start, step)
+    ).resolves.toStrictEqual([]);
+    await expect(at("rev-parse", ref)).resolves.toBe(await tipOf(ref));
+    await repo.git("-C", left(), "remote", "add", "origin", repo.root);
+    await repo.git("commit", "-q", "--allow-empty", "-m", "ahead");
+    await repo.git("update-ref", ref, "HEAD");
+    await leave();
+    await expect(
+      finishLeft(repo.root, left(), start, step)
+    ).resolves.toStrictEqual([]);
+    await leave();
+    failGit((args) => args.includes(`+${ref}:${ref}`), "fetch broke");
+    await expect(
+      finishLeft(repo.root, left(), start, step)
+    ).rejects.toMatchObject({
+      code: "git_failed",
     });
+  });
 
-    it("moves the remote-tracking ref of origin in the checkout back to the commit of the main checkout when the fetch of the checkout got a newer commit", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama", "feature/x");
+  it("removes a checkout whose step fails, and keeps an error that is not a CliError when the removal fails", async () => {
+    fakeOvnfs(repo, "rm");
 
-      const dir = await openCheckout(
-        FAKE_OVNFS,
-        repo.dir,
-        "aoyama-feature-x",
-        "HEAD"
-      );
+    await expect(
+      openCheckoutThen("ovnfs", repo.root, "repo-x", "main", failing)
+    ).rejects.toStrictEqual(new TypeError("broken step"));
+    fakeOvnfs(repo);
 
-      const start = await git(
-        repo.dir,
-        "rev-parse",
-        "refs/remotes/origin/feature/x"
-      );
+    await expect(
+      openCheckoutThen("ovnfs", repo.root, "repo-y", "main", stepFails)
+    ).rejects.toStrictEqual(new CliError("gh_failed", "no pr"));
+    expect(
+      readdirSync(path.join(path.dirname(repo.root), "ovnfs", "mount"))
+    ).not.toContain("repo-y");
+  });
+});
 
-      const teammate = path.join(tempDir("teammate"), "clone");
-      await git(
-        path.dirname(teammate),
-        "clone",
-        "--quiet",
-        "--branch",
-        "feature/x",
-        repo.origin,
-        teammate
-      );
-      await git(
-        teammate,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "pushed by a teammate"
-      );
-      await git(teammate, "push", "--quiet", "origin", "feature/x");
-      const newer = await git(teammate, "rev-parse", "HEAD");
-      await expect(
-        finishLeftCheckout(repo.dir, "feature/x", "origin/feature/x")
-      ).resolves.toStrictEqual([]);
-      await expect(
-        git(dir, "rev-parse", "refs/remotes/origin/feature/x")
-      ).resolves.toBe(start);
-      await expect(
-        git(repo.origin, "rev-parse", "refs/heads/feature/x")
-      ).resolves.toBe(newer);
-    });
+describe(holdCheckout, () => {
+  const repo = useRepo("plain");
+  const locks = () => path.join(repo.home, "tern-wt", "locks");
+  const lock = () => path.join(locks(), "repo-b.lock");
 
-    it.each([
-      ["holds the ref of the main checkout", "feature/x"],
-      ["has no copy of the ref", "feature/n"],
-    ])(
-      "keeps the git error of a failed copy of the start ref as it is when the checkout %s",
-      async (_name, branch) => {
-        useOvnfs();
-        const repo = await tmpRepo("aoyama", "feature/x");
+  const write = (text: string) => {
+    mkdirSync(locks(), { mode: 0o700, recursive: true });
+    writeFileSync(lock(), text);
+  };
 
-        const dir = await openCheckout(
-          FAKE_OVNFS,
-          repo.dir,
-          "aoyama-feature-x",
-          "HEAD"
-        );
-
-        await repo.pushBranch("feature/n");
-        await gitShim(
-          'if [ "$3" = "fetch" ]; then echo "fatal: no fetch" >&2; exit 1; fi'
-        );
-        await expect(
-          finishLeftCheckout(repo.dir, branch, `origin/${branch}`)
-        ).rejects.toMatchObject({
-          code: "git_failed",
-          message: "fatal: no fetch",
-        });
-        expect(existsSync(dir)).toBeTruthy();
-      }
+  const conflict = (holder: string) =>
+    new CliError(
+      "path_conflict",
+      `${lock()} holds the checkout repo-b for ${holder}`,
+      { path: lock() }
     );
 
-    it("sets the local branch of the checkout to the local branch of the main checkout, also when the two are apart", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await git(repo.dir, "branch", "feature/l");
+  it("refuses the checkout to a live holder, and removes its own lock when the work ends, also on a failure", async () => {
+    useClock({ [process.pid]: "T", 99: "S" });
 
-      const dir = await openCheckout(
-        FAKE_OVNFS,
-        repo.dir,
-        "aoyama-feature-l",
-        "HEAD"
-      );
-
-      await git(dir, "switch", "--quiet", "feature/l");
-      await git(
-        dir,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "pushed elsewhere"
-      );
-      await git(dir, "push", "--quiet", "origin", "HEAD:refs/heads/backup");
-      await git(dir, "switch", "--quiet", "--detach");
-      await git(repo.dir, "switch", "--quiet", "feature/l");
-      await git(
-        repo.dir,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "main work"
-      );
-      await git(repo.dir, "switch", "--quiet", "main");
+    await hold(async () => {
+      expect(readFileSync(lock(), "utf-8")).toBe(`${process.pid}\nT`);
       await expect(
-        finishLeftCheckout(repo.dir, "feature/l", "feature/l")
-      ).resolves.toStrictEqual([]);
-      await expect(git(dir, "rev-parse", "HEAD")).resolves.toBe(
-        await git(repo.dir, "rev-parse", "refs/heads/feature/l")
-      );
+        hold(async () => await Promise.resolve(1))
+      ).rejects.toStrictEqual(conflict(`the tern-wt process ${process.pid}`));
     });
-
-    it("finishes a left checkout while the main checkout has a stash entry", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama", "feature/x");
-      writeFileSync(
-        path.join(repo.dir, "README.md"),
-        "stashed in the main checkout\n"
-      );
-      await git(repo.dir, "stash", "push", "--quiet");
-      await openCheckout(FAKE_OVNFS, repo.dir, "aoyama-feature-x", "HEAD");
-      await expect(
-        finishLeftCheckout(repo.dir, "feature/x", "origin/feature/x")
-      ).resolves.toStrictEqual([]);
-    });
-
-    it("finishes a left checkout of a repository with no origin after the main checkout commits on", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama");
-      await git(repo.dir, "remote", "remove", "origin");
-      await openCheckout(FAKE_OVNFS, repo.dir, "aoyama-feature-x", "HEAD");
-      await git(repo.dir, "commit", "--quiet", "--allow-empty", "-m", "later");
-      await expect(
-        finishLeftCheckout(repo.dir, "feature/x", "main")
-      ).resolves.toStrictEqual([]);
-    });
-
-    it("moves the remote-tracking ref of the checkout off a commit that the main checkout holds, after a force push of the branch", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama", "feature/x");
-
-      const dir = await openCheckout(
-        FAKE_OVNFS,
-        repo.dir,
-        "aoyama-feature-x",
-        "HEAD"
-      );
-
-      const rebased = await git(
-        repo.dir,
-        "commit-tree",
-        "HEAD^{tree}",
-        "-m",
-        "rebased"
-      );
-
-      await git(
-        repo.dir,
-        "push",
-        "--quiet",
-        "--force",
-        "origin",
-        `${rebased.trim()}:refs/heads/feature/x`
-      );
-      await git(repo.dir, "fetch", "--quiet", "origin");
-      await expect(
-        finishLeftCheckout(repo.dir, "feature/x", "origin/feature/x")
-      ).resolves.toStrictEqual([]);
-      await expect(
-        git(dir, "rev-parse", "refs/remotes/origin/feature/x")
-      ).resolves.toBe(rebased);
-    });
-
-    it("runs only the branch step for a branch step that gets its own commits, and gives no warning", async () => {
-      useOvnfs();
-      const repo = await tmpRepo("aoyama");
-
-      const dir = await openCheckout(
-        FAKE_OVNFS,
-        repo.dir,
-        "aoyama-pr-7",
-        "HEAD"
-      );
-
-      const ran: string[] = [];
-
-      const step = async (at: string) => {
-        ran.push(at);
-        await git(at, "switch", "--quiet", "-c", "pr-7");
-      };
-
-      await expect(
-        finishLeft(
-          repo.dir,
-          dir,
-          {
-            branch: "pr-7",
-            isNew: false,
-            ownFetch: true,
-            start: "no-such-ref",
-          },
-          step
-        )
-      ).resolves.toStrictEqual([]);
-      expect(ran).toStrictEqual([dir]);
-    });
+    await expect(
+      hold(async () => await Promise.reject(new Error("x")))
+    ).rejects.toThrow("x");
+    expect(readdirSync(locks())).toStrictEqual([]);
+    write("99\nS");
+    await expect(
+      hold(async () => await Promise.resolve(1))
+    ).rejects.toStrictEqual(conflict("the tern-wt process 99"));
+    expect(readFileSync(lock(), "utf-8")).toBe("99\nS");
   });
 
-  describe(openCheckoutThen, () => {
-    it("keeps the code and the fields of a failed step, and names the recovery of a checkout that it could not remove", async () => {
-      const mount = useOvnfs();
-      vi.stubEnv("FAKE_OVNFS_FAIL", "rm");
-      const repo = await tmpRepo("aoyama");
-      await expect(
-        openCheckoutThen(
-          FAKE_OVNFS,
-          repo.dir,
-          "aoyama-feature-x",
-          "HEAD",
-          failingStep
-        )
-      ).rejects.toMatchObject({
-        code: "gh_failed",
-        extra: { path: "/p" },
-        message: `no pull request; checkout aoyama-feature-x not removed: fake ovnfs: rm failed; run create again to finish it, or remove ${path.join(mount, "aoyama-feature-x")}`,
-      });
+  it("gives up and removes its draft when the lock file cannot be made", async () => {
+    useClock({ [process.pid]: "T" });
+    onceBefore("link", lock(), () => {
+      throw Object.assign(new Error("no access"), { code: "EACCES" });
     });
+    await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
+      "no access"
+    );
+    expect(readdirSync(locks())).toStrictEqual([]);
+  });
 
-    it.each([
-      ["removes the checkout", ""],
-      ["cannot remove the checkout", "rm"],
-    ])(
-      "throws an error of the step that is not a CliError as it is when it %s",
-      async (_name, fail) => {
-        const mount = useOvnfs();
-        vi.stubEnv("FAKE_OVNFS_FAIL", fail);
-        const repo = await tmpRepo("aoyama");
-        const thrown = new Error("step broke");
+  it("takes a stale lock, and one that goes away while it reads or moves it", async () => {
+    useClock({ 99: "S" });
+    write("99\nOLD");
+    await expect(hold(async () => await Promise.resolve("held"))).resolves.toBe(
+      "held"
+    );
+    write("99\nOLD");
+    onceBefore("read", lock(), () => {
+      rmSync(lock());
+    });
+    await expect(hold(async () => await Promise.resolve(2))).resolves.toBe(2);
+    write("99\nOLD");
+    onceBefore("rename", lock(), () => {
+      rmSync(lock());
+    });
+    await expect(hold(async () => await Promise.resolve(3))).resolves.toBe(3);
+    expect(readdirSync(locks())).toStrictEqual([]);
+  });
 
-        const step = async () => {
-          await Promise.reject(thrown);
-        };
+  it.each([
+    [
+      "a second create takes the stale lock first",
+      "rename",
+      "98\nR",
+      "",
+      "the tern-wt process 98",
+    ],
+    [
+      "a third create takes the lock before the put-back",
+      "rename",
+      "98\nR",
+      "97\nQ",
+      "a different tern-wt process",
+    ],
+    [
+      "the stale lock comes back with the same text",
+      "link",
+      "99\nOLD",
+      "",
+      "a different tern-wt process",
+    ],
+  ])("gives one holder when %s", async (_name, call, other, third, holder) => {
+    useClock({ 98: "R", 99: "S" });
+    write("99\nOLD");
+    onceBefore(
+      call,
+      lock(),
+      () => {
+        writeFileSync(lock(), other);
 
-        await expect(
-          openCheckoutThen(
-            FAKE_OVNFS,
-            repo.dir,
-            "aoyama-feature-x",
-            "HEAD",
-            step
-          )
-        ).rejects.toBe(thrown);
-        expect(existsSync(path.join(mount, "aoyama-feature-x"))).toBe(
-          fail === "rm"
-        );
+        if (third !== "") {
+          onceBefore("link", lock(), () => {
+            writeFileSync(lock(), third);
+          });
+        }
+      },
+      call === "link" ? 1 : 0
+    );
+    await expect(
+      hold(async () => await Promise.resolve(1))
+    ).rejects.toStrictEqual(conflict(holder));
+    expect(readFileSync(lock(), "utf-8")).toBe(third === "" ? other : third);
+  });
+
+  it("leaves a lock that a different holder wrote, and a lock that is gone, at the end of the work", async () => {
+    await hold(async () => {
+      writeFileSync(lock(), "98\nR");
+      await Promise.resolve();
+    });
+    expect(readFileSync(lock(), "utf-8")).toBe("98\nR");
+    rmSync(lock());
+    await expect(
+      hold(async () => {
+        rmSync(lock());
+        await Promise.resolve();
+      })
+    ).resolves.toBeUndefined();
+  });
+
+  it("throws the errors of the file system other than a missing or an existing lock", async () => {
+    mkdirSync(lock(), { recursive: true });
+    await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
+      "EISDIR"
+    );
+    rmSync(lock(), { recursive: true });
+    await expect(
+      hold(async () => {
+        rmSync(lock());
+        mkdirSync(lock());
+        await Promise.resolve();
+      })
+    ).rejects.toThrow("EISDIR");
+    rmSync(lock(), { recursive: true });
+    useClock({ 99: "S" });
+    write("99\nOLD");
+    race.before = (call, file) => {
+      if (call === "read" && isAside(file)) {
+        race.before = () => null;
+        rmSync(file);
+        mkdirSync(file);
       }
+
+      return null;
+    };
+
+    await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
+      "EISDIR"
+    );
+    chmodSync(locks(), 0o500);
+    rmSync(lock(), { force: true });
+    await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
+      "EACCES"
+    );
+    chmodSync(locks(), 0o700);
+  });
+
+  it.each([
+    [
+      "the group can write to",
+      (home: string) => {
+        chmodSync(home, 0o770);
+      },
+    ],
+    [
+      "is a file",
+      (home: string) => {
+        rmSync(home, { recursive: true });
+        writeFileSync(home, "");
+      },
+    ],
+    [
+      "has a file as parent",
+      (home: string) => {
+        rmSync(home, { recursive: true });
+        writeFileSync(`${home}-file`, "");
+        vi.stubEnv("TERN_WT_HOME", path.join(`${home}-file`, "x"));
+      },
+    ],
+  ])("refuses a tern-wt folder that %s", async (_name, spoil) => {
+    const home = path.join(repo.home, "tern-wt");
+    spoil(home);
+    const folder = process.env.TERN_WT_HOME ?? "";
+    await expect(
+      hold(async () => await Promise.resolve(1))
+    ).rejects.toStrictEqual(
+      new CliError(
+        "path_conflict",
+        `${folder} is not a folder that only this user can write, so it cannot hold the checkout locks`,
+        { path: folder }
+      )
+    );
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    "refuses a tern-wt folder of another owner",
+    async () => {
+      vi.stubEnv("TERN_WT_HOME", "/usr");
+      await expect(
+        hold(async () => await Promise.resolve(1))
+      ).rejects.toMatchObject({
+        code: "path_conflict",
+        extra: { path: "/usr" },
+      });
+    }
+  );
+
+  it("makes missing folders with mode 700, follows a linked tern-wt folder, and uses ~/.tern-wt", async () => {
+    const fresh = path.join(repo.home, "a", "b");
+    vi.stubEnv("TERN_WT_HOME", fresh);
+    await hold(async () => await Promise.resolve(1));
+    expect(
+      [fresh, path.join(fresh, "locks")].map((dir) =>
+        statSync(dir).mode.toString(8).slice(-3)
+      )
+    ).toStrictEqual(["700", "700"]);
+    const linked = path.join(repo.home, "linked");
+    symlinkSync(fresh, linked);
+    vi.stubEnv("TERN_WT_HOME", linked);
+    await hold(async () => {
+      expect(readdirSync(path.join(fresh, "locks"))).toContain("repo-b.lock");
+      await Promise.resolve();
+    });
+    vi.stubEnv("TERN_WT_HOME", undefined);
+    await hold(async () => await Promise.resolve(1));
+    expect(
+      statSync(path.join(repo.home, ".tern-wt", "locks")).isDirectory()
+    ).toBeTruthy();
+    vi.stubEnv("TERN_WT_HOME", path.join(repo.home, "x".repeat(300)));
+    await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
+      "ENAMETOOLONG"
     );
   });
 });

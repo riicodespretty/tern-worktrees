@@ -32,7 +32,6 @@ import {
   readLayout,
   repoRoot,
   requireCheckoutAt,
-  requireLinkable,
   requireRepoRoot,
 } from "@/git/layout/layout.ts";
 
@@ -181,13 +180,6 @@ describe("the layout of a folder", () => {
     expect(found).toStrictEqual(rows);
     await expect(requireRepoRoot(at("linked"))).resolves.toBe(repo.root);
     await expect(requireCheckoutAt(repo.root)).resolves.toStrictEqual(main);
-    await expect(requireLinkable(repo.root)).resolves.toBeUndefined();
-    await expect(requireLinkable(sep)).rejects.toStrictEqual(
-      new CliError(
-        "not_managed",
-        `${sep} keeps its git folder at ${at("meta")}, so tern-wt could not find a linked worktree of it again`
-      )
-    );
   });
 
   it("throws not_a_repo outside a repository", async () => {

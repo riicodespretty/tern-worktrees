@@ -58,6 +58,7 @@ const OVERVIEW = [
   "  config     Print the options file with each default filled in.",
   "  setup      Link tern-wt and the skill to this package.",
   "  serve      Run each JSON request line of standard input and answer it with one JSON line.",
+  "  warm       Make the pool worktree that the next create of a linked worktree takes.",
   "",
   "Run tern-wt <command> --help for the arguments of a command.",
   "",

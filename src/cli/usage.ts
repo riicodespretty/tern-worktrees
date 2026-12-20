@@ -61,6 +61,11 @@ export const COMMAND_USAGE = {
       "Run each JSON request line of standard input and answer it with one JSON line.",
     usage: ["tern-wt serve"],
   },
+  warm: {
+    summary:
+      "Make the pool worktree that the next create of a linked worktree takes.",
+    usage: ["tern-wt warm --repo <dir>"],
+  },
 } as const satisfies Readonly<Record<string, CommandUsage>>;
 
 const isCommand = (name: string): name is keyof typeof COMMAND_USAGE =>

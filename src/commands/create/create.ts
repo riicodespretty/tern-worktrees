@@ -1,20 +1,39 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { sourceTarget } from "@/commands/create/place/add/add.ts";
-import { placeWorktree } from "@/commands/create/place/place.ts";
-import { tryOpenTab, setupLine, typeSetup } from "@/commands/create/tab.ts";
-import type { CreateResult, Context, Source } from "@/commands/create/types.ts";
-import { loadConfig } from "@/config/config.ts";
-import { worktreeRoot } from "@/config/paths/paths.ts";
+import { gatherCreate } from "@/commands/create/facts.ts";
+import type { CreateFacts, Source } from "@/commands/create/facts.ts";
+import {
+  addArgs,
+  branchStep,
+  gitStep,
+  planCreate,
+} from "@/commands/create/plan.ts";
+import type {
+  AddSpec,
+  CreatePlan,
+  CreateResult,
+  Placed,
+} from "@/commands/create/plan.ts";
+import { setupLine, tryOpenTab, typeSetup } from "@/commands/create/tab.ts";
+import { loadConfig, rebuildableSegments } from "@/config/config.ts";
+import type { Config } from "@/config/config.ts";
+import { makeTernWtHome } from "@/config/paths/paths.ts";
+import { runPlan } from "@/core/plan.ts";
+import type { Step } from "@/core/plan.ts";
 import { badArgs } from "@/core/proc/proc.ts";
-import { fetchOrigin } from "@/git/git.ts";
-import { requireRepoRoot } from "@/git/layout/layout.ts";
-import { readOrigin } from "@/github/github.ts";
+import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import { issueStart, recordIssue } from "@/github/issue.ts";
-import { ompSettings } from "@/omp/omp.ts";
-import { checkoutBackend, knownCheckouts, sourceDirOf } from "@/ovnfs/ovnfs.ts";
+import { ompWorktreeAdd } from "@/omp/omp.ts";
+import {
+  finishLeft,
+  holdCheckout,
+  openCheckoutThen,
+} from "@/ovnfs/checkout-place.ts";
+import { knownCheckouts } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
+import { relocate } from "@/worktree/relocate.ts";
 
 interface Options {
   branch?: string;
@@ -25,11 +44,6 @@ interface Options {
   relocate: boolean;
   repo?: string;
   suggest: boolean;
-}
-
-interface CheckedOptions {
-  repo: string;
-  source: Source;
 }
 
 const parse = (args: string[]) =>
@@ -59,10 +73,7 @@ const checkOptions = (options: Options) => {
       throw badArgs("pass one of --branch, --pr or --issue");
     }
 
-    return {
-      repo,
-      source: { branch, isNew: options.new },
-    } satisfies CheckedOptions;
+    return { repo, source: { branch, isNew: options.new } };
   }
 
   if (branch !== undefined) {
@@ -77,16 +88,163 @@ const checkOptions = (options: Options) => {
     throw badArgs(`bad pull request number ${pr}`);
   }
 
-  return { repo, source: { pr } } satisfies CheckedOptions;
+  return { repo, source: { pr } };
+};
+
+const only = (steps: Step[]) => ({
+  steps,
+  background: [],
+  fallback: null,
+  result: null,
+});
+
+const addWithOmp = async (
+  omp: string,
+  facts: CreateFacts,
+  spec: AddSpec,
+  warnings: string[]
+) => {
+  const { root, target } = facts;
+
+  if (spec.newBranch === null) {
+    const args = [...addArgs(spec), target.path, spec.start];
+    warnings.push(...(await ompWorktreeAdd(omp, root, args)));
+  } else {
+    const track = spec.track ? ["--track"] : [];
+    await runPlan(
+      only([gitStep(root, ["branch", ...track, spec.newBranch, spec.start])])
+    );
+
+    try {
+      warnings.push(
+        ...(await ompWorktreeAdd(omp, root, [target.path, spec.newBranch]))
+      );
+    } catch (error) {
+      await runPlan(only([gitStep(root, ["branch", "-D", spec.newBranch])]));
+      throw error;
+    }
+  }
+
+  if (target.forkPr === null) {
+    return;
+  }
+
+  try {
+    await runPlan(only([branchStep(target, spec, target.path)]));
+  } catch (error) {
+    const remove = ["worktree", "remove", "--force", target.path];
+    await runPlan(only([gitStep(root, remove)]));
+    throw error;
+  }
+};
+
+const placeCheckout = async (
+  facts: CreateFacts,
+  created: Extract<CreatePlan, { via: "checkout" }>,
+  warnings: string[]
+) =>
+  await holdCheckout(created.name, async (name) => {
+    const { root, target } = facts;
+    const { left, spec } = created;
+
+    const step = async (dir: string) => {
+      await runPlan(only([branchStep(target, spec, dir)]));
+    };
+
+    const place = {
+      branch: target.branch,
+      isNew: target.isNew,
+      ownFetch: target.forkPr !== null,
+      start: spec.start,
+    };
+
+    const placed = (dir: string) =>
+      ({
+        branch: target.branch,
+        carried: [],
+        kind: "checkout",
+        owner: "tern",
+        path: dir,
+        status: "created",
+      }) satisfies Placed;
+
+    if (left === null) {
+      return placed(
+        await openCheckoutThen(created.bin, root, name, spec.start, step)
+      );
+    }
+
+    warnings.push(...(await finishLeft(root, left, place, step)));
+
+    return placed(left);
+  });
+
+const placeNew = async (
+  facts: CreateFacts,
+  created: Exclude<CreatePlan, { via: "reuse" | "relocate" }>,
+  warnings: string[]
+) => {
+  await runPlan(only(created.prune));
+
+  if (created.via === "checkout") {
+    return await placeCheckout(facts, created, warnings);
+  }
+
+  makeTernWtHome(facts.target.path);
+
+  if (created.via === "omp") {
+    await addWithOmp(created.omp, facts, created.spec, warnings);
+
+    return created.placed;
+  }
+
+  mkdirSync(path.dirname(facts.target.path), { recursive: true });
+  const { result } = await runPlan(created.plan);
+
+  return result;
+};
+
+const place = async (
+  facts: CreateFacts,
+  created: CreatePlan,
+  config: Config,
+  warnings: string[]
+) => {
+  if (created.via === "reuse") {
+    return created.placed;
+  }
+
+  if (created.via === "relocate") {
+    const site = {
+      rebuildable: rebuildableSegments(config, facts.origin.github),
+      root: facts.root,
+    };
+
+    const relocated = await relocate(
+      site,
+      facts.target,
+      created.existing,
+      async () => {
+        await runPlan(created.again);
+      }
+    );
+
+    warnings.push(...relocated.warnings);
+
+    return { ...created.placed, carried: relocated.carried };
+  }
+
+  const placed = await placeNew(facts, created, warnings);
+  warnings.push(...(await updateSubmodules(facts.root, placed.path)));
+
+  return placed;
 };
 
 /**
  * `create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]`,
  * or `create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]`:
- * creates or reuses the tern-managed worktree of a branch, an issue or a pull request, and opens or focuses its Tern tab. `--suggest` gives the issue branch and changes nothing.
- * An omp-owned worktree of the branch opens where it is, and so do the omp checkout of a same-repository pull request, on branch `pr-<n>`, and the main checkout.
- * omp clone mode, the omp setting `worktree.clone` in the repository, makes new worktrees through omp.
- * When ovnfs makes the worktrees (`checkout: "auto"` and `ovnfs` found), each new worktree is a checkout of the main checkout, and clone mode does not apply.
+ * creates or reuses the tern-managed worktree of a branch, an issue or a pull request, and opens or focuses its Tern tab. `--suggest` gives
+ * the issue branch and changes nothing. It reads the facts ({@link gatherCreate}), makes the plan ({@link planCreate}), and then makes the worktree.
  *
  * @param args - The command line arguments of `create`.
  * @returns The result of `create`, or the suggested issue branch for `--suggest`.
@@ -108,62 +266,32 @@ export const run = async (args: string[]) => {
     return start.suggestion;
   }
 
-  const { repo, source } = start?.checked ?? checkOptions(options);
-  const ovnfs = checkoutBackend(config);
-  const checkouts = await loadCheckouts();
-  const root = await requireRepoRoot(sourceDirOf(checkouts, repo));
+  const { repo, source }: { repo: string; source: Source } =
+    start?.checked ?? checkOptions(options);
 
-  const [wtRoot, probe, origin] = await Promise.all([
-    worktreeRoot(),
-    ompSettings(root),
-    readOrigin(root),
-  ]);
-
-  const fetchWarning = origin.present ? await fetchOrigin(root, true) : null;
-
-  const warnings = [
-    ...(start?.warnings ?? []),
-    probe.warning,
-    fetchWarning,
-  ].filter((warning) => warning !== null);
-
-  const clone = probe.settings?.clone === true ? probe.omp : null;
-
-  const ctx: Context = {
-    checkouts,
-    clone,
-    config,
-    fetchWarning,
-    origin,
-    ovnfs,
-    root,
-    warnings,
-    wtRoot,
-    repoName: path.basename(root),
-  };
-
-  const target = await sourceTarget(ctx, source);
-  const placed = await placeWorktree(ctx, target, options.relocate);
+  const facts = await gatherCreate({ repo, source }, config, loadCheckouts);
+  const created = planCreate({ relocate: options.relocate }, config, facts);
+  const warnings = [...(start?.warnings ?? []), ...facts.warnings];
+  const placed = await place(facts, created, config, warnings);
 
   const issued =
     "issue" in source
       ? await recordIssue(source, placed.path, placed.branch)
       : {};
 
-  const tab = options["no-tab"] ? null : await tryOpenTab(ctx, placed);
-  const line = setupLine(ctx, placed.status);
+  const shown = { ...facts, config, warnings };
+  const tab = options["no-tab"] ? null : await tryOpenTab(shown, placed);
+  const line = setupLine(shown, placed.status);
 
   const setup =
-    line === null ? null : { line, typed: await typeSetup(ctx, line, tab) };
+    line === null ? null : { line, typed: await typeSetup(shown, line, tab) };
 
-  const result: CreateResult = {
+  return {
     ...placed,
     ...issued,
-    repo: root,
+    repo: facts.root,
     setup,
     tab,
-    warnings: ctx.warnings,
-  };
-
-  return result;
+    warnings,
+  } satisfies CreateResult;
 };

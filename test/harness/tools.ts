@@ -46,8 +46,12 @@ export interface HarnessState {
   fakes: Map<string, { handler: Handler; calls: string[][]; cwds: string[] }>;
   /** The command and arguments of each detached process that started while `useRepo` holds a copy. They run only in {@link settle}. */
   background: string[][];
-  /** The git calls that fail on purpose. */
-  gitFails: { match: (args: string[]) => boolean; stderr: string }[];
+  /** The git calls that fail on purpose, and their exit status. */
+  gitFails: {
+    match: (args: string[]) => boolean;
+    stderr: string;
+    status: number;
+  }[];
   /** The base name and arguments of each process that started in the test. */
   spawned: string[][];
   /** Runs when a test fakes a tool, so `useRepo` can point `TERN_WT_OMP` or `TERN_WT_OVNFS` at the stub. */
@@ -75,7 +79,7 @@ const handlerOf = (program: string, args: string[], cwd: string) => {
       : undefined;
 
   if (fail) {
-    return () => ({ status: 1, stderr: fail.stderr });
+    return () => ({ status: fail.status, stderr: fail.stderr });
   }
 
   if (harnessState.active && FAKE_NAMES.has(program)) {
@@ -203,13 +207,18 @@ export const fakeTool = (name: FakeName, handler: Handler) => {
 };
 
 /**
- * Makes each git call that `match` accepts exit 1 with `stderr` until the end of the test. Each other git call runs for real.
+ * Makes each git call that `match` accepts exit with `status` and `stderr` until the end of the test. Each other git call runs for real.
  *
  * @param match - Tells if a git call fails, from its arguments.
  * @param stderr - The standard error of the failed call.
+ * @param status - The exit status of the failed call.
  */
-export const failGit = (match: (args: string[]) => boolean, stderr: string) => {
-  harnessState.gitFails.push({ match, stderr });
+export const failGit = (
+  match: (args: string[]) => boolean,
+  stderr: string,
+  status = 1
+) => {
+  harnessState.gitFails.push({ match, status, stderr });
 };
 
 /**

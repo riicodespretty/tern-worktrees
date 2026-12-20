@@ -9,6 +9,9 @@ const jsPlugins = selectJsPlugins(["github", "jsdoc-js", "sonarjs", "tsdoc"]);
 
 const REAL_WAIT = "Await the real operation or a signal of a real process.";
 
+const PURE_PLAN =
+  "A plan decides from facts: it reads no file and starts no process.";
+
 export default defineConfig({
   categories: { correctness: "warn", suspicious: "warn" },
   extends: [core, vitest, jsPlugins, landmines, antiSlop],
@@ -72,6 +75,25 @@ export default defineConfig({
     {
       files: ["test/harness/**/*.ts"],
       rules: { "no-restricted-imports": "off" },
+    },
+    {
+      files: ["src/commands/**/plan.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              { message: PURE_PLAN, name: "node:fs" },
+              { message: PURE_PLAN, name: "node:child_process" },
+              {
+                importNames: ["detach", "must", "run", "tool"],
+                message: PURE_PLAN,
+                name: "@/core/proc/proc.ts",
+              },
+            ],
+          },
+        ],
+      },
     },
     {
       files: ["**/*.ts"],
