@@ -40,114 +40,22 @@ release. Add a tool name to select part of the graph. For example, run
 
 ## Gates
 
-The pre-commit hook runs only `stylua`, `vale` and `vp check --fix`. Run `vp check`, `vp run check:luau`, `vp run test:luau`, `vp run lint:prose` and `vp test --coverage` before a pull request. Run `vp run test.mutation -- --mutate 'src/<dir>/**/*.ts,!src/**/test/**'` for mutation tests on the folders that you changed. See `CONTRIBUTING.md` for the setup, the layout, the test layers and the rules.
+The pre-commit hook runs only `stylua`, `vale` and `vp check --fix`. Before a pull request, run `sh scripts/ci.sh --all` and `vp run test.mutation -- --mutate 'src/<dir>/**/*.ts,!src/**/test/**'` for each folder that you changed. `CONTRIBUTING.md` gives the setup, the layout, the test layers and the review rules.
 
 ## Agent skills
 
 ### Issue tracker
 
-GitHub issues in `riicodespretty/tern-worktrees`, used through `gh`. See `docs/agents/issue-tracker.md`.
+- Issues and specs are GitHub issues in `riicodespretty/tern-worktrees`. Run `gh` in a clone: `gh issue create`, `gh issue view <n> --comments` (also to fetch a ticket), `gh issue comment`, `gh issue edit --add-label`, `gh issue close <n> --comment`.
+- Pull requests are not a request surface: only issues go into the triage queue.
+- A map is one issue labelled `wayfinder:map`, with the headings `Destination`, `Notes`, `Decisions so far`, `Not yet specified`, `Out of scope` and `Resolutions`. Its tickets are sub-issues with one label `wayfinder:<research|prototype|grilling|task>`.
+- A blocking edge is a native issue dependency: `gh api --method POST repos/riicodespretty/tern-worktrees/issues/<child>/dependencies/blocked_by -F issue_id=<id>`, where `<id>` is the database id of the blocker (`gh api repos/riicodespretty/tern-worktrees/issues/<n> --jq .id`), not its number or `node_id`.
+- The frontier is the first open child in map order with no open blocker and no assignee. Claim it with `gh issue edit <n> --add-assignee @me` as the first write. Resolve it with a comment of the answer, `gh issue close <n>`, and a line in `Decisions so far` of the map that links the ticket.
 
 ### Triage labels
 
-The five default triage labels. See `docs/agents/triage-labels.md`.
+The five roles use the default label strings: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human` and `wontfix`.
 
 ### Domain docs
 
-One context. See `docs/agents/domain.md`.
-
-<!-- vale off -->
-
-# Ultracite Code Standards
-
-This project uses **Ultracite**, a zero-config preset that enforces strict code quality standards through automated formatting and linting.
-
-## Quick Reference
-
-- **Format code**: `bun x ultracite fix`
-- **Check for issues**: `bun x ultracite check`
-- **Diagnose setup**: `bun x ultracite doctor`
-
-Oxlint + Oxfmt (the underlying engine) provides robust linting and formatting. Most issues are automatically fixable.
-
----
-
-## Core Principles
-
-Write code that is **accessible, performant, type-safe, and maintainable**. Focus on clarity and explicit intent over brevity.
-
-### Type Safety & Explicitness
-
-- Use explicit types for function parameters and return values when they enhance clarity
-- Prefer `unknown` over `any` when the type is genuinely unknown
-- Use const assertions (`as const`) for immutable values and literal types
-- Leverage TypeScript's type narrowing instead of type assertions
-- Use meaningful variable names instead of magic numbers - extract constants with descriptive names
-
-### Modern JavaScript/TypeScript
-
-- Use arrow functions for callbacks and short functions
-- Prefer `for...of` loops over `.forEach()` and indexed `for` loops
-- Use optional chaining (`?.`) and nullish coalescing (`??`) for safer property access
-- Prefer template literals over string concatenation
-- Use destructuring for object and array assignments
-- Use `const` by default, `let` only when reassignment is needed, never `var`
-
-### Async & Promises
-
-- Always `await` promises in async functions - don't forget to use the return value
-- Use `async/await` syntax instead of promise chains for better readability
-- Handle errors appropriately in async code with try-catch blocks
-- Don't use async functions as Promise executors
-
-### Error Handling & Debugging
-
-- Remove `console.log`, `debugger`, and `alert` statements from production code
-- Throw `Error` objects with descriptive messages, not strings or other values
-- Use `try-catch` blocks meaningfully - don't catch errors just to rethrow them
-- Prefer early returns over nested conditionals for error cases
-
-### Code Organization
-
-- Keep functions focused and under reasonable cognitive complexity limits
-- Extract complex conditions into well-named boolean variables
-- Use early returns to reduce nesting
-- Prefer simple conditionals over nested ternary operators
-- Group related code together and separate concerns
-
-### Security
-
-- Validate and sanitize user input
-
-### Performance
-
-- Avoid spread syntax in accumulators within loops
-- Use top-level regex literals instead of creating them in loops
-- Prefer specific imports over namespace imports
-- Avoid barrel files (index files that re-export everything)
-
----
-
-## Testing
-
-- Write assertions inside `it()` or `test()` blocks
-- Avoid done callbacks in async tests - use async/await instead
-- Don't use `.only` or `.skip` in committed code
-- Keep test suites reasonably flat - avoid excessive `describe` nesting
-
-## When Oxlint + Oxfmt Can't Help
-
-Oxlint + Oxfmt's linter will catch most issues automatically. Focus your attention on:
-
-1. **Business logic correctness** - Oxlint + Oxfmt can't validate your algorithms
-2. **Meaningful naming** - Use descriptive names for functions, variables, and types
-3. **Architecture decisions** - Component structure, data flow, and API design
-4. **Edge cases** - Handle boundary conditions and error states
-5. **User experience** - Accessibility, performance, and usability considerations
-6. **Documentation** - Add comments for complex logic, but prefer self-documenting code
-
----
-
-Most formatting and common issues are automatically fixed by Oxlint + Oxfmt. Run `bun x ultracite fix` before committing to ensure compliance.
-
-<!-- vale on -->
+One context. Read `docs/GLOSSARY.md` and the rows of `docs/decisions.md` for the area you change. Use the glossary terms, not the terms of an `_Avoid_` line. Note a missing term for `/domain-modeling`. Say so when your output goes against a decision. `docs/` is the source of the wiki, so each file name in it is unique.

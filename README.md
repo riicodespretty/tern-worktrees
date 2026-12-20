@@ -84,14 +84,6 @@ tern-wt create --repo . --branch feat/checkout-flow --no-tab
 
 On a machine with no ovnfs and no omp, this command makes a linked worktree in `~/.tern-wt/worktrees` and prints its `path`, `branch`, `status` and the other fields that the skill gives. Without `--no-tab`, `create` also opens the worktree tab. The skill also tells agents which operations need a yes from you first.
 
-## ⚖️ Comparison
-
-|  | tern-worktrees | `git worktree` by hand | A worktree app apart from Tern |
-| --- | --- | --- | --- |
-| Where a worktree opens | As a tab in the Tern session of its repository | In a folder, where you open a shell yourself | In its own app, apart from the terminal |
-| Where you see your worktrees | One: the tabs of Tern | `git worktree list`, apart from the tabs that you open | Two: the list of the app and the tabs of the terminal |
-| A worktree that an agent makes | With `tern-wt create`, a tab that you see, unless the agent passes `--no-tab` | A folder with no tab | An entry in the app, with no Tern tab |
-
 ## 📚 Docs
 
 - [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment, the worktree widget and the Carly exports.

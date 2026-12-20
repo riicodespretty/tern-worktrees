@@ -1,6 +1,6 @@
 # Decisions
 
-Each row is a design decision in force, why the project made it, and the event that makes it worth a new look. A change that goes against a row changes the row in the same pull request. The ADR files of release `0.4.3` (`docs/adr/` at that tag) hold the history of the rows that came from them.
+Each row is a design decision in force, why the project made it, and the event that makes it worth a new look. A change that goes against a row changes the row in the same pull request. The ADR files at the tag `0.4.3` hold the history of the rows that came from them.
 
 ## Structure
 
