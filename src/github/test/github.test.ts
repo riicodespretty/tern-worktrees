@@ -128,16 +128,9 @@ describe("GitHub reads", () => {
     await repo.git("switch", "-q", "-c", "here");
     await expect(defaultBranch(repo.root, ME_APP)).resolves.toBe("trunk");
     await expect(defaultBranch(repo.root, null)).resolves.toBe("here");
+    const jq = "--jq .defaultBranchRef.name";
     expect(gh.calls).toStrictEqual([
-      [
-        "repo",
-        "view",
-        "me/app",
-        "--json",
-        "defaultBranchRef",
-        "--jq",
-        ".defaultBranchRef.name",
-      ],
+      `repo view me/app --json defaultBranchRef ${jq}`.split(" "),
     ]);
   });
 

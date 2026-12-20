@@ -97,18 +97,11 @@ describe("repos, clone and new-repo", () => {
     await expect(repo.cli("repos")).resolves.toMatchObject({
       json: contract("repos", {}),
     });
+    const json = "--json nameWithOwner,isPrivate,description";
     expect(gh.calls).toStrictEqual([
       ["api", "user", "--jq", ".login"],
       ["org", "list"],
-      [
-        "repo",
-        "list",
-        "me",
-        "--limit",
-        "200",
-        "--json",
-        "nameWithOwner,isPrivate,description",
-      ],
+      `repo list me --limit 200 ${json}`.split(" "),
     ]);
   });
 
@@ -199,13 +192,9 @@ describe("repos, clone and new-repo", () => {
           root: path.join(cloneRoot(), "me", "app"),
         },
       });
-      expect(gh.calls[0]).toStrictEqual([
-        "repo",
-        "create",
-        "me/app",
-        `--${visibility}`,
-        "--add-readme",
-      ]);
+      expect(gh.calls[0]).toStrictEqual(
+        `repo create me/app --${visibility} --add-readme`.split(" ")
+      );
     }
   );
 

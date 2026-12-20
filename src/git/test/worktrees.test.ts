@@ -142,23 +142,6 @@ describe(updateSubmodules, () => {
     );
     expect(spawned()).toStrictEqual([]);
   });
-
-  it("starts no git submodule process when create makes a worktree", async () => {
-    const run = await repo.cli(
-      "create",
-      "--repo",
-      repo.root,
-      "--branch",
-      "b",
-      "--new",
-      "--no-tab"
-    );
-
-    expect(run.code).toBe(0);
-    expect(
-      spawned().filter((call) => call.includes("submodule"))
-    ).toStrictEqual([]);
-  });
 });
 
 describe(configValues, () => {

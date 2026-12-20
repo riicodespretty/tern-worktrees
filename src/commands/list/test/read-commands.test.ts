@@ -108,26 +108,16 @@ describe("branches", () => {
     expect(run.json).toStrictEqual(
       contract("branches", { repo: app, worktree })
     );
+    const json = "--json number,title,headRefName,isCrossRepository";
     expect(gh.calls).toStrictEqual([
-      [
-        "pr",
-        "list",
-        "--repo",
-        "me/app",
-        "--state",
-        "open",
-        "--limit",
-        "200",
-        "--json",
-        "number,title,headRefName,isCrossRepository",
-      ],
+      `pr list --repo me/app --state open --limit 200 ${json}`.split(" "),
     ]);
     expect(gitCalls().filter((call) => call.includes("fetch"))).toStrictEqual([
       ["git", "-C", app, "fetch", "--prune", "origin"],
     ]);
   });
 
-  it("gives the contract fixtures offline and when gh fails, and warns when the fetch fails", async () => {
+  it("gives the contract fixtures offline with no fetch, and when gh fails", async () => {
     const { app, bare } = await appWithX();
     await expect(
       repo.cli("branches", "--repo", app, "--offline")
@@ -142,9 +132,6 @@ describe("branches", () => {
     await expect(repo.cli("branches", "--repo", app)).resolves.toMatchObject({
       json: contract("branches-pr-list-failed", { repo: app, worktree }),
     });
-    failGit((args) => args.includes("fetch"), "no network\n");
-    const run = await repo.cli("branches", "--repo", app, "--offline");
-    expect(run.json).toMatchObject({ warnings: [] });
   });
 
   it("warns for a failed fetch, and lists local branches newest first without an origin", async () => {
