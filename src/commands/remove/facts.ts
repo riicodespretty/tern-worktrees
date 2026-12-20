@@ -14,7 +14,7 @@ import {
 } from "@/config/paths/paths.ts";
 import type { WorktreeRoot } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { commitIfAny, currentBranch, gitAt, isAncestor } from "@/git/git.ts";
+import { commitIfAny, gitAt, headOf, isAncestor } from "@/git/git.ts";
 import {
   checkoutAt,
   linkedGitDirOf,
@@ -176,10 +176,12 @@ const locate = async (config: Config, wtRoot: WorktreeRoot, target: string) => {
   return managed;
 };
 
-const localBase = async (root: string, origin: Promise<Origin>) => {
+const localBase = async (root: Promise<string>, origin: Promise<Origin>) => {
+  const main = await root;
+
   const [head, current, { github }] = await Promise.all([
-    gitAt(root).run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
-    gitAt(root).run(["branch", "--show-current"]),
+    gitAt(main).run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
+    gitAt(main).run(["branch", "--show-current"]),
     origin,
   ]);
 
@@ -211,19 +213,22 @@ const settled = <T>(result: PromiseSettledResult<T>) => {
 };
 
 /**
- * Reads the {@link RemoveFacts} of `args.target`, with each read started at the same time once it knows the type of the target. It throws `not_managed`
- * and `not_a_repo` for a target that is not a managed worktree, as the type sets what to read, and a read error with the tabs first.
- * Only the work of a checkout fetches, and not in a dry run: a dry run reads the remote branches as they are.
+ * Reads the {@link RemoveFacts} of `args.target`, with each read started at the same time: the reads of the target alone start while it
+ * finds the main checkout, as a target in the worktree root can only be a linked worktree and each other target a checkout. It throws
+ * `not_managed` and `not_a_repo` for a target that is not a managed worktree first, then a read error with the tabs first.
+ * Only the work of a checkout fetches, once its main checkout is known, and not in a dry run: a dry run reads the remote branches as they are.
  */
 export const gatherRemove = async (args: RemoveArgs, config: Config) => {
   const wtRoot = await worktreeRoot();
   const { target } = args;
-  const located = await locate(config, wtRoot, target);
-  const { kind, root } = located;
+  const kind = isUnder(target, wtRoot.dir) ? "linked" : "checkout";
+  const locating = locate(config, wtRoot, target);
+  const root = locating.then((found) => found.root);
   const online = !args["dry-run"];
-  const origin = readOrigin(root);
-  const branch = currentBranch(target);
-  const tip = commitIfAny(target, "HEAD");
+  const origin = root.then(readOrigin);
+  const head = headOf(target);
+  const branch = head.then(({ branch: name }) => name);
+  const tip = head.then(({ commit }) => commit);
 
   const work = args.force
     ? null
@@ -245,8 +250,8 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
   const mainTip =
     kind === "linked"
       ? tip
-      : branch.then(async (name) =>
-          name === null ? null : await commitIfAny(root, `refs/heads/${name}`)
+      : Promise.all([branch, root]).then(async ([name, main]) =>
+          name === null ? null : await commitIfAny(main, `refs/heads/${name}`)
         );
 
   const held =
@@ -268,11 +273,13 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
             (await isAncestor(target, commit, `origin/${name}`))
         );
 
-  const [tabs, rest] = await Promise.allSettled([
+  const reads = Promise.allSettled([
     readTabs(target, args["keep-tab"], args["close-busy-tabs"]),
     Promise.all([origin, branch, tip, mainTip, held, base, merged, work]),
   ]);
 
+  const located = await locating;
+  const [tabs, rest] = await reads;
   const read = settled(tabs);
 
   const [
@@ -286,7 +293,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
     worked,
   ] = settled(rest);
 
-  const lockDir = kind === "linked" ? located.gitDir : null;
+  const lockDir = located.kind === "linked" ? located.gitDir : null;
 
   const facts: RemoveFacts = {
     located,

@@ -140,7 +140,15 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
       ? []
       : [
           {
-            ...git(["-C", target, "update-ref", "--no-deref", "HEAD", tip]),
+            ...git([
+              "-C",
+              target,
+              "update-ref",
+              "--no-deref",
+              "HEAD",
+              tip,
+              tip,
+            ]),
             undo: git([
               "-C",
               target,

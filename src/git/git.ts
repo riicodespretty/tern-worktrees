@@ -79,6 +79,32 @@ export const currentBranch = async (dir: string) => {
   return ref === "" ? null : ref.slice("refs/heads/".length);
 };
 
+/**
+ * The branch checked out at `dir`, or null for a detached `HEAD`, and the commit of `HEAD`, or null for a branch with no commit. One git
+ * process reads the two when `HEAD` has a commit.
+ */
+export const headOf = async (dir: string) => {
+  const result = await gitAt(dir).run([
+    "rev-parse",
+    "HEAD^{commit}",
+    "--symbolic-full-name",
+    "HEAD",
+  ]);
+
+  if (result.status !== 0) {
+    return { branch: await currentBranch(dir), commit: null };
+  }
+
+  const [commit, ref] = lines(result.stdout);
+
+  return {
+    branch: ref.startsWith("refs/heads/")
+      ? ref.slice("refs/heads/".length)
+      : null,
+    commit,
+  };
+};
+
 /** The full hash of the commit that `rev` names in the repository at `dir`. Throws `git_failed` when it names no commit. */
 export const commitOf = async (dir: string, rev: string) => {
   const stdout = await gitAt(dir).must([

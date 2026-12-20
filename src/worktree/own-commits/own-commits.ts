@@ -93,23 +93,24 @@ export const retainedCommits = (subs: string[], main: string) => {
 /**
  * Fetches `origin` in the checkout at `dir` with `--prune` when `online`, then gives the commits and stash entries that only the checkout
  * holds, and the `fetch failed:` warning of the fetch, else null. A commit that `main` holds does not count. A commit that only a remote branch
- * held before the fetch counts when `origin` no longer holds it.
+ * held before the fetch counts when `origin` no longer holds it. The reads before the fetch start before `main` is known. The fetch waits for it.
  */
 export const ownCommitsIn = async (
   dir: string,
-  main: string,
+  main: string | Promise<string>,
   online = true
 ) => {
-  const tips = await remoteTips(dir);
-  const fetchWarning = online ? await fetchOrigin(dir, true) : null;
-
-  const [commits, stashes] = await Promise.all([
-    commitsOffRemotes(dir, tips),
+  const [tips, stashes, root] = await Promise.all([
+    remoteTips(dir),
     stashCommits(dir),
+    main,
   ]);
 
+  const fetchWarning = online ? await fetchOrigin(dir, true) : null;
+  const commits = await commitsOffRemotes(dir, tips);
+
   const held = await heldCommits(
-    main,
+    root,
     [...commits, ...stashes].map((commit) => commit.hash)
   );
 

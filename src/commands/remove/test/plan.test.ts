@@ -103,7 +103,7 @@ const REMOVE =
   "git -C /r -c status.showUntrackedFiles=all worktree remove /w/r/b | retry on working trees containing submodules cannot be moved or removed: -C /r worktree remove --force /w/r/b";
 
 const DETACH =
-  "step git -C /w/r/b update-ref --no-deref HEAD c1 | undo git -C /w/r/b symbolic-ref HEAD refs/heads/b";
+  "step git -C /w/r/b update-ref --no-deref HEAD c1 c1 | undo git -C /w/r/b symbolic-ref HEAD refs/heads/b";
 
 const MOVE = "step git -C /r worktree move /w/r/b /w/.trash/n";
 

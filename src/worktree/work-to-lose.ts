@@ -79,11 +79,12 @@ const nestedChanges = async (dir: string, subs: string[], main: string) => {
 
 const readSubmodules = async (
   dir: string,
-  main: string,
+  root: Promise<string>,
   segments: Promise<readonly string[]>
 ) => {
   const links = await gitlinks(dir);
   const subs = await submodulesOf(dir, links);
+  const main = await root;
 
   const ignoredIn = async (sub: string) => {
     const files = await ignoredEntries(path.join(dir, sub), segments);
@@ -102,7 +103,8 @@ const readSubmodules = async (
 
 /**
  * Reads the work to lose in the worktree at `dir` for `operation`, submodules at each depth included, and changes nothing. `main` is the
- * main checkout of `dir`. `rebuildable` holds the path segments that the options file adds to {@link REBUILDABLE} for the repository.
+ * main checkout of `dir`. The reads of `dir` alone start before it is known. `rebuildable` holds the path segments that the options file adds
+ * to {@link REBUILDABLE} for the repository.
  *
  * - Relocate stops on changes and on each file in a submodule folder that is not initialized. It carries each hard-to-rebuild ignored entry.
  * - Teardown stops on changes and on each hard-to-rebuild file, ignored or in a submodule folder that is not initialized, unless the file at the
@@ -124,22 +126,24 @@ const readSubmodules = async (
 export const readWork = async (
   dir: string,
   operation: Guarded,
-  main: string,
+  main: string | Promise<string>,
   rebuildable: readonly string[] | Promise<readonly string[]>,
   online = true
 ) => {
   const kind = operation === "recreating" ? null : operation.removing;
+  const root = Promise.resolve(main);
 
   const segments = Promise.resolve(rebuildable).then((more) => [
     ...REBUILDABLE,
     ...more,
   ]);
 
-  const [changed, ownIgnored, nested, own] = await Promise.all([
+  const [changed, ownIgnored, nested, own, top] = await Promise.all([
     dirtyFiles(dir),
     ignoredEntries(dir, segments),
-    readSubmodules(dir, main, segments),
-    kind === "checkout" ? ownCommitsIn(dir, main, online) : null,
+    readSubmodules(dir, root, segments),
+    kind === "checkout" ? ownCommitsIn(dir, root, online) : null,
+    root,
   ]);
 
   const ignored = [...ownIgnored, ...nested.ignored].filter(
@@ -151,7 +155,7 @@ export const readWork = async (
       kind === null
         ? nested.uninitialized
         : [...ignored, ...nested.uninitialized].filter(
-            (file) => !sameFile(path.join(dir, file), path.join(main, file))
+            (file) => !sameFile(path.join(dir, file), path.join(top, file))
           ),
     carried: kind === null ? ignored : [],
     changes: [...changed, ...(own?.entries ?? []), ...nested.changes],
