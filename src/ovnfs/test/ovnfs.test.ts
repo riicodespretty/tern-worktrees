@@ -152,7 +152,7 @@ describe("ovnfs reads", () => {
     };
 
     await expect(checkoutsByBranch([managed], repo)).resolves.toStrictEqual(
-      new Map([["feature", managed]])
+      new Map([["feature", { ...managed, branch: "feature" }]])
     );
     await reads.git("-C", checkout, "switch", "-q", "--detach");
     await expect(checkoutsByBranch([managed], repo)).resolves.toStrictEqual(

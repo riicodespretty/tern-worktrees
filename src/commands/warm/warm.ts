@@ -58,9 +58,7 @@ const noPoolReason = (config: Config, root: string, clone: boolean) => {
 };
 
 const lockText = (pool: string) => {
-  const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
-  const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
-  const locked = path.join(gitDir, "locked");
+  const locked = path.join(String(linkedGitDirOf(pool)), "locked");
 
   return existsSync(locked) ? readFileSync(locked, "utf-8") : null;
 };

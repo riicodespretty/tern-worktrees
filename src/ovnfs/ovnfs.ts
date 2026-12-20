@@ -296,6 +296,25 @@ export const removeCheckout = async (bin: string, name: string) => {
 };
 
 /**
+ * Each managed checkout of the main checkout `main` in `all` ({@link managedCheckouts}), with `branch`, the branch of its HEAD, null when
+ * HEAD is detached.
+ *
+ * @param all - The checkouts that ovnfs lists.
+ * @param main - The path of the main checkout.
+ * @returns The managed checkouts with their branches, in the order of `all`.
+ */
+export const managedHeads = async (
+  all: readonly OvnfsCheckout[],
+  main: string
+) =>
+  await Promise.all(
+    managedCheckouts(all, main).map(async (checkout) => ({
+      ...checkout,
+      branch: await currentBranch(checkout.path),
+    }))
+  );
+
+/**
  * Each managed checkout of `main` by the branch of its HEAD, at most 8 read at the same time. The name of the checkout does not count. A
  * detached checkout has no entry, and of two checkouts on one branch, the first of `all` counts. `create` and `create --issue` read the branch of
  * a checkout with it, and `branches` also reads the branch of a checkout from its HEAD.
@@ -308,17 +327,11 @@ export const checkoutsByBranch = async (
   all: readonly OvnfsCheckout[],
   main: string
 ) => {
-  const managed = managedCheckouts(all, main);
+  const heads = await managedHeads(all, main);
 
-  const heads = await Promise.all(
-    managed.map(async (checkout) => await currentBranch(checkout.path))
+  const onBranch = heads.flatMap((checkout) =>
+    checkout.branch === null ? [] : [[checkout.branch, checkout] as const]
   );
-
-  const onBranch = managed.flatMap((checkout, index) => {
-    const branch = heads[index];
-
-    return branch === null ? [] : [[branch, checkout] as const];
-  });
 
   return new Map(onBranch.toReversed());
 };

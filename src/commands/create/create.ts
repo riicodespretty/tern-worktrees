@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { gatherCreate, readManaged } from "@/commands/create/facts.ts";
+import { gatherCreate } from "@/commands/create/facts.ts";
 import type { CreateFacts, Source } from "@/commands/create/facts.ts";
 import {
   addArgs,
@@ -39,6 +39,7 @@ import {
   checkoutBackend,
   knownCheckouts,
   listCheckouts,
+  managedHeads,
 } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 import { relocate } from "@/worktree/relocate.ts";
@@ -166,7 +167,7 @@ const placeCheckout = async (
 
   const relist = async () => {
     const checkouts = await listCheckouts(created.bin);
-    const managed = await readManaged(checkouts, root);
+    const managed = await managedHeads(checkouts, root);
 
     return planCheckout(
       { ...facts, checkouts, managed },

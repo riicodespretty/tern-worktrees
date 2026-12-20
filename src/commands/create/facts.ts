@@ -13,8 +13,12 @@ import type { WorktreeOwner, WorktreeRoot } from "@/config/paths/paths.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import type { RunResult } from "@/core/proc/proc.ts";
 import { nameWithOwner } from "@/core/repo-ref/repo-ref.ts";
-import { currentBranch, fetchOrigin, gitAt, lines } from "@/git/git.ts";
-import { mainCheckoutOf, readLayout } from "@/git/layout/layout.ts";
+import { fetchOrigin, gitAt, lines } from "@/git/git.ts";
+import {
+  linkedGitDirOf,
+  mainCheckoutOf,
+  readLayout,
+} from "@/git/layout/layout.ts";
 import { parseWorktrees } from "@/git/worktrees/worktrees.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { defaultBranch, gh, readOrigin } from "@/github/github.ts";
@@ -22,11 +26,7 @@ import type { GhPullRequest, Origin } from "@/github/github.ts";
 import { chooseIssueBranch } from "@/github/issue.ts";
 import type { IssueSource } from "@/github/issue.ts";
 import { ompSettings } from "@/omp/omp.ts";
-import {
-  checkoutBackend,
-  managedCheckouts,
-  sourceDirOf,
-} from "@/ovnfs/ovnfs.ts";
+import { checkoutBackend, managedHeads, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
 /** What `create` starts from: a branch, with `isNew` true for `--new`, a pull request number, or an issue. */
@@ -143,8 +143,7 @@ const readPool = async (pool: string) => {
   let text: string;
 
   try {
-    const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
-    const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
+    const gitDir = String(linkedGitDirOf(pool));
     text = readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim();
   } catch {
     return null;
@@ -214,22 +213,6 @@ const branchTarget = async (
 
   return { branch, isNew, forkPr: null, ompPrBranch: null, pr: null };
 };
-
-/**
- * Each managed checkout of the repository at `root` in `all`, with the branch of its HEAD.
- *
- * @param all - The checkouts that ovnfs lists.
- * @param root - The main checkout of the repository.
- * @returns The managed checkouts with their branches.
- */
-export const readManaged = async (all: OvnfsCheckout[], root: string) =>
-  await Promise.all(
-    managedCheckouts(all, root).map(async (checkout) => ({
-      branch: await currentBranch(checkout.path),
-      name: checkout.name,
-      path: checkout.path,
-    }))
-  );
 
 const readDefault = async (
   root: string,
@@ -346,7 +329,7 @@ export const gatherCreate = async (
     dir === input.repo ? guessed : startReads(dir, named);
 
   const { commonDir, root } = await located;
-  const managed = readManaged(checkouts, root);
+  const managed = managedHeads(checkouts, root);
 
   const [wtRoot, probe, read] = await Promise.all([
     worktreeRoot(),

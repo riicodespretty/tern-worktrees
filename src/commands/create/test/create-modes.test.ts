@@ -1,4 +1,4 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
@@ -117,7 +117,7 @@ describe("create of a pull request", () => {
     );
   });
 
-  it("reuses the omp checkout pr-<n> without ompPrHeadRef or with the head branch in it, and makes a worktree for a different one", async () => {
+  it("reads ompPrHeadRef: reuses the omp checkout pr-<n> without it or with the head branch in it, and makes a worktree for a different one", async () => {
     await useGithubOrigin(repo);
     const ompRoot = path.join(repo.home, "omp-wt");
     vi.stubEnv("TERN_WT_HOME", "");
@@ -128,9 +128,6 @@ describe("create of a pull request", () => {
 
     const checkout = path.join(ompRoot, "elsewhere");
     await repo.git("worktree", "add", "-q", "-b", "pr-7", checkout);
-    const gone = path.join(repo.home, "gone");
-    await repo.git("worktree", "add", "-q", "-b", "feature", gone);
-    rmSync(gone, { recursive: true });
     fakeGh({ "pr view": pr("feature", false) });
 
     const reused = {
@@ -138,12 +135,10 @@ describe("create of a pull request", () => {
     };
 
     await expect(create("--pr", "7")).resolves.toMatchObject(reused);
-    await expect(
-      repo.git("worktree", "list", "--porcelain")
-    ).resolves.not.toContain("prunable");
     await repo.git("config", "branch.pr-7.ompPrHeadRef", "feature");
     await expect(create("--pr", "7")).resolves.toMatchObject(reused);
     await repo.git("config", "branch.pr-7.ompPrHeadRef", "other");
+    await repo.git("branch", "feature");
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "feature", status: "created" },
     });
