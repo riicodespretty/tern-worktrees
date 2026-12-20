@@ -154,6 +154,7 @@ const plan = (over: Partial<Plan<string>>) =>
     fallback: null,
     result: "r",
     steps: [],
+    undo: [],
     ...over,
   }) satisfies Plan<string>;
 
@@ -188,41 +189,91 @@ describe(runPlan, () => {
     await expect(tags()).resolves.toBe("a\nc\n");
   });
 
+  it("undoes in order and ignores undo failures, before the fallback", async () => {
+    await expect(
+      runPlan(
+        plan({
+          fallback: [git(["tag", "f"])],
+          steps: [git(["tag", "a"]), git(["tag", "a"])],
+          undo: [
+            git(["tag", "-d", "a"]),
+            git(["tag", "-d", "a"]),
+            git(["tag", "u"]),
+          ],
+        })
+      )
+    ).resolves.toStrictEqual({ result: "r", used: "fallback" });
+    await expect(tags()).resolves.toBe("f\nu\n");
+  });
+
   it.each([
     ["a step with no fallback", false, "ovnfs_failed"],
-    ["a step of the fallback", true, "omp_failed"],
+    ["a step of the fallback", true, "gh_failed"],
   ] as const)(
-    "throws the code and stderr of %s",
+    "throws the code and stderr of %s, after the undo, and starts no background step",
     async (_name, withFallback, code) => {
       await repo.git("tag", "zz");
 
       const failure = runPlan(
         plan({
-          fallback: withFallback ? [git(["tag", "zz"], "omp_failed")] : null,
+          background: [git(["tag", "bg"])],
+          fallback: withFallback ? [git(["tag", "zz"], "gh_failed")] : null,
           steps: [git(["tag", "zz"], "ovnfs_failed")],
+          undo: [git(["tag", "u"])],
         })
       );
 
       await expect(failure).rejects.toStrictEqual(
         new CliError(code, "fatal: tag 'zz' already exists")
       );
+      await expect(tags()).resolves.toBe("u\nzz\n");
+      expect(background()).toStrictEqual([]);
     }
   );
 
-  it("runs omp and ovnfs from their env var, and gh or a missing omp by name", async () => {
+  it("runs a failed step once more with the retry arguments when its stderr has the text", async () => {
+    await repo.git("tag", "zz");
+    const retry = { args: ["tag", "r"], when: "already exists" };
+
+    await expect(
+      runPlan(plan({ steps: [{ ...git(["tag", "zz"]), retry }] }))
+    ).resolves.toMatchObject({ used: "steps" });
+    await expect(tags()).resolves.toBe("r\nzz\n");
+  });
+
+  it("does not retry a step whose stderr lacks the text", async () => {
+    await repo.git("tag", "zz");
+    const retry = { args: ["tag", "r"], when: "no such thing" };
+
+    await expect(
+      runPlan(plan({ steps: [{ ...git(["tag", "zz"]), retry }] }))
+    ).rejects.toThrow("already exists");
+    await expect(tags()).resolves.toBe("zz\n");
+  });
+
+  it("gives the failure of the retry as the failure of the step", async () => {
+    await repo.git("tag", "zz");
+    const retry = { args: ["tag", "zz"], when: "exists" };
+
+    await expect(
+      runPlan(plan({ steps: [{ ...git(["tag", "zz"], "gh_failed"), retry }] }))
+    ).rejects.toStrictEqual(
+      new CliError("gh_failed", "fatal: tag 'zz' already exists")
+    );
+  });
+
+  it("runs ovnfs from its env var, and gh or a missing ovnfs by name", async () => {
     const script = path.join(repo.home, "tool");
     writeFileSync(script, '#!/bin/sh\necho "$@" >> "$HOME/args"\n', {
       mode: 0o755,
     });
-    const named = ["gh", "omp", "ovnfs"] as const;
+    const named = ["gh", "ovnfs"] as const;
     const fakes = named.map((name) => fakeTool(name, () => ({})));
     vi.stubEnv("TERN_WT_OVNFS", script);
-    vi.stubEnv("TERN_WT_OMP", script);
-    await runPlan(plan({ steps: [step("ovnfs", ["a"]), step("omp", ["b"])] }));
-    vi.stubEnv("TERN_WT_OMP", path.join(repo.home, "missing"));
+    await runPlan(plan({ steps: [step("ovnfs", ["a"])] }));
     vi.stubEnv("TERN_WT_OVNFS", path.join(repo.home, "missing"));
     await runPlan(plan({ steps: named.map((name) => step(name, [name])) }));
-    expect(readFileSync(path.join(repo.home, "args"), "utf-8")).toBe("a\nb\n");
+    expect(readFileSync(path.join(repo.home, "args"), "utf-8")).toBe("a\n");
     expect(fakes.map((fake) => fake.calls)).toStrictEqual(
       named.map((name) => [[name]])
     );

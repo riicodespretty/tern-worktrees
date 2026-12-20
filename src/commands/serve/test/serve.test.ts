@@ -73,6 +73,7 @@ describe("serve", () => {
       '{"id":"4","argv":["help"]}',
       '{"id":5}',
       '{"id":6,"argv":["help",7]}',
+      '{"id":7,"argv":["serve"]}',
     ]);
 
     expect(result).toStrictEqual({
@@ -100,6 +101,7 @@ describe("serve", () => {
         { code: 0, id: 3, stderr: "", stdout: '{"ref":null}\n' },
         { code: 1, id: 5, stderr: "", stdout: BAD },
         { code: 1, id: 6, stderr: "", stdout: BAD },
+        { code: 1, id: 7, stderr: "", stdout: BAD },
       ]
     );
   });
@@ -124,8 +126,8 @@ describe("serve", () => {
     });
     await serveRun([]);
     expect(chunks.join("").split("\n")).toStrictEqual([
-      '{"id":1,"code":0,"stderr":"","stdout":""}',
-      '{"id":2,"code":0,"stderr":"","stdout":"x"}',
+      '{"id":1,"code":0,"stdout":"","stderr":""}',
+      '{"id":2,"code":0,"stdout":"x","stderr":""}',
       "",
     ]);
   });

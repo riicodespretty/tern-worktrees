@@ -28,7 +28,7 @@ const answer = async (line: string) => {
   // SAFETY: a safe integer is a number.
   const known = Number.isSafeInteger(id) ? (id as number) : null;
 
-  if (known === null || !isStringList(argv)) {
+  if (known === null || !isStringList(argv) || argv[0] === "serve") {
     return { code: 1, id: known, stderr: "", stdout: BAD_REQUEST };
   }
 
@@ -39,7 +39,9 @@ const answer = async (line: string) => {
 
 const respond = async (line: string) => {
   const reply = await answer(line);
-  process.stdout.write(`${JSON.stringify(reply)}\n`);
+  process.stdout.write(
+    `${JSON.stringify(reply, ["id", "code", "stdout", "stderr"])}\n`
+  );
 };
 
 /**
