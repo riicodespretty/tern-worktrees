@@ -2,12 +2,13 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import { gatherCreate } from "@/commands/create/facts.ts";
+import { gatherCreate, readManaged } from "@/commands/create/facts.ts";
 import type { CreateFacts, Source } from "@/commands/create/facts.ts";
 import {
   addArgs,
   branchStep,
   gitStep,
+  planCheckout,
   planCreate,
 } from "@/commands/create/plan.ts";
 import type {
@@ -31,7 +32,7 @@ import {
   holdCheckout,
   openCheckoutThen,
 } from "@/ovnfs/checkout-place.ts";
-import { knownCheckouts } from "@/ovnfs/ovnfs.ts";
+import { knownCheckouts, listCheckouts } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 import { relocate } from "@/worktree/relocate.ts";
 
@@ -145,7 +146,16 @@ const placeCheckout = async (
 ) =>
   await holdCheckout(created.name, async (name) => {
     const { root, target } = facts;
-    const { left, spec } = created;
+    const checkouts = await listCheckouts(created.bin);
+    const managed = await readManaged(checkouts, root);
+    const fresh = { ...facts, checkouts, managed };
+    const again = planCheckout(fresh, created.bin, []);
+
+    if (again.via === "reuse") {
+      return again.placed;
+    }
+
+    const { left, spec } = again;
 
     const step = async (dir: string) => {
       await runPlan(only([branchStep(target, spec, dir)]));
@@ -235,7 +245,10 @@ const place = async (
   }
 
   const placed = await placeNew(facts, created, warnings);
-  warnings.push(...(await updateSubmodules(facts.root, placed.path)));
+
+  if (placed.status === "created") {
+    warnings.push(...(await updateSubmodules(facts.root, placed.path)));
+  }
 
   return placed;
 };

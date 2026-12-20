@@ -177,7 +177,14 @@ const branchTarget = async (
   return { branch, isNew, forkPr: null, ompPrBranch: null, pr: null };
 };
 
-const readManaged = async (all: OvnfsCheckout[], root: string) =>
+/**
+ * Each managed checkout of the repository at `root` in `all`, with the branch of its HEAD.
+ *
+ * @param all - The checkouts that ovnfs lists.
+ * @param root - The main checkout of the repository.
+ * @returns The managed checkouts with their branches.
+ */
+export const readManaged = async (all: OvnfsCheckout[], root: string) =>
   await Promise.all(
     managedCheckouts(all, root).map(async (checkout) => ({
       branch: await currentBranch(checkout.path),

@@ -270,7 +270,21 @@ const reuseOmpPr = (facts: CreateFacts) => {
   } satisfies CreatePlan;
 };
 
-const placeCheckout = (facts: CreateFacts, bin: string, prune: Step[]) => {
+/**
+ * Selects the checkout of `facts.target.branch`: the managed checkout on the branch to reuse, the detached checkout with the checkout name
+ * that an earlier `create` left, or a new checkout. Throws `path_conflict` when a different checkout has the name. `create` runs it again in
+ * the lock of the checkout with a new listing, so a second `create` of the branch reuses the checkout of the first.
+ *
+ * @param facts - The facts of the run, or the facts with the listing that `create` read in the lock.
+ * @param bin - The path of the ovnfs binary.
+ * @param prune - The steps that remove the records of worktrees with no folder.
+ * @returns The plan of the checkout.
+ */
+export const planCheckout = (
+  facts: CreateFacts,
+  bin: string,
+  prune: Step[]
+) => {
   const { root, target } = facts;
   const name = checkoutName(root, target.branch);
 
@@ -317,7 +331,7 @@ const placeCheckout = (facts: CreateFacts, bin: string, prune: Step[]) => {
 
 const placeNew = (config: Config, facts: CreateFacts, prune: Step[]) => {
   if (facts.ovnfs !== null) {
-    return placeCheckout(facts, facts.ovnfs, prune);
+    return planCheckout(facts, facts.ovnfs, prune);
   }
 
   assertPlaceable(facts);

@@ -286,9 +286,28 @@ describe("create of an ovnfs checkout", () => {
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: { path: mount("repo-other"), status: "created" },
     });
-    expect(ovnfs.calls).toStrictEqual([["ls", "--json"]]);
+    expect(ovnfs.calls).toStrictEqual([
+      ["ls", "--json"],
+      ["ls", "--json"],
+    ]);
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
       json: { reason: "checkout" },
+    });
+  });
+
+  it("reuses the checkout that a create made after this create read the list", async () => {
+    const { handler } = fakeOvnfs(repo);
+    const before = await handler(["ls", "--json"], repo.root, "");
+    await repo.git("branch", "other");
+    await create("--branch", "other");
+    let reads = 0;
+    fakeTool("ovnfs", async (args, cwd, input) => {
+      reads += args[0] === "ls" ? 1 : 0;
+
+      return reads === 1 ? before : await handler(args, cwd, input);
+    });
+    await expect(create("--branch", "other")).resolves.toMatchObject({
+      json: { path: mount("repo-other"), status: "reused" },
     });
   });
 

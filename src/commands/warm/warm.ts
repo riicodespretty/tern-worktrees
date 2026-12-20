@@ -38,7 +38,8 @@ const warmed = (pool: string | null, reason: WarmReason) => ({
  * `origin/HEAD`, or at the `HEAD` of the main checkout without `origin/HEAD`, so the next `create` of a linked worktree can use it. It adds
  * the worktree when the folder is missing and checks it out at the commit when its HEAD is a different commit. It finds the worktree by its
  * path, and throws `path_conflict` when the folder is not a worktree of the repository. It can run at all times, and `create` starts it in the
- * background.
+ * background. While it writes the files, the worktree has a git worktree lock: `git worktree move` refuses a locked worktree, so a `create` in
+ * that time uses its fallback.
  *
  * @param args - The command line arguments of `warm`.
  * @returns The path of the pool worktree, or null, and the cause.
@@ -81,10 +82,21 @@ export const run = async (args: string[]) => {
 
   const pool = poolPath(wtRoot, root);
 
+  const git = gitAt(root);
+
   if (!lstatSync(pool, { throwIfNoEntry: false })) {
     makeTernWtHome(pool);
-    const add = ["worktree", "add", "--force", "--detach", "--", pool, commit];
-    await gitAt(root).must(add);
+    await git.must([
+      "worktree",
+      "add",
+      "--lock",
+      "--force",
+      "--detach",
+      "--",
+      pool,
+      commit,
+    ]);
+    await git.must(["worktree", "unlock", pool]);
 
     return warmed(pool, "created");
   }
@@ -101,7 +113,13 @@ export const run = async (args: string[]) => {
     return warmed(pool, "ready");
   }
 
-  await gitAt(pool).must(["checkout", "--quiet", "--detach", commit]);
+  await git.must(["worktree", "lock", pool]);
+
+  try {
+    await gitAt(pool).must(["checkout", "--quiet", "--detach", commit]);
+  } finally {
+    await git.run(["worktree", "unlock", pool]);
+  }
 
   return warmed(pool, "updated");
 };

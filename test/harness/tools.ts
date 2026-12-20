@@ -194,7 +194,7 @@ export const settle = async () => {
  *
  * @param name - The tool to fake.
  * @param handler - Answers each call.
- * @returns The arguments of each call, in order.
+ * @returns The arguments of each call, in order, and `handler`, so a second fake can wrap it.
  */
 export const fakeTool = (name: FakeName, handler: Handler) => {
   const calls: string[][] = [];
@@ -203,7 +203,7 @@ export const fakeTool = (name: FakeName, handler: Handler) => {
   harnessState.fakes.set(name, fake);
   harnessState.onFake?.(name);
 
-  return { calls: fake.calls, cwds: fake.cwds };
+  return { calls: fake.calls, cwds: fake.cwds, handler };
 };
 
 /**

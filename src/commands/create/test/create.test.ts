@@ -177,13 +177,20 @@ describe("create", () => {
   });
 
   it.each([
-    ["the move", "move"],
-    ["the switch", "switch"],
+    ["the move fails", "move"],
+    ["the switch fails", "switch"],
+    ["warm holds the worktree lock", "lock"],
   ])(
-    "falls back to git worktree add when %s of the claim fails, and keeps the pool",
+    "falls back to git worktree add when %s, and keeps the pool",
     async (_name, word) => {
       await repo.cli("warm", "--repo", repo.root);
-      failGit((args) => args.includes(word), `fatal: ${word} refused`);
+
+      if (word === "lock") {
+        await repo.git("worktree", "lock", pool());
+      } else {
+        failGit((args) => args.includes(word), `fatal: ${word} refused`);
+      }
+
       await expect(create("--branch", "p", "--new")).resolves.toMatchObject({
         json: created("p", "p"),
       });
@@ -237,6 +244,36 @@ describe("create", () => {
     await expect(repo.cli("warm")).resolves.toMatchObject(
       failed("bad_args", "--repo is required")
     );
+  });
+
+  it("unlocks the pool after an update, also when the checkout fails", async () => {
+    const locked = async () => {
+      const listed = await repo.git("worktree", "list", "--porcelain");
+
+      return listed.split("\n").filter((line) => line.startsWith("locked"));
+    };
+
+    await repo.cli("warm", "--repo", repo.root);
+    await pushCommit();
+    failGit(
+      (args) => args.includes("--detach") && args.includes("checkout"),
+      "fatal: no checkout"
+    );
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject(
+      failed("git_failed", "fatal: no checkout")
+    );
+    await expect(locked()).resolves.toStrictEqual([]);
+  });
+
+  it("leaves a pool that a different warm holds", async () => {
+    await repo.cli("warm", "--repo", repo.root);
+    const before = await at(pool(), "rev-parse", "HEAD");
+    await pushCommit();
+    await repo.git("worktree", "lock", pool());
+    await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
+      json: { error: { code: "git_failed" } },
+    });
+    await expect(at(pool(), "rev-parse", "HEAD")).resolves.toBe(before);
   });
 
   it("reuses the main checkout and refuses a worktree elsewhere without --relocate", async () => {
