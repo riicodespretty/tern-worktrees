@@ -1,0 +1,258 @@
+import type * as ChildProcessModule from "node:child_process";
+import { existsSync } from "node:fs";
+import { readdir, readFile, rm } from "node:fs/promises";
+import path from "node:path";
+import { PassThrough, Writable } from "node:stream";
+
+import { afterEach, vi } from "vite-plus/test";
+
+import { FAKES, gitRunner, ovnfsNew } from "./global-setup.ts";
+import type { FakeName } from "./global-setup.ts";
+
+const state = vi.hoisted(() => {
+  const initial: HarnessState = {
+    active: false,
+    fakes: new Map(),
+    gitFails: [],
+    onFake: null,
+    spawned: [],
+  };
+
+  return initial;
+});
+
+/** What a fake tool answers: its exit status (default 0), standard output and standard error. */
+export interface Answer {
+  status?: number;
+  stdout?: string;
+  stderr?: string;
+}
+
+/** Answers one call of a fake tool from its arguments, its folder and the text on its standard input. */
+export type Handler = (
+  args: string[],
+  cwd: string,
+  stdin: string
+) => Answer | Promise<Answer>;
+
+/** The state of the spawn wrapper, which `useRepo` also sets. */
+export interface HarnessState {
+  /** True while `useRepo` holds a copy: a fake tool with no handler then exits 127. */
+  active: boolean;
+  /** The handler and the calls of each faked tool. */
+  fakes: Map<string, { handler: Handler; calls: string[][] }>;
+  /** The git calls that fail on purpose. */
+  gitFails: { match: (args: string[]) => boolean; stderr: string }[];
+  /** The base name and arguments of each process that started in the test. */
+  spawned: string[][];
+  /** Runs when a test fakes a tool, so `useRepo` can point `TERN_WT_OMP` or `TERN_WT_OVNFS` at the stub. */
+  onFake: ((name: FakeName) => void) | null;
+}
+
+/** The state of the spawn wrapper, which `useRepo` also sets. */
+export const harnessState = state;
+
+const FAKE_NAMES: ReadonlySet<string> = new Set(FAKES);
+
+const handlerOf = (program: string, args: string[]) => {
+  const fake = harnessState.fakes.get(program);
+
+  if (fake) {
+    fake.calls.push(args);
+
+    return fake.handler;
+  }
+
+  const fail =
+    program === "git"
+      ? harnessState.gitFails.find(({ match }) => match(args))
+      : undefined;
+
+  if (fail) {
+    return () => ({ status: 1, stderr: fail.stderr });
+  }
+
+  if (harnessState.active && FAKE_NAMES.has(program)) {
+    return () => ({ status: 127, stderr: `${program}: no fake in the test` });
+  }
+
+  return null;
+};
+
+const fakeChild = (
+  child: ChildProcessModule.ChildProcess,
+  run: (stdin: string) => Answer | Promise<Answer>
+) => {
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const input: Buffer[] = [];
+
+  const answer = async () => {
+    const result = await run(Buffer.concat(input).toString());
+    const status = result.status ?? 0;
+    stdout.end(result.stdout ?? "");
+    stderr.end(result.stderr ?? "");
+    setImmediate(() => {
+      Object.assign(child, { exitCode: status });
+      child.emit("exit", status, null);
+      child.emit("close", status, null);
+    });
+  };
+
+  const stdin = new Writable({
+    final: (done) => {
+      done();
+      void answer();
+    },
+    write: (chunk: Buffer, _encoding, done) => {
+      input.push(chunk);
+      done();
+    },
+  });
+
+  return Object.assign(child, { stderr, stdin, stdout });
+};
+
+vi.mock("node:child_process", async (importOriginal) => {
+  const actual = await importOriginal<typeof ChildProcessModule>();
+
+  const spawn = (
+    command: string,
+    args: readonly string[] = [],
+    options: ChildProcessModule.SpawnOptions = {}
+  ) => {
+    const program = path.basename(command);
+    harnessState.spawned.push([program, ...args]);
+    const handler = handlerOf(program, [...args]);
+
+    if (!handler) {
+      return actual.spawn(command, args, options);
+    }
+
+    const cwd = String(options.cwd ?? process.cwd());
+
+    const child = fakeChild(
+      new actual.ChildProcess(),
+      async (stdin) => await handler([...args], cwd, stdin)
+    );
+
+    if (options.stdio === "ignore" || options.stdio?.[0] === "ignore") {
+      child.stdin.end();
+    }
+
+    return child;
+  };
+
+  return { ...actual, default: { ...actual, spawn }, spawn };
+});
+
+afterEach(() => {
+  harnessState.fakes.clear();
+  harnessState.gitFails.length = 0;
+  harnessState.spawned.length = 0;
+});
+
+/**
+ * Fakes the tool `name` until the end of the test: each process with that base name answers with `handler`, and the call goes to `calls`.
+ *
+ * @param name - The tool to fake.
+ * @param handler - Answers each call.
+ * @returns The arguments of each call, in order.
+ */
+export const fakeTool = (name: FakeName, handler: Handler) => {
+  const fake = { calls: [], handler };
+  harnessState.fakes.set(name, fake);
+  harnessState.onFake?.(name);
+
+  return { calls: fake.calls };
+};
+
+/**
+ * Makes each git call that `match` accepts exit 1 with `stderr` until the end of the test. Each other git call runs for real.
+ *
+ * @param match - Tells if a git call fails, from its arguments.
+ * @param stderr - The standard error of the failed call.
+ */
+export const failGit = (match: (args: string[]) => boolean, stderr: string) => {
+  harnessState.gitFails.push({ match, stderr });
+};
+
+/**
+ * The base name and arguments of each process that started in the test, faked or real, in order.
+ *
+ * @returns The live list of the test.
+ */
+export const spawned = () => harnessState.spawned;
+
+const git = gitRunner("git", () => process.env);
+
+const LISTED = {
+  base: "b_fake",
+  created: "2026-01-01T00:00:00Z",
+  dirty: false,
+  git: true,
+  touched: "2026-01-01T00:00:00Z",
+};
+
+const readRecords = async (dir: string) => {
+  const records = path.join(dir, "checkouts");
+  const names = existsSync(records) ? await readdir(records) : [];
+
+  return await Promise.all(
+    names.map(async (name) => {
+      const source = await readFile(path.join(records, name), "utf-8");
+
+      const checkout = path.join(dir, "mount", name);
+
+      return { ...LISTED, name, path: checkout, source: source.trim() };
+    })
+  );
+};
+
+/**
+ * Fakes ovnfs 0.12 with its state in the folder `ovnfs` adjacent to `repo.home`, which holds the checkout of the template `checkout`. It answers
+ * the arguments that `src/ovnfs/ovnfs.ts` sends: `new <dir> --name <n> --rev <commit>`, `ls --json`, `status --json` and `rm --force <n>`.
+ *
+ * @param repo - The repo of the test. Its `home` is adjacent to the folder `ovnfs`.
+ * @returns The arguments of each call, in order.
+ */
+export const fakeOvnfs = (repo: { home: string }) =>
+  fakeTool("ovnfs", async (args) => {
+    const dir = path.join(path.dirname(repo.home), "ovnfs");
+    const mount = path.join(dir, "mount");
+    const checkouts = await readRecords(dir);
+    const [verb, src, , name, , rev] = args;
+    const record = checkouts.find((entry) => entry.name === (name ?? args[2]));
+
+    if (verb === "status") {
+      return {
+        stdout: `${JSON.stringify({ build_version: "v0.12.0", version: 5, mount })}\n`,
+      };
+    }
+
+    if (verb === "new") {
+      return record
+        ? { status: 1, stderr: `exists: checkout ${name} already exists` }
+        : { stdout: `${await ovnfsNew(git, dir, src, name, rev)}\n` };
+    }
+
+    if (verb === "rm") {
+      if (!record) {
+        return { status: 1, stderr: `fake ovnfs: no checkout ${args[2]}` };
+      }
+
+      await git(record.source, "remote", "remove", `ovnfs/${record.name}`);
+      await Promise.all(
+        ["mount", "git", "checkouts"].map(async (sub) => {
+          await rm(path.join(dir, sub, record.name), {
+            force: true,
+            recursive: true,
+          });
+        })
+      );
+
+      return {};
+    }
+
+    return { stdout: `${JSON.stringify({ checkouts, snapshots: [] })}\n` };
+  });

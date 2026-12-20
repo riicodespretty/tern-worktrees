@@ -1,0 +1,106 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { text } from "node:stream/consumers";
+
+import { describe, expect, it } from "vite-plus/test";
+
+import { useRepo } from "./repo.ts";
+import { failGit, fakeOvnfs, fakeTool, spawned } from "./tools.ts";
+
+const NEW_ARGS = ["--name", "repo-x", "--rev", "HEAD"];
+
+const run = async (argv: string[]) => {
+  const [command, ...args] = argv;
+  const child = spawn(command, args);
+  child.stdin.end();
+
+  const [stdout] = await Promise.all([
+    text(child.stdout),
+    once(child, "close"),
+  ]);
+
+  return { status: child.exitCode, stdout };
+};
+
+describe(useRepo, () => {
+  const repo = useRepo("plain");
+  const seen: string[] = [];
+
+  it.each([1, 2])("gives test %i its own copy", async () => {
+    expect(seen).not.toContain(repo.root);
+    seen.push(repo.root);
+    expect(existsSync(path.join(repo.root, "new.txt"))).toBeFalsy();
+    writeFileSync(path.join(repo.root, "new.txt"), "x");
+    await expect(repo.git("status", "--porcelain")).resolves.toBe(
+      "?? new.txt\n"
+    );
+    expect(process.env.HOME).toBe(repo.home);
+  });
+
+  it("runs the CLI in this process", async () => {
+    const { code, stdout } = await repo.cli("help");
+
+    expect(code).toBe(0);
+    expect(stdout).toContain("create");
+  });
+
+  it("records the argv of a faked gh", async () => {
+    const gh = fakeTool("gh", () => ({ stdout: "ok\n" }));
+
+    await expect(run(["gh", "pr", "list"])).resolves.toStrictEqual({
+      status: 0,
+      stdout: "ok\n",
+    });
+    expect(gh.calls).toStrictEqual([["pr", "list"]]);
+  });
+
+  it("ends a tool with no fake with status 127", async () => {
+    const result = await run(["tern", "list"]);
+
+    expect(result.status).toBe(127);
+  });
+
+  it("turns a failed git call into a git_failed envelope", async () => {
+    failGit((args) => args.includes("for-each-ref"), "fatal: boom");
+
+    const { code, json, stderr } = await repo.cli(
+      "branches",
+      "--repo",
+      repo.root,
+      "--offline"
+    );
+
+    expect(code).toBe(1);
+    expect(json).toMatchObject({ error: { code: "git_failed" } });
+    expect(stderr).toContain("boom");
+    expect(spawned()).toContainEqual(expect.arrayContaining(["for-each-ref"]));
+  });
+});
+
+describe(fakeOvnfs, () => {
+  const repo = useRepo("checkout");
+
+  it("lists the checkout of the template and makes a new one", async () => {
+    fakeOvnfs(repo);
+    const ovnfs = process.env.TERN_WT_OVNFS ?? "";
+    const listed = await run([ovnfs, "ls", "--json"]);
+
+    expect(JSON.parse(listed.stdout)).toMatchObject({
+      checkouts: [{ name: "repo-feature", source: repo.root }],
+    });
+
+    const made = await run([ovnfs, "new", repo.root, ...NEW_ARGS]);
+
+    expect(existsSync(path.join(made.stdout.trim(), "README.md"))).toBeTruthy();
+  });
+});
+
+describe("with no useRepo", () => {
+  it("runs a fake tool name for real", async () => {
+    const result = await run(["pgrep", "-x", "no-such-process-name"]);
+
+    expect(result.status).toBe(1);
+  });
+});

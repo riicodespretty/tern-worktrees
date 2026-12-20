@@ -1,0 +1,271 @@
+import { execFile } from "node:child_process";
+import { constants } from "node:fs";
+import {
+  chmod,
+  cp,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { promisify } from "node:util";
+
+import type { TestProject } from "vite-plus/test/node";
+
+declare module "vitest" {
+  // oxlint-disable-next-line jsdoc-js/require-jsdoc -- The interface of vitest that inject() reads. Its fields are the docs.
+  export interface ProvidedContext {
+    templates: string;
+  }
+}
+
+/** The repositories that the run builds one time. Each holds `home/` (the `HOME` of a test) and the main checkout `repo/`. */
+export type TemplateName = "plain" | "origin" | "submodule" | "checkout";
+
+/** The external tools that a test can fake. A test does not run the real one. */
+export const FAKES = ["gh", "omp", "ovnfs", "tern", "ps", "pgrep"] as const;
+
+/** The name of an external tool that a test can fake. */
+export type FakeName = (typeof FAKES)[number];
+
+/** Runs git in `cwd` and returns its standard output. */
+export type Git = (cwd: string, ...args: string[]) => Promise<string>;
+
+/** The env vars that can point git or omp away from the folders of a test, for example `GIT_DIR` in a git hook. Builds and tests run without them. */
+export const LEAKY_ENV = /^(?:GIT_|OMP_|PI_|XDG_DATA_HOME$)/u;
+
+// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile. The spawn of a test is mocked.
+const execFileAsync = promisify(execFile);
+
+/**
+ * Makes a {@link Git} that runs `bin` with the env that `env` returns at each call. A failed git rejects with its standard error in the message.
+ *
+ * @param bin - The git binary.
+ * @param env - Returns the env of each git call.
+ * @returns The git runner.
+ */
+export const gitRunner =
+  (bin: string, env: () => NodeJS.ProcessEnv) =>
+  async (cwd: string, ...args: string[]) => {
+    const { stdout } = await execFileAsync(bin, ["-C", cwd, ...args], {
+      env: env(),
+    });
+
+    return stdout;
+  };
+
+const GIT_CONFIG =
+  '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[maintenance]\nauto = false\n[gc]\nauto = 0\n[protocol "file"]\nallow = always\n';
+
+const COPY = {
+  mode: constants.COPYFILE_FICLONE,
+  recursive: true,
+  verbatimSymlinks: true,
+} as const;
+
+const PLAIN_FILES = {
+  ".gitignore": "*.log\n",
+  "README.md": "test\n",
+  "src/index.ts": "export {};\n",
+};
+
+const COMMON_DIR = ["rev-parse", "--path-format=absolute", "--git-common-dir"];
+
+const IGNORED_FILES =
+  "ls-files --others --ignored --exclude-standard --directory -z".split(" ");
+
+const commitFiles = async (
+  git: Git,
+  dir: string,
+  files: Record<string, string>
+) => {
+  await Promise.all(
+    Object.entries(files).map(async ([file, text]) => {
+      await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
+      await writeFile(path.join(dir, file), text);
+    })
+  );
+  await git(dir, "add", "--all");
+  await git(dir, "commit", "--quiet", "-m", "initial");
+};
+
+/**
+ * Makes the ovnfs checkout `name` of `src` at `rev` in the state folder `state`, as ovnfs 0.12 does: a copy of the git folder without its
+ * linked worktrees, a detached HEAD, the ignored files of `src`, and the remote `ovnfs/<name>` in `src`. The fake ovnfs and the template
+ * `checkout` use it.
+ *
+ * @param git - Runs real git.
+ * @param state - The folder that holds `git/`, `mount/` and the records in `checkouts/`.
+ * @param src - The main checkout.
+ * @param name - The name of the checkout.
+ * @param rev - The commit of the detached HEAD.
+ * @returns The path of the checkout.
+ */
+export const ovnfsNew = async (
+  git: Git,
+  state: string,
+  src: string,
+  name: string,
+  rev: string
+) => {
+  const common = await git(src, ...COMMON_DIR);
+  const gitdir = path.join(state, "git", name);
+  const dest = path.join(state, "mount", name);
+  await mkdir(path.join(state, "checkouts"), { recursive: true });
+  await cp(common.trim(), gitdir, COPY);
+  await rm(path.join(gitdir, "worktrees"), { force: true, recursive: true });
+  await mkdir(dest, { recursive: true });
+  await writeFile(path.join(dest, ".git"), `gitdir: ${gitdir}\n`);
+  await git(dest, "checkout", "--quiet", "--force", "--detach", rev);
+
+  const ignored = await git(src, ...IGNORED_FILES);
+  await Promise.all(
+    ignored
+      .split("\0")
+      .filter((file) => file !== "")
+      .map(async (file) => {
+        await cp(path.join(src, file), path.join(dest, file), COPY);
+      })
+  );
+  await git(src, "remote", "add", `ovnfs/${name}`, dest);
+  await writeFile(path.join(state, "checkouts", name), `${src}\n`);
+
+  return dest;
+};
+
+const BUILDS: Record<TemplateName, (git: Git, tree: string) => Promise<void>> =
+  {
+    checkout: async (git, tree) => {
+      const repo = path.join(tree, "repo");
+      await git(tree, "init", "--quiet", repo);
+      await commitFiles(git, repo, PLAIN_FILES);
+      const state = path.join(tree, "ovnfs");
+      const dest = await ovnfsNew(git, state, repo, "repo-feature", "HEAD");
+      await git(dest, "switch", "--quiet", "-c", "feature");
+    },
+    origin: async (git, tree) => {
+      const origin = path.join(tree, "origin.git");
+      const repo = path.join(tree, "repo");
+      await git(tree, "init", "--quiet", "--bare", origin);
+      await git(tree, "clone", "--quiet", origin, repo);
+      await commitFiles(git, repo, PLAIN_FILES);
+      await git(repo, "push", "--quiet", "-u", "origin", "main");
+      await git(repo, "remote", "set-head", "origin", "main");
+    },
+    plain: async (git, tree) => {
+      const repo = path.join(tree, "repo");
+      await git(tree, "init", "--quiet", repo);
+      await commitFiles(git, repo, PLAIN_FILES);
+    },
+    submodule: async (git, tree) => {
+      const sub = path.join(tree, "sub");
+      const repo = path.join(tree, "repo");
+      await git(tree, "init", "--quiet", sub);
+      await commitFiles(git, sub, { "lib.txt": "lib\n" });
+      await git(tree, "init", "--quiet", repo);
+      await commitFiles(git, repo, PLAIN_FILES);
+      await git(repo, "submodule", "--quiet", "add", "../sub", "sub");
+      await git(repo, "commit", "--quiet", "-m", "add sub");
+    },
+  };
+
+const OBJECTS = `${path.sep}objects${path.sep}`;
+
+const filesWithPath = async (tree: string) => {
+  const entries = await readdir(tree, { recursive: true, withFileTypes: true });
+
+  const files = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .filter((file) => !file.includes(OBJECTS));
+
+  const texts = await Promise.all(
+    files.map(async (file) => await readFile(file, "utf-8"))
+  );
+
+  return files
+    .filter((_file, index) => texts[index].includes(tree))
+    .map((file) => path.relative(tree, file));
+};
+
+const buildTemplate = async (dir: string, name: TemplateName, git: Git) => {
+  const tree = path.join(dir, name);
+  const home = path.join(tree, "home");
+  await Promise.all(
+    ["plugin-data", "tern-config", ".local/state"].map(
+      async (sub) => await mkdir(path.join(home, sub), { recursive: true })
+    )
+  );
+  await mkdir(path.join(home, "tern-wt"), { mode: 0o700 });
+  await writeFile(path.join(home, ".gitconfig"), GIT_CONFIG);
+  await BUILDS[name](git, tree);
+  const files = await filesWithPath(tree);
+  await writeFile(path.join(dir, `${name}.paths.json`), JSON.stringify(files));
+};
+
+const build = async () => {
+  const dir = await mkdtemp(
+    path.join(await realpath(tmpdir()), "tern-wt-templates-")
+  );
+
+  const gitEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !LEAKY_ENV.test(key))
+  );
+
+  const execPath = await gitRunner("git", () => gitEnv)(".", "--exec-path");
+  const realGit = await realpath(path.join(execPath.trim(), "git"));
+  await mkdir(path.join(dir, "bin"));
+  await mkdir(path.join(dir, "stubs"));
+  await symlink(realGit, path.join(dir, "bin", "git"));
+  await Promise.all(
+    FAKES.map(async (name) => {
+      const stub = path.join(dir, "stubs", name);
+      await writeFile(
+        stub,
+        `#!/bin/sh\necho "${name}: no fake" >&2\nexit 127\n`
+      );
+      await chmod(stub, 0o755);
+    })
+  );
+  await writeFile(path.join(dir, "gitconfig"), GIT_CONFIG);
+
+  const env = {
+    ...gitEnv,
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_GLOBAL: path.join(dir, "gitconfig"),
+    GIT_CONFIG_KEY_0: "init.templateDir",
+    GIT_CONFIG_NOSYSTEM: "1",
+    GIT_CONFIG_VALUE_0: "",
+  };
+
+  const git = gitRunner(realGit, () => env);
+  const names: TemplateName[] = ["plain", "origin", "submodule", "checkout"];
+  await Promise.all(
+    names.map(async (name) => {
+      await buildTemplate(dir, name, git);
+    })
+  );
+
+  return dir;
+};
+
+/**
+ * Builds the templates one time for the run (Vitest runs the global setup of the root config one time for all projects) and deletes them at the end.
+ *
+ * @param project - The test project that gets the folder of the templates.
+ * @returns The teardown that deletes the templates.
+ */
+export default async function setup(project: TestProject) {
+  const dir = await build();
+  project.provide("templates", dir);
+
+  return async () => {
+    await rm(dir, { force: true, recursive: true });
+  };
+}
