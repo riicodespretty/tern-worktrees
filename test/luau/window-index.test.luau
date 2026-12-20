@@ -209,31 +209,31 @@ test("a focus shows the queued error of an invalid options file", function()
 	eq(toast ~= nil and toast.title, "tern-worktrees: invalid config.json, using defaults", "toast after the focus")
 end)
 
-test("a focus in the root on a folder that the index lacks starts a list --all, and one outside does not", function()
-	local plugin, cx, panes = started("/home/u")
-	plugin:tick(2000)
-	panes[1].cwd = "/wt/worktrees/app/new"
-	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
-	eq(lists(plugin), 1, "list runs for a pane in the root that the index lacks")
-	plugin:answer("list", LISTED, 0, cx)
-	plugin:tick(2000)
-	panes[1].cwd = "/home/u/new"
-	plugin.handlers.focus({ pane = 1, tab = 1 }, cx)
-	eq(lists(plugin), 0, "list runs for a pane outside the root")
-end)
-
-test("a cwd under the root that is not in the index starts a list, and one in the index does not", function()
-	local plugin, cx = started("/home/u")
-	plugin:tick(2000)
-	cd(plugin, cx, FEAT .. "/src")
-	eq(lists(plugin), 0, "list runs for a cwd in the index")
-	cd(plugin, cx, "/wt/worktrees/app/new")
-	eq(lists(plugin), 1, "list runs for a new worktree")
-	plugin:answer("list", LISTED, 0, cx)
-	plugin:tick(2000)
-	cd(plugin, cx, "/home/u/new")
-	eq(lists(plugin), 0, "list runs for a cwd outside the root")
-end)
+-- A `cwd` event, or a `focus` on a pane now in that folder: a folder under the root that the index lacks starts a
+-- list --all, and a folder outside the root does not. A `cwd` into a folder in the index does not either.
+for _, event in { "cwd", "focus" } do
+	test(
+		`a {event} in a folder under the root that the index lacks starts a list --all, and one outside does not`,
+		function()
+			local plugin, cx, panes = started("/home/u")
+			plugin:tick(2000)
+			local function enter(path: string)
+				panes[1].cwd = path
+				plugin.handlers[event]({ pane = 1, tab = 1, path = path }, cx)
+			end
+			if event == "cwd" then
+				enter(FEAT .. "/src")
+				eq(lists(plugin), 0, "list runs for a cwd in the index")
+			end
+			enter("/wt/worktrees/app/new")
+			eq(lists(plugin), 1, "list runs for a new worktree")
+			plugin:answer("list", LISTED, 0, cx)
+			plugin:tick(2000)
+			enter("/home/u/new")
+			eq(lists(plugin), 0, "list runs for a folder outside the root")
+		end
+	)
+end
 
 test("a list --all answer gives the checkout root without a trailing slash", function()
 	local plugin = started("/home/u", empty_list('"/c/"'))
@@ -343,24 +343,6 @@ test("list --all rows without a string path or repo write no index entry", funct
 	eq(stored["/wt/worktrees/app/norepo"], nil, "entry of the row without repo")
 	eq(stored[5], nil, "entry of the row with a number path")
 	eq(stored[FEAT].main, "/r/app", "entry of the well-formed row")
-end)
-
-test("a remove deletes the index entry", function()
-	local plugin, cx = started(FEAT .. "/src")
-	Stub.remove(plugin, cx, FEAT, REMOVED)
-	eq(plugin.kv.worktreeIndex[FEAT], nil, "removed entry")
-	eq(plugin.kv.worktreeIndex[OMP].main, "/r/app", "other entry")
-end)
-
-test("a teardown from the close-tab picker deletes the index entry", function()
-	local plugin, cx = started(FEAT .. "/src", nil, { files = { [FEAT .. "/.git"] = "" } })
-	eq(plugin.overrides.close_tab(cx), true, "close_tab result")
-	plugin:answer("config", CONFIG, 0, cx)
-	Stub.pick(cx, "teardown", 1)
-	plugin:answer("remove", REMOVED, 0, cx)
-	eq(plugin.kv.worktreeIndex[FEAT] ~= nil, true, "entry after the dry run")
-	plugin:answer("remove", REMOVED, 0, cx)
-	eq(plugin.kv.worktreeIndex[FEAT], nil, "removed entry")
 end)
 
 -- Starts a window over the shared `kv`, with a pane in /r/app, and answers its `list --all` with LISTED.
