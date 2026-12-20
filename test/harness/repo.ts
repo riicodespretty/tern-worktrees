@@ -116,11 +116,13 @@ export const copyTemplate = async (template: TemplateName) => {
     })
   );
   const home = path.join(dir, "home");
-  const leaky = Object.keys(process.env).filter((name) => LEAKY_ENV.test(name));
+
+  const leaky = Object.keys(process.env).filter(
+    (name) => LEAKY_ENV.test(name) && name !== "GIT_CEILING_DIRECTORIES"
+  );
 
   const env = {
     ...Object.fromEntries(leaky.map((name) => [name, undefined])),
-    GIT_CEILING_DIRECTORIES: path.dirname(process.cwd()),
     GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
     GIT_EXEC_PATH: path.join(templates, "git-core"),
     GIT_CONFIG_NOSYSTEM: "1",

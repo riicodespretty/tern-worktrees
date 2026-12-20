@@ -11,6 +11,8 @@ import { afterEach, vi } from "vite-plus/test";
 import { FAKES, gitRunner, ovnfsNew } from "./global-setup.ts";
 import type { FakeName } from "./global-setup.ts";
 
+process.env.GIT_CEILING_DIRECTORIES = path.dirname(process.cwd());
+
 const state = vi.hoisted(() => {
   const initial: HarnessState = {
     active: false,
