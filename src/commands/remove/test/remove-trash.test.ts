@@ -144,6 +144,46 @@ describe("remove: the trash folder", () => {
     });
   });
 
+  it("puts on the branch a commit that lands on the detached HEAD before the move, removes the worktree, and keeps the branch", async () => {
+    const dir = await add();
+    before("move", () => {
+      execFileSync("/usr/bin/git", [
+        "-C",
+        dir,
+        "commit",
+        "-q",
+        "--allow-empty",
+        "-m",
+        "late",
+      ]);
+    });
+
+    await expect(remove(dir)).resolves.toStrictEqual(
+      removed({
+        branchDeleted: false,
+        branchKept: "not_deleted",
+        warnings: [
+          `branch ${BRANCH} not deleted: it moved during the teardown`,
+        ],
+      })
+    );
+    await settle();
+
+    const log = await repo.git("log", "-1", "--format=%s", BRANCH);
+
+    expect({
+      exists: existsSync(dir),
+      listed: await listed(),
+      log: log.trim(),
+      trash: readdirSync(trash()),
+    }).toStrictEqual({
+      exists: false,
+      listed: [`worktree ${repo.root}`],
+      log: "late",
+      trash: [],
+    });
+  });
+
   it.each([
     [
       "a link to a different folder",

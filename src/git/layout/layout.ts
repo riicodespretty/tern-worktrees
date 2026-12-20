@@ -155,19 +155,26 @@ export const linkedGitDirOf = (dir: string) => {
 };
 
 /**
- * The main checkout of the linked worktree with the top `dir`, read from its `.git` file and the `commondir` file of its git folder with no
- * process, or null when `dir` is not the top of a linked worktree of a main checkout. It gives what {@link checkoutAt} gives for a `linked` role.
+ * The git folder and the main checkout of the linked worktree with the top `dir`, read from its `.git` file and the `commondir` file of its
+ * git folder with no process, or null when `dir` is not the top of a linked worktree of a main checkout. `main` is what {@link checkoutAt}
+ * gives for a `linked` role.
  */
-export const linkedMainOf = (dir: string) => {
-  const absolute = linkedGitDirOf(dir);
+export const linkedOf = (dir: string) => {
+  const gitDir = linkedGitDirOf(dir);
 
-  if (absolute === null) {
+  if (gitDir === null) {
     return null;
   }
 
-  const common = readText(path.join(absolute, "commondir"));
+  const common = readText(path.join(gitDir, "commondir"));
 
-  return common === null
-    ? null
-    : aboveGitFolder(path.resolve(realpathSync(absolute), common.trim()));
+  const main =
+    common === null
+      ? null
+      : aboveGitFolder(path.resolve(realpathSync(gitDir), common.trim()));
+
+  return main === null ? null : { gitDir, main };
 };
+
+/** The `main` of {@link linkedOf}, or null. */
+export const linkedMainOf = (dir: string) => linkedOf(dir)?.main ?? null;

@@ -38,14 +38,24 @@ export type BranchStep =
 
 /**
  * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal.
- * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry`, and when it finds
- * some, runs `back` (the move back and the branch back on `HEAD`), then `refuse` (the fallback, where git refuses changes) when it found
- * changes. `sweep` removes the folders of the trash folder in the background once the removal is done.
+ * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry` and its `HEAD`
+ * (the file `headFile`).
+ * When it finds work, it runs `back` (the move back and the branch back on `HEAD`). When `HEAD` is no longer `tip` (null for a detached
+ * worktree), a commit was made on the detached `HEAD`: it runs `adopt`, not `back`, which also moves the branch from `tip` to that commit.
+ * Then it runs `refuse` (the fallback, `git worktree remove`): git refuses changes, and removes a worktree that has only the new commit.
+ * `sweep` removes the folders of the trash folder in the background once the removal is done.
  */
 export interface RemovePlan {
   plan: Plan<RemoveResult>;
   branch: BranchStep;
-  check: { entry: string; back: Step[]; refuse: Step[] } | null;
+  check: {
+    entry: string;
+    headFile: string;
+    tip: string | null;
+    back: Step[];
+    adopt: Step[];
+    refuse: Step[];
+  } | null;
   sweep: BackgroundStep[];
 }
 
@@ -102,6 +112,31 @@ const branchStep = (config: Config, facts: RemoveFacts, warnings: string[]) => {
 const git = (args: string[]) =>
   ({ args, code: "git_failed", tool: "git" }) satisfies Step;
 
+const branchSteps = (
+  target: string,
+  branch: string | null,
+  tip: string | null
+) => {
+  if (branch === null || tip === null) {
+    return { advance: [], attach: [], detach: [], head: null };
+  }
+
+  const ref = `refs/heads/${branch}`;
+  const attach = git(["-C", target, "symbolic-ref", "HEAD", ref]);
+
+  const detach: Step = {
+    ...git(["-C", target, "update-ref", "--no-deref", "HEAD", tip, tip]),
+    undo: attach,
+  };
+
+  return {
+    advance: [git(["-C", target, "update-ref", ref, "HEAD", tip])],
+    attach: [attach],
+    detach: [detach],
+    head: tip,
+  };
+};
+
 const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
   const { branch, located, target, tip, trash } = facts;
   const none = { background: [], check: null, sweep: [] };
@@ -143,29 +178,7 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
     },
   };
 
-  const detach =
-    branch === null || tip === null
-      ? []
-      : [
-          {
-            ...git([
-              "-C",
-              target,
-              "update-ref",
-              "--no-deref",
-              "HEAD",
-              tip,
-              tip,
-            ]),
-            undo: git([
-              "-C",
-              target,
-              "symbolic-ref",
-              "HEAD",
-              `refs/heads/${branch}`,
-            ]),
-          },
-        ];
+  const { advance, attach, detach, head } = branchSteps(target, branch, tip);
 
   const entries = trashable
     ? [...trash.entries, trash.next]
@@ -192,14 +205,18 @@ const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
     return { ...none, fallback: null, steps: [remove], sweep };
   }
 
-  const back = [
-    git(["-C", root, "worktree", "move", trash.next, target]),
-    ...detach.map((step) => step.undo),
-  ];
+  const moveBack = git(["-C", root, "worktree", "move", trash.next, target]);
 
   return {
     background: [],
-    check: { back, entry: trash.next, refuse: [remove] },
+    check: {
+      adopt: [moveBack, ...advance, ...attach],
+      back: [moveBack, ...attach],
+      entry: trash.next,
+      headFile: path.join(located.gitDir, "HEAD"),
+      refuse: [remove],
+      tip: head,
+    },
     fallback: [remove],
     steps: [
       ...detach,

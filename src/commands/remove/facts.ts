@@ -17,8 +17,7 @@ import { CliError, allDone } from "@/core/proc/proc.ts";
 import { commitIfAny, gitAt, headOf, isAncestor } from "@/git/git.ts";
 import {
   checkoutAt,
-  linkedGitDirOf,
-  linkedMainOf,
+  linkedOf,
   requireCheckoutAt,
 } from "@/git/layout/layout.ts";
 import { isTrashName } from "@/git/worktrees/worktrees.ts";
@@ -45,7 +44,7 @@ export interface RemoveArgs {
 
 /** The managed worktree to remove: a linked worktree of the main checkout `root`, or the ovnfs checkout `name` of `root`. */
 export type Located =
-  | { kind: "linked"; root: string; gitDir: string | null }
+  | { kind: "linked"; root: string; gitDir: string }
   | { kind: "checkout"; root: string; bin: string; name: string };
 
 /**
@@ -79,9 +78,9 @@ export interface RemoveFacts {
 export type Trash = { dir: string; entries: string[]; next: string } | null;
 
 const locateLinked = async (wtRoot: WorktreeRoot, target: string) => {
-  const root = linkedMainOf(target);
+  const linked = linkedOf(target);
 
-  if (root === null) {
+  if (linked === null) {
     const checkout = await requireCheckoutAt(target);
 
     throw new CliError(
@@ -90,6 +89,7 @@ const locateLinked = async (wtRoot: WorktreeRoot, target: string) => {
     );
   }
 
+  const root = linked.main;
   const owner = worktreeOwner(wtRoot, root, target);
 
   if (owner !== "tern") {
@@ -103,7 +103,7 @@ const locateLinked = async (wtRoot: WorktreeRoot, target: string) => {
   }
 
   const located: Located = {
-    gitDir: linkedGitDirOf(target),
+    gitDir: linked.gitDir,
     kind: "linked",
     root,
   };

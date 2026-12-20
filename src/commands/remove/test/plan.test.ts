@@ -101,8 +101,9 @@ const outcome = ({
       ...plan.background.map((step) => `background ${text(step)}`),
       ...(check
         ? [
-            `check ${check.entry}`,
+            `check ${check.entry} ${check.headFile} tip ${check.tip}`,
             ...check.back.map((step) => `back ${line(step)}`),
+            ...check.adopt.map((step) => `adopt ${line(step)}`),
             ...check.refuse.map((step) => `refuse ${line(step)}`),
           ]
         : []),
@@ -127,9 +128,12 @@ const sweep = (entry: string) =>
   `sweep (/w/.trash) git --git-dir ${entry}/.git -c status.showUntrackedFiles=all worktree remove ${entry}`;
 
 const CHECK = [
-  "check /w/.trash/n",
+  "check /w/.trash/n /r/.git/worktrees/b/HEAD tip c1",
   "back git -C /r worktree move /w/.trash/n /w/r/b",
   "back git -C /w/r/b symbolic-ref HEAD refs/heads/b",
+  "adopt git -C /r worktree move /w/.trash/n /w/r/b",
+  "adopt git -C /w/r/b update-ref refs/heads/b HEAD c1",
+  "adopt git -C /w/r/b symbolic-ref HEAD refs/heads/b",
   `refuse ${REMOVE}`,
 ];
 
@@ -257,8 +261,9 @@ const ROWS: [string, Row, unknown][] = [
     [
       MOVE,
       `fallback ${REMOVE}`,
-      "check /w/.trash/n",
+      "check /w/.trash/n /r/.git/worktrees/b/HEAD tip null",
       "back git -C /r worktree move /w/.trash/n /w/r/b",
+      "adopt git -C /r worktree move /w/.trash/n /w/r/b",
       `refuse ${REMOVE}`,
       sweep("/w/.trash/n"),
       "branch keep null",

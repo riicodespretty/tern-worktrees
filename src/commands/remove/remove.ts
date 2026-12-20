@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
@@ -168,7 +174,7 @@ const settle = async (
 const applyBranch = async (
   { branch, located }: RemoveFacts,
   step: Settled["step"],
-  tipRead: Promise<string | null> | null,
+  tipRead: string | Promise<string | null> | null,
   warnings: string[]
 ) => {
   if (step.kind === "keep") {
@@ -203,31 +209,42 @@ const planOf = (steps: Step[], background: BackgroundStep[] = []) => ({
 });
 
 const confirmClean = async (
-  facts: RemoveFacts,
-  { back, entry, refuse }: NonNullable<RemovePlan["check"]>,
+  { located, target }: RemoveFacts,
+  {
+    adopt,
+    back,
+    entry,
+    headFile,
+    refuse,
+    tip,
+  }: NonNullable<RemovePlan["check"]>,
   rebuildable: readonly string[]
 ) => {
   const work = await readWork(
     entry,
     { removing: "linked" },
-    facts.located.root,
+    located.root,
     rebuildable,
     false
   );
 
-  const lost = lostWork(facts.target, "removing", work);
+  const head = readFileSync(headFile, "utf-8").trim();
+  const moved = tip !== null && head !== tip;
+  const lost = lostWork(target, "removing", work);
 
-  if (!lost) {
-    return;
+  if (!lost && !moved) {
+    return null;
   }
 
-  await runPlan(planOf(back));
+  await runPlan(planOf(moved ? adopt : back));
 
-  if (work.changes.length === 0) {
+  if (lost && work.changes.length === 0) {
     throw lost;
   }
 
   await runPlan(planOf(refuse));
+
+  return head;
 };
 
 const tearDown = async (
@@ -274,13 +291,17 @@ const tearDown = async (
         ? commitIfAny(located.root, `refs/heads/${facts.branch}`)
         : null;
 
-    if (check && used === "steps") {
-      await confirmClean(facts, check, rebuildable);
-    }
+    const adopted =
+      check && used === "steps"
+        ? await confirmClean(facts, check, rebuildable)
+        : null;
 
     await runPlan(planOf([], sweep));
 
-    return { closedBlocks: await closeTabs(facts.tabs, warnings), tipRead };
+    return {
+      closedBlocks: await closeTabs(facts.tabs, warnings),
+      tipRead: adopted ?? tipRead,
+    };
   };
 
   const [{ closedBlocks, tipRead }, late] = await Promise.all([
@@ -314,7 +335,9 @@ const tearDown = async (
  * A linked worktree moves to the trash folder of the worktree root, and a background `git worktree remove` deletes it, or
  * `git worktree remove` runs at once (see {@link planRemove}). After the move, `remove` reads the work to lose of the moved folder again:
  * work written after the first read moves the folder back with its branch on `HEAD`, and gives the refusal of `git worktree remove` for
- * changes, or `dirty_worktree` for a hard-to-rebuild ignored file. Nothing starts in the background before that check passes. `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
+ * changes, or `dirty_worktree` for a hard-to-rebuild ignored file. A commit made on the detached `HEAD` before the move also moves the
+ * folder back: the branch moves to it, `git worktree remove` removes the folder, and the branch stays as `not_deleted`, as for a branch
+ * that moved during the teardown. Nothing starts in the background before that check passes. `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
  * record when git fails or keeps it. A checkout asks the network about its branch before `ovnfs rm --force <name>`, because the merge check
  * reads the checkout. Then `remove` closes the tabs, asks the network about the branch of a linked worktree, and deletes the branch when it
  * still points at the tip that the check tested.
