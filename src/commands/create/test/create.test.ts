@@ -167,6 +167,27 @@ describe("create", () => {
     expect(existsSync(pool())).toBeFalsy();
   });
 
+  it.each([
+    ["a new branch", "p", ["--new"], "origin/main"],
+    ["a branch only on origin", "feature/x", [], "origin/feature/x"],
+  ])(
+    "claims a pool at the start commit of %s with no switch, and gives the upstream of git switch",
+    async (_name, branch, flags, upstream) => {
+      await repo.git("push", "-q", "origin", "HEAD:refs/heads/feature/x");
+      await repo.cli("warm", "--repo", repo.root);
+      spawned().length = 0;
+      await create("--branch", branch, ...flags);
+      expect(gitCalls("switch")).toStrictEqual([]);
+      await expect(
+        branchOf(wt(branch.replace("/", "-")))
+      ).resolves.toStrictEqual({
+        commit: await at(repo.root, "rev-parse", upstream),
+        head: branch,
+        upstream,
+      });
+    }
+  );
+
   it("makes the pool again with the background warm after a claim", async () => {
     await repo.cli("warm", "--repo", repo.root);
     await create("--branch", "p", "--new");
@@ -177,13 +198,18 @@ describe("create", () => {
   });
 
   it.each([
-    ["the move fails", "move"],
-    ["the switch fails", "switch"],
-    ["warm holds the worktree lock", "lock"],
+    ["the move fails", "move", "ready"],
+    ["the branch step fails", "symbolic-ref", "ready"],
+    ["the switch of an older pool fails", "switch", "updated"],
+    ["warm holds the worktree lock", "lock", "ready"],
   ])(
     "falls back to git worktree add when %s, and keeps the pool",
-    async (_name, word) => {
+    async (_name, word, reason) => {
       await repo.cli("warm", "--repo", repo.root);
+
+      if (reason === "updated") {
+        await pushCommit();
+      }
 
       if (word === "lock") {
         await repo.git("worktree", "lock", pool());
@@ -199,9 +225,7 @@ describe("create", () => {
       ).resolves.toBe("p");
       await expect(
         repo.cli("warm", "--repo", repo.root)
-      ).resolves.toMatchObject({
-        json: { reason: "ready" },
-      });
+      ).resolves.toMatchObject({ json: { reason } });
     }
   );
 

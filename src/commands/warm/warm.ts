@@ -96,6 +96,7 @@ export const run = async (args: string[]) => {
       pool,
       commit,
     ]);
+    await gitAt(pool).run(["update-index", "-q", "--refresh"]);
     await git.must(["worktree", "unlock", pool]);
 
     return warmed(pool, "created");

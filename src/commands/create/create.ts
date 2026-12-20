@@ -24,6 +24,7 @@ import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { runPlan } from "@/core/plan.ts";
 import type { Step } from "@/core/plan.ts";
 import { badArgs } from "@/core/proc/proc.ts";
+import { commitOf } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import { issueStart, recordIssue } from "@/github/issue.ts";
 import { ompWorktreeAdd } from "@/omp/omp.ts";
@@ -31,8 +32,13 @@ import {
   finishLeft,
   holdCheckout,
   openCheckoutThen,
+  processStart,
 } from "@/ovnfs/checkout-place.ts";
-import { knownCheckouts, listCheckouts } from "@/ovnfs/ovnfs.ts";
+import {
+  checkoutBackend,
+  knownCheckouts,
+  listCheckouts,
+} from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 import { relocate } from "@/worktree/relocate.ts";
 
@@ -142,62 +148,72 @@ const addWithOmp = async (
 const placeCheckout = async (
   facts: CreateFacts,
   created: Extract<CreatePlan, { via: "checkout" }>,
-  warnings: string[]
+  warnings: string[],
+  lockStart: Promise<string | null>
 ) =>
-  await holdCheckout(created.name, async (name) => {
-    const { root, target } = facts;
-    const checkouts = await listCheckouts(created.bin);
-    const managed = await readManaged(checkouts, root);
-    const fresh = { ...facts, checkouts, managed };
-    const again = planCheckout(fresh, created.bin, []);
+  await holdCheckout(
+    created.name,
+    async (name) => {
+      const { root, target } = facts;
+      const checkouts = await listCheckouts(created.bin);
+      const managed = await readManaged(checkouts, root);
+      const fresh = { ...facts, checkouts, managed };
+      const again = planCheckout(fresh, created.bin, []);
 
-    if (again.via === "reuse") {
-      return again.placed;
-    }
+      if (again.via === "reuse") {
+        return again.placed;
+      }
 
-    const { left, spec } = again;
+      const { left, spec } = again;
 
-    const step = async (dir: string) => {
-      await runPlan(only([branchStep(target, spec, dir)]));
-    };
+      const step = async (dir: string) => {
+        await runPlan(only([branchStep(target, spec, dir)]));
+      };
 
-    const place = {
-      branch: target.branch,
-      isNew: target.isNew,
-      ownFetch: target.forkPr !== null,
-      start: spec.start,
-    };
-
-    const placed = (dir: string) =>
-      ({
+      const place = {
         branch: target.branch,
-        carried: [],
-        kind: "checkout",
-        owner: "tern",
-        path: dir,
-        status: "created",
-      }) satisfies Placed;
+        isNew: target.isNew,
+        ownFetch: target.forkPr !== null,
+        start: spec.start,
+      };
 
-    if (left === null) {
-      return placed(
-        await openCheckoutThen(created.bin, root, name, spec.start, step)
-      );
-    }
+      const placed = (dir: string) =>
+        ({
+          branch: target.branch,
+          carried: [],
+          kind: "checkout",
+          owner: "tern",
+          path: dir,
+          status: "created",
+        }) satisfies Placed;
 
-    warnings.push(...(await finishLeft(root, left, place, step)));
+      if (left === null) {
+        const commit =
+          facts.refCommits.get(spec.start) ??
+          (await commitOf(root, spec.start));
 
-    return placed(left);
-  });
+        return placed(
+          await openCheckoutThen(created.bin, root, name, commit, step)
+        );
+      }
+
+      warnings.push(...(await finishLeft(root, left, place, step)));
+
+      return placed(left);
+    },
+    lockStart
+  );
 
 const placeNew = async (
   facts: CreateFacts,
   created: Exclude<CreatePlan, { via: "reuse" | "relocate" }>,
-  warnings: string[]
+  warnings: string[],
+  lockStart: Promise<string | null>
 ) => {
   await runPlan(only(created.prune));
 
   if (created.via === "checkout") {
-    return await placeCheckout(facts, created, warnings);
+    return await placeCheckout(facts, created, warnings, lockStart);
   }
 
   makeTernWtHome(facts.target.path);
@@ -218,7 +234,8 @@ const place = async (
   facts: CreateFacts,
   created: CreatePlan,
   config: Config,
-  warnings: string[]
+  warnings: string[],
+  lockStart: Promise<string | null>
 ) => {
   if (created.via === "reuse") {
     return created.placed;
@@ -244,7 +261,7 @@ const place = async (
     return { ...created.placed, carried: relocated.carried };
   }
 
-  const placed = await placeNew(facts, created, warnings);
+  const placed = await placeNew(facts, created, warnings, lockStart);
 
   if (placed.status === "created") {
     warnings.push(...(await updateSubmodules(facts.root, placed.path)));
@@ -265,6 +282,10 @@ const place = async (
 export const run = async (args: string[]) => {
   const options = parse(args);
   const config = loadConfig();
+
+  const lockStart =
+    checkoutBackend(config) === null ? Promise.resolve(null) : processStart();
+
   let listing: Promise<OvnfsCheckout[]> | undefined;
 
   const loadCheckouts = async () => {
@@ -285,7 +306,7 @@ export const run = async (args: string[]) => {
   const facts = await gatherCreate({ repo, source }, config, loadCheckouts);
   const created = planCreate({ relocate: options.relocate }, config, facts);
   const warnings = [...(start?.warnings ?? []), ...facts.warnings];
-  const placed = await place(facts, created, config, warnings);
+  const placed = await place(facts, created, config, warnings, lockStart);
 
   const issued =
     "issue" in source

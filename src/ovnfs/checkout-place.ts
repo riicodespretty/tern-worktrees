@@ -33,6 +33,9 @@ const startOf = async (pid: string) => {
   return result.status === 0 ? result.stdout.trim() : null;
 };
 
+/** The start time of this process as `ps -o lstart=` gives it, or null. A lock holds it after the process id. */
+export const processStart = async () => await startOf(String(process.pid));
+
 const liveHolder = async (text: string) => {
   const [pid, start] = text.split("\n");
 
@@ -240,14 +243,16 @@ const lockFolder = () => {
  *
  * @param name - The name of the checkout to lock.
  * @param work - The work that runs while this process holds the lock.
+ * @param ownStart - The start time of this process ({@link processStart}), so a caller can read it before it needs the lock.
  * @returns The value that `work` gives.
  */
 export const holdCheckout = async <T>(
   name: string,
-  work: (name: string) => Promise<T>
+  work: (name: string) => Promise<T>,
+  ownStart = processStart()
 ) => {
   const file = path.join(lockFolder(), `${name}.lock`);
-  const own = `${process.pid}\n${await startOf(String(process.pid))}`;
+  const own = `${process.pid}\n${await ownStart}`;
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, own);
 
@@ -268,7 +273,7 @@ const withRecovery = (failed: CliError, detail: string) =>
   new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
 
 /**
- * Opens the checkout `name` of `main` at the commit of the ref `start` of `main` with {@link openCheckout}, then runs `step` in it, and gives
+ * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it, and gives
  * the path of the checkout. When `step` throws, it removes the checkout with {@link removeCheckout} and throws the error of `step`. When the
  * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
  * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. A different error stays as it is.
@@ -276,7 +281,7 @@ const withRecovery = (failed: CliError, detail: string) =>
  * @param bin - The path of the ovnfs program.
  * @param main - The directory of the main checkout.
  * @param name - The name of the new checkout.
- * @param start - The ref of the main checkout that the checkout opens at.
+ * @param commit - The commit that the checkout opens at.
  * @param step - The work that runs in the new checkout.
  * @returns The path of the new checkout.
  */
@@ -284,10 +289,10 @@ export const openCheckoutThen = async (
   bin: string,
   main: string,
   name: string,
-  start: string,
+  commit: string,
   step: (dir: string) => Promise<void>
 ) => {
-  const dir = await openCheckout(bin, main, name, await commitOf(main, start));
+  const dir = await openCheckout(bin, main, name, commit);
 
   try {
     await step(dir);

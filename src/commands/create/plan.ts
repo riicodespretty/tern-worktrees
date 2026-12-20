@@ -195,9 +195,39 @@ const assertPlaceable = (facts: CreateFacts) => {
   }
 };
 
+const claimSteps = (
+  facts: CreateFacts,
+  pool: { head: string | null; path: string },
+  spec: AddSpec
+) => {
+  const { root, target } = facts;
+  const claim = gitStep(root, ["worktree", "move", pool.path, target.path]);
+  const undo = gitStep(root, ["worktree", "move", target.path, pool.path]);
+  const name = spec.newBranch;
+
+  if (
+    name === null ||
+    pool.head === null ||
+    facts.refCommits.get(spec.start) !== pool.head
+  ) {
+    return [{ ...claim, undo }, branchStep(target, spec, target.path)];
+  }
+
+  const track = spec.track ? ["--track"] : [];
+
+  return [
+    { ...claim, undo },
+    {
+      ...gitStep(target.path, ["branch", ...track, name, spec.start]),
+      undo: gitStep(root, ["branch", "-D", name]),
+    },
+    gitStep(target.path, ["symbolic-ref", "HEAD", `refs/heads/${name}`]),
+  ];
+};
+
 const linkedPlan = (
   facts: CreateFacts,
-  pool: string | null,
+  pool: CreateFacts["pool"],
   background: Step[]
 ) => {
   const { root, target } = facts;
@@ -235,14 +265,11 @@ const linkedPlan = (
     } satisfies Plan<Placed>;
   }
 
-  const claim = gitStep(root, ["worktree", "move", pool, target.path]);
-  const undo = gitStep(root, ["worktree", "move", target.path, pool]);
-
   return {
     background,
     result,
     fallback: [added],
-    steps: [{ ...claim, undo }, branch],
+    steps: claimSteps(facts, pool, spec),
   } satisfies Plan<Placed>;
 };
 

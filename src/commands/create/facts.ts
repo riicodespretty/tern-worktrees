@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import type { Config } from "@/config/config.ts";
@@ -67,7 +67,8 @@ export interface ManagedCheckout {
 /**
  * Each read that the plan of `create` uses. `clone` is the omp binary in omp clone mode, else null. `ovnfs` is the ovnfs binary when ovnfs makes
  * the worktrees, else null, and `managed` lists its managed checkouts. `defaultBranch` is the error of its read when `create` cannot read
- * it. `ompPrHeadRef` is null when the key is not set or cannot be read. `pool` is the pool worktree of the repository, or null.
+ * it. `ompPrHeadRef` is null when the key is not set or cannot be read. `pool` is the pool worktree of the repository with its detached HEAD, or null. `refCommits` maps
+ * `origin/<branch>`, the branch of `origin/HEAD` as `origin/<name>`, and the branch of each worktree in the worktree list to their commits.
  */
 export interface CreateFacts {
   checkouts: OvnfsCheckout[];
@@ -81,7 +82,8 @@ export interface CreateFacts {
   ompPrHeadRef: string | null;
   origin: Origin;
   ovnfs: string | null;
-  pool: string | null;
+  pool: { head: string | null; path: string } | null;
+  refCommits: ReadonlyMap<string, string>;
   remote: boolean;
   root: string;
   target: Target;
@@ -103,27 +105,56 @@ const readRefs = async (dir: string, branch: string) => {
   const remote = `${ORIGIN_REFS}${branch}`;
   const head = `${ORIGIN_REFS}HEAD`;
 
-  const output = await gitAt(dir).run([
-    "for-each-ref",
-    "--format=%(refname) %(symref)",
-    local,
-    remote,
-    head,
+  const [output, validName] = await Promise.all([
+    gitAt(dir).run([
+      "for-each-ref",
+      "--format=%(refname) %(objectname) %(symref)",
+      local,
+      remote,
+      head,
+    ]),
+    gitAt(dir).ok(["check-ref-format", "--branch", branch]),
   ]);
 
   const refs = new Map(
     lines(output.stdout).map((line) => {
-      const [name, symref] = line.split(" ");
+      const [name, commit, symref] = line.split(" ");
 
-      return [name, symref.slice(ORIGIN_REFS.length)];
+      return [name, { commit, symref: symref.slice(ORIGIN_REFS.length) }];
     })
   );
 
+  const originHead = refs.get(head);
+  const onOrigin = refs.get(remote);
+  const commits = new Map<string, string>();
+
+  if (onOrigin !== undefined) {
+    commits.set(`origin/${branch}`, onOrigin.commit);
+  }
+
+  if (originHead !== undefined) {
+    commits.set(`origin/${originHead.symref}`, originHead.commit);
+  }
+
   return {
     local: refs.has(local),
-    originHead: refs.get(head) ?? "",
+    originHead: originHead?.symref ?? "",
     remote: refs.has(remote),
+    commits,
+    validName,
   };
+};
+
+const poolHead = (pool: string) => {
+  try {
+    const gitFile = readFileSync(path.join(pool, ".git"), "utf-8");
+    const gitDir = path.resolve(pool, gitFile.slice("gitdir: ".length).trim());
+    const head = readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim();
+
+    return head.startsWith("ref: ") ? null : head;
+  } catch {
+    return null;
+  }
 };
 
 const isFresh = (file: string) => {
@@ -270,6 +301,21 @@ const readTarget = async (
         async () => await branchTarget(source, checkouts, config)
       );
 
+const startReads = (dir: string, named: string | null) => {
+  const reads = {
+    early: named === null ? null : readRefs(dir, named),
+    listing: gitAt(dir).run(["worktree", "list", "--porcelain", "-z"]),
+    located: locate(dir),
+    origin: readOrigin(dir),
+  };
+
+  for (const read of Object.values(reads)) {
+    void read?.catch(() => null);
+  }
+
+  return reads;
+};
+
 /**
  * Reads the facts of a `create` run, with the reads that do not depend on each other at the same time. For a `--branch` source, it fetches
  * `origin` only when the `FETCH_HEAD` of the repository is missing or older than {@link FETCH_FRESH_MS}. A pull request and an issue always
@@ -287,13 +333,15 @@ export const gatherCreate = async (
 ) => {
   const { source } = input;
   const ovnfs = checkoutBackend(config);
+  const named = "branch" in source ? source.branch : null;
+  const guessed = startReads(input.repo, named);
   const checkouts = await loadCheckouts();
   const dir = sourceDirOf(checkouts, input.repo);
-  const named = "branch" in source ? source.branch : null;
-  const early = named === null ? null : readRefs(dir, named);
-  const listing = gitAt(dir).run(["worktree", "list", "--porcelain", "-z"]);
-  const origin = readOrigin(dir);
-  const { commonDir, root } = await locate(dir);
+
+  const { early, listing, origin, located } =
+    dir === input.repo ? guessed : startReads(dir, named);
+
+  const { commonDir, root } = await located;
   const managed = ovnfs === null ? [] : readManaged(checkouts, root);
 
   const [wtRoot, probe, read] = await Promise.all([
@@ -325,18 +373,17 @@ export const gatherCreate = async (
     path: worktreePath(wtRoot, path.basename(root), base.branch),
   };
 
-  const [refs, validName, listed, managedRead, ompPrHeadRef] =
-    await Promise.all([
-      early === null || fetches ? readRefs(root, base.branch) : early,
-      gitAt(root).ok(["check-ref-format", "--branch", base.branch]),
-      listing,
-      managed,
-      readHeadRef(root, base.ompPrBranch),
-    ]);
+  const [refs, listed, managedRead, ompPrHeadRef] = await Promise.all([
+    early === null || fetches ? readRefs(root, base.branch) : early,
+    listing,
+    managed,
+    readHeadRef(root, base.ompPrBranch),
+  ]);
 
   const worktrees = listWorktrees(listed, root, wtRoot, target.path);
   const needsDefault = base.isNew || base.forkPr !== null;
   const pool = poolPath(wtRoot, root);
+  const pooled = linkedMainOf(pool) === root;
 
   return {
     checkouts,
@@ -346,7 +393,6 @@ export const gatherCreate = async (
     ovnfs,
     root,
     target,
-    validName,
     worktrees,
     wtRoot,
     clone: probe.settings?.clone === true ? probe.omp : null,
@@ -357,8 +403,15 @@ export const gatherCreate = async (
     local: refs.local,
     managed: managedRead,
     origin: read,
-    pool: linkedMainOf(pool) === root ? pool : null,
+    pool: pooled ? { head: poolHead(pool), path: pool } : null,
+    refCommits: new Map([
+      ...worktrees.flatMap(({ branch, head }) =>
+        branch === null ? [] : [[branch, head] as const]
+      ),
+      ...refs.commits,
+    ]),
     remote: refs.remote,
+    validName: refs.validName,
     targetTaken:
       lstatSync(target.path, { throwIfNoEntry: false }) !== undefined,
     warnings: [probe.warning, fetchWarning].filter((line) => line !== null),

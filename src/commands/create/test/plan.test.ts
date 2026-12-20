@@ -37,6 +37,10 @@ const BASE: CreateFacts = {
   origin: { github: null, present: true },
   ovnfs: null,
   pool: null,
+  refCommits: new Map([
+    ["origin/b", "c2"],
+    ["origin/main", "c1"],
+  ]),
   remote: false,
   root: "/r",
   target: {
@@ -148,8 +152,11 @@ const ADD = "step git -C /r worktree add -- /w/r/b b";
 const WARM = "background tern-wt warm --repo /r";
 const CREATED = "created tern linked b /w/r/b []";
 const NEW_START = "git -C /r worktree add -b b -- /w/r/b origin/main";
-const POOL = "/w/.pool/r";
-const CLAIM = `step git -C /r worktree move ${POOL} /w/r/b | undo git -C /r worktree move /w/r/b ${POOL}`;
+const POOL_DIR = "/w/.pool/r";
+const POOL = { head: "c0", path: POOL_DIR };
+const CLAIM = `step git -C /r worktree move ${POOL_DIR} /w/r/b | undo git -C /r worktree move /w/r/b ${POOL_DIR}`;
+const UNDO_BRANCH = "undo git -C /r branch -D b";
+const ON_B = "step git -C /w/r/b symbolic-ref HEAD refs/heads/b";
 const elsewhere = worktree({ owner: "tern" });
 const omp = worktree({ branch: "pr-7", owner: "omp", path: "/o/pr-7" });
 const samePr = { ompPrBranch: "pr-7", pr: "7" };
@@ -281,6 +288,60 @@ const ROWS: [string, Row, unknown][] = [
       CLAIM,
       "step git -C /w/r/b switch -c b origin/main",
       `fallback ${NEW_START}`,
+      WARM,
+      CREATED,
+    ],
+  ],
+  [
+    "a new branch with a pool at its start commit",
+    {
+      local: false,
+      pool: { head: "c1", path: POOL_DIR },
+      target: { isNew: true },
+    },
+    [
+      CLAIM,
+      `step git -C /w/r/b branch b origin/main | ${UNDO_BRANCH}`,
+      ON_B,
+      `fallback ${NEW_START}`,
+      WARM,
+      CREATED,
+    ],
+  ],
+  [
+    "an origin branch with a pool at its start commit",
+    { local: false, pool: { head: "c2", path: POOL_DIR }, remote: true },
+    [
+      CLAIM,
+      `step git -C /w/r/b branch --track b origin/b | ${UNDO_BRANCH}`,
+      ON_B,
+      "fallback git -C /r worktree add --track -b b -- /w/r/b origin/b",
+      WARM,
+      CREATED,
+    ],
+  ],
+  [
+    "a new branch with a pool that is not detached",
+    {
+      local: false,
+      pool: { head: null, path: POOL_DIR },
+      target: { isNew: true },
+    },
+    [
+      CLAIM,
+      "step git -C /w/r/b switch -c b origin/main",
+      `fallback ${NEW_START}`,
+      WARM,
+      CREATED,
+    ],
+  ],
+  [
+    "a local branch with a pool at its commit",
+    { pool: { head: "c2", path: POOL_DIR } },
+    [
+      CLAIM,
+      "step git -C /w/r/b switch b",
+      `fallback ${ADD.slice(5)}`,
       WARM,
       CREATED,
     ],
