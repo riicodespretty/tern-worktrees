@@ -296,10 +296,12 @@ describe("remove: the trash folder", () => {
           call[2]?.startsWith(trash())
         ).length,
         listed: await listed(),
+        moves: gitCalls("move").length,
         trash: readdirSync(trash()),
       }).toStrictEqual({
         branch: false,
         headReads: reads,
+        moves: 1,
         listed: [`worktree ${repo.root}`],
         trash: [],
       });
