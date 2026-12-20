@@ -110,7 +110,7 @@ runner.cases(
 		},
 	} :: { any },
 	function(case)
-		local run = if case.relocate ~= nil then relocated else picked
+		local run: (string, string?) -> (Stub.Harness, any) = if case.relocate ~= nil then relocated else picked
 		local _, cx = run(case.relocate or case.answer, case.branch)
 		case.toast.level = "error"
 		same(Stub.last(cx), case.toast, "toast")

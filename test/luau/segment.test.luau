@@ -130,7 +130,7 @@ runner.cases(
 			rows = { { FEAT, "feat", 2, "tern" } },
 			count = 0,
 		},
-	} :: { any },
+	} :: { { name: string, rows: { { any } }, count: number? } },
 	function(case)
 		local plugin, cx = started(listed({ { FEAT, "feat", 2, "tern" } }))
 		local before = plugin.refreshes

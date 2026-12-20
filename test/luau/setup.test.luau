@@ -71,8 +71,8 @@ test("with no prompt in 30 s, setup toasts the line and the Carly create replies
 		"setup toasts at 30 s"
 	)
 	same(
-		{ replies[1].setup.typed, replies[1].warnings[1] },
-		{ false, setup_warning("create-setup-no-prompt") },
+		{ replies[1].setup.typed, replies[1].warnings[1] } :: { any },
+		{ false, setup_warning("create-setup-no-prompt") } :: { any },
 		"reply"
 	)
 	plugin:tick(1000)
@@ -106,7 +106,7 @@ test("setup stops when the pane is gone, and the Carly create replies typed = fa
 	local shell = Stub.pane(cx, SHELL)
 	table.remove(panes, table.find(panes, shell))
 	plugin:tick(200)
-	same({ #replies, replies[1].setup.typed, #replies[1].warnings }, { 1, false, 0 }, "reply")
+	same({ #replies, replies[1].setup.typed, #replies[1].warnings } :: { any }, { 1, false, 0 } :: { any }, "reply")
 	shell.at_prompt = true
 	table.insert(panes, shell)
 	quiet(plugin, cx)
@@ -144,7 +144,11 @@ runner.cases({
 	},
 }, function(case)
 	local plugin, cx, replies = carly_create(case.opts)
-	same({ #replies, replies[1].setup.typed, replies[1].warnings[1] }, { 1, false, case.warning }, "reply")
+	same(
+		{ #replies, replies[1].setup.typed, replies[1].warnings[1] } :: { any },
+		{ 1, false, case.warning } :: { any },
+		"reply"
+	)
 	same(
 		Stub.setup_toasts(cx),
 		{ { level = "error", title = "Setup not run: " .. case.title, detail = LINE } },
