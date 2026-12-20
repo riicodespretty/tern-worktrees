@@ -62,7 +62,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
         include:
           - shard: 1
             mutate: "src/core/proc/**/*.ts,src/git/submodules/gitlinks/**/*.ts"
@@ -79,11 +79,11 @@ jobs:
           - shard: 7
             mutate: "src/commands/create/place/*.ts,src/tern/**/*.ts"
           - shard: 8
-            mutate: "src/commands/create/*.ts"
+            mutate: "src/commands/create/*.ts,src/worktree/own-commits/**/*.ts"
           - shard: 9
             mutate: "src/config/paths/**/*.ts,src/commands/branches/**/*.ts"
           - shard: 10
-            mutate: "src/core/repo-ref/*.ts,src/omp/**/*.ts"
+            mutate: "src/core/repo-ref/**/*.ts,src/omp/**/*.ts"
           - shard: 11
             mutate: "src/git/*.ts"
           - shard: 12
@@ -94,8 +94,6 @@ jobs:
             mutate: "src/github/**/*.ts"
           - shard: 15
             mutate: "src/git/submodules/*.ts,src/core/*.ts"
-          - shard: 16
-            mutate: "src/worktree/own-commits/**/*.ts,src/core/repo-ref/name-with-owner/**/*.ts"
     steps:
       - uses: actions/checkout@v7
 
