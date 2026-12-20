@@ -5,14 +5,8 @@ ls *.luau >/dev/null 2>&1 || exit 0
 
 fail=
 
-if [ ! -f types/tern.d.luau ]; then
-	mkdir -p types
-	curl -fsSL https://raw.githubusercontent.com/stencil-hq/tern/v1.0.0/app/tern-plugins/types/tern.d.luau -o types/tern.d.luau || {
-		rm -f types/tern.d.luau
-		echo "cannot get the Tern types" >&2
-		exit 1
-	}
-fi
+[ -f types/tern.d.luau ] || curl -fsSL --create-dirs -o types/tern.d.luau https://raw.githubusercontent.com/stencil-hq/tern/v1.0.0/app/tern-plugins/types/tern.d.luau ||
+	{ rm -f types/tern.d.luau && echo "cannot get the Tern types" >&2 && exit 1; }
 
 luau-lsp analyze --platform=standard --flag:LuauSolverV2=false --definitions=@tern=types/tern.d.luau *.luau lib/*.luau || fail=1
 

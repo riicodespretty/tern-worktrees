@@ -6,9 +6,6 @@ node_modules
 .vite-hooks/_
 .vitest/
 /types/
-/styles/Google/
-/styles/alex/
-/styles/proselint/
-/styles/write-good/
-/styles/neighbor/
-/styles/NoAnimalViolence/
+/styles/*
+!/styles/Simplify/
+!/styles/config/
