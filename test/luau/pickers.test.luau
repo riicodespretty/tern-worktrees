@@ -241,25 +241,12 @@ test("New branch creates the typed branch as one --branch=<name> argument", func
 	eq(plugin:pending_line("create"), Stub.argv("create-branch-new", { repo = REPO, branch = "-bad" }), "create argv")
 end)
 
-test(
-	"a create names the branch in a reusing or creating toast while it runs, and the main checkout in an opening one",
-	function()
-		for _, case in
-			{
-				{ id = "b:x", title = "Reusing worktree x…" },
-				{ id = "b:main", title = "Opening main checkout…" },
-				{ id = "pr:7", title = "Creating worktree fix-login…" },
-			}
-		do
-			local _, cx = open_branch_picker()
-			Stub.pick(cx, case.id, 1)
-			eq(Stub.last(cx).title, case.title, case.id)
-		end
-		local _, cx = choose_new_branch()
-		cx.asked[2].next("feat/y", nil, cx)
-		eq(Stub.last(cx).title, "Creating worktree feat/y…", "new branch")
-	end
-)
+-- The progress toasts of the other picks are proved in window-create.test.luau and rows.test.luau.
+test("a create of a new branch names it in a creating toast while it runs", function()
+	local _, cx = choose_new_branch()
+	cx.asked[2].next("feat/y", nil, cx)
+	eq(Stub.last(cx).title, "Creating worktree feat/y…", "new branch")
+end)
 
 test("New branch shows the CLI's bad_args reason and prompts again with the name", function()
 	local plugin, cx = choose_new_branch()
