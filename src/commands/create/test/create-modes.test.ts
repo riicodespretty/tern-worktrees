@@ -1,8 +1,7 @@
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { contract, useRepo } from "@test/harness/repo.ts";
-import type { Repo } from "@test/harness/repo.ts";
+import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
 import type { Answer } from "@test/harness/tools.ts";
 import { fakeTool, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -11,20 +10,6 @@ const failed = (code: string, message: string) => ({
   code: 1,
   json: { error: { code, message } },
 });
-
-const useGithubOrigin = async (repo: Repo) => {
-  const served = path.join(repo.home, "github");
-  mkdirSync(path.join(served, "me"), { recursive: true });
-  symlinkSync(
-    path.join(path.dirname(repo.root), "origin.git"),
-    path.join(served, "me", "repo.git")
-  );
-  vi.stubEnv(
-    "GIT_SSH_COMMAND",
-    `sh -c 'for a; do c=$a; done; cd ${served} && eval "git \${c#git-}"' ssh`
-  );
-  await repo.git("remote", "set-url", "origin", "git@github.com:me/repo.git");
-};
 
 const NOTE = { stderr: "note\n" } satisfies Answer;
 

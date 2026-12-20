@@ -87,7 +87,7 @@ Output: `{"path", "branch", "repo", "owner", "kind", "status", "carried", "setup
 
 ### `remove`
 
-`tern-wt remove <path> [--force] [--close-busy-tabs] [--keep-tab]`
+`tern-wt remove <path> [--force] [--close-busy-tabs] [--keep-tab] [--dry-run]`
 
 `remove` removes the managed worktree at `<path>` and closes its tabs. Then it applies the teardown policy to the branch. A path that is not a managed worktree gives `not_managed` (see [Error codes](#error-codes)). `--keep-tab` keeps the tabs open.
 

@@ -9,7 +9,14 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { runPlan } from "@/core/plan.ts";
 import type { Plan, Step } from "@/core/plan.ts";
-import { CliError, detach, must, run, tool } from "@/core/proc/proc.ts";
+import {
+  CliError,
+  detach,
+  must,
+  run,
+  tool,
+  warnOnCliError,
+} from "@/core/proc/proc.ts";
 import {
   nameWithOwner,
   parseGithubUrl,
@@ -116,6 +123,27 @@ describe("proc", () => {
     await expect(
       Promise.all([sh.ok(["-c", "exit 0"]), sh.ok(["-c", "exit 1"])])
     ).resolves.toStrictEqual([true, false]);
+  });
+
+  it("turns a CliError into a warning and the fallback, gives the value of a success, and throws each other error", async () => {
+    const warnings: string[] = [];
+    const bug = new TypeError("bug");
+
+    await expect(
+      Promise.all([
+        warnOnCliError(warnings, "a", 0, async () => await Promise.resolve(1)),
+        warnOnCliError(
+          warnings,
+          "b",
+          2,
+          async () => await Promise.reject(new CliError("tern_failed", "down"))
+        ),
+      ])
+    ).resolves.toStrictEqual([1, 2]);
+    expect(warnings).toStrictEqual(["b: down"]);
+    await expect(
+      warnOnCliError(warnings, "c", 3, async () => await Promise.reject(bug))
+    ).rejects.toBe(bug);
   });
 
   it.each([1, 2])(

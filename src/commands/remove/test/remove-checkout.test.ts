@@ -1,406 +1,274 @@
-import {
-  existsSync,
-  mkdirSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  addFakeCheckout,
-  contract,
-  ghFixture,
-  ghLog,
-  git,
-  logGitCalls,
-  ovnfsLog,
-  prepareRepos,
-  readLog,
-  tempDir,
-  ternLog,
-  tmpRepo,
-  useGithubOrigin,
-  writeTernLs,
-} from "@test/sandbox.test-utils.ts";
-import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { useRepo } from "@test/harness/repo.ts";
+import { fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
+import { describe, expect, it } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { run } from "@/commands/remove/remove.ts";
-import {
-  commitIn,
-  mainSnapshot,
-  mainWrites,
-  NAME,
-  openCheckout,
-  rmLogged,
-  setTeardown,
-  setUpCheckoutRemoval,
-} from "@/commands/remove/test/remove-checkout.test-utils.ts";
-import { git as gitTool } from "@/git/git.ts";
+interface Override {
+  branch?: string | null;
+  branchDeleted?: boolean;
+  branchKept?: string | null;
+  dryRun?: boolean;
+  warnings?: string[];
+}
 
-let sandbox: Sandbox;
-let repo: RepoFixture;
-let mount: string;
+const NAME = "repo-feature";
 
-const hasBranch = async (branch: string) =>
-  await gitTool.ok([
-    "-C",
-    repo.dir,
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    `refs/heads/${branch}`,
-  ]);
+const fetches = () =>
+  spawned().filter((call) => call[0] === "git" && call.includes("fetch"));
 
-const mainBranch = async () => {
-  await git(
-    repo.dir,
-    "branch",
-    "--quiet",
-    "--no-track",
-    "feature/x",
-    "origin/feature/x"
-  );
-};
+const refused = (message: string) => ({
+  error: { code: "not_managed", message },
+});
 
-describe("remove a checkout", () => {
-  beforeAll(prepareRepos);
+describe("remove of a checkout", () => {
+  const repo = useRepo("checkout");
+  const state = () => path.join(path.dirname(repo.home), "ovnfs");
+  const checkout = (name = NAME) => path.join(state(), "mount", name);
 
-  beforeEach(async () => {
-    ({ mount, repo, sandbox } = await setUpCheckoutRemoval());
+  const remove = async (...args: string[]) => {
+    const run = await repo.cli("remove", ...args, "--keep-tab");
+
+    return run.json;
+  };
+
+  const result = (over: Override = {}) => ({
+    branch: "feature",
+    branchDeleted: true,
+    branchKept: null,
+    closedBlocks: [],
+    removed: checkout(),
+    repo: repo.root,
+    warnings: [],
+    ...over,
   });
 
-  describe("branch of the main checkout", () => {
-    it("removes the checkout and writes nothing to the main checkout when it has no local branch of that name", async () => {
-      const dir = await openCheckout([
-        "-c",
-        "feature/x",
-        "--track",
-        "origin/feature/x",
-      ]);
+  const hasBranch = async () => {
+    const listed = await repo.git("branch", "--list", "feature");
 
-      writeTernLs({ work: [repo.dir, dir] });
-      const before = await mainSnapshot();
-      const log = await logGitCalls();
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-checkout-gone", { repo: repo.dir, worktree: dir })
-      );
-      expect(ovnfsLog()).toContain(`rm --force ${NAME}`);
-      expect(existsSync(dir)).toBeFalsy();
-      await expect(mainSnapshot()).resolves.toStrictEqual(before);
-      expect({
-        fetches: readLog(log).filter((line) => line.includes(" fetch")),
-        gh: ghLog(),
-      }).toStrictEqual({ fetches: [`-C ${dir} fetch --prune origin`], gh: [] });
+    return listed.trim() !== "";
+  };
+
+  it("runs ovnfs rm --force <name> for a branch that only the checkout has, with one fetch and no main checkout probe", async () => {
+    const ovnfs = fakeOvnfs(repo);
+    await expect(remove(checkout())).resolves.toStrictEqual(result());
+
+    expect({
+      fetches: fetches().length,
+      gone: existsSync(checkout()),
+      probes: spawned().filter((call) => call.includes("--show-toplevel")),
+      rm: ovnfs.calls.filter(([verb]) => verb === "rm"),
+    }).toStrictEqual({
+      fetches: 1,
+      gone: false,
+      probes: [],
+      rm: [["rm", "--force", NAME]],
     });
+  });
 
-    it("deletes the branch of the main checkout that the checkout holds, with branch -D as its one write there, and fetches in the checkout", async () => {
-      await mainBranch();
-      await git(
-        repo.dir,
-        "config",
-        "branch.feature/x.ternIssue",
-        "https://github.com/virtusize/aoyama/issues/1"
-      );
-      const dir = await openCheckout(["feature/x"]);
-      writeTernLs({ work: [repo.dir, dir, path.join(dir, "src")] });
-      const log = await logGitCalls();
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-deleted", { repo: repo.dir, worktree: dir })
-      );
-      await expect(hasBranch("feature/x")).resolves.toBeFalsy();
-      expect(mainWrites(log)).toStrictEqual(["branch -D -- feature/x"]);
-      await expect(
-        git(
-          repo.dir,
-          "config",
-          "--get-regexp",
-          String.raw`^branch\.feature/x\.`
-        )
-      ).rejects.toMatchObject({ code: "git_failed" });
-      const fetches = readLog(log).filter((line) => line.includes(" fetch"));
-      expect(fetches).toStrictEqual([
-        `-C ${dir} fetch --prune origin`,
-        `-C ${dir} fetch origin`,
-      ]);
-    });
+  it.each([
+    ["worktree", { branchDeleted: false, branchKept: "policy" }, true],
+    ["worktree+branch", {}, false],
+  ])(
+    "applies the policy %s to the branch of the main checkout that the checkout holds",
+    async (teardown, over, kept) => {
+      repo.config({ teardown });
+      await repo.git("branch", "feature");
+      fakeOvnfs(repo);
+      await expect(remove(checkout())).resolves.toStrictEqual(result(over));
+      await expect(hasBranch()).resolves.toBe(kept);
+    }
+  );
 
-    it("deletes the branch of the main checkout under worktree+branch, also when it is not merged, with branch -D as its one write there and no fetch in it", async () => {
-      setTeardown("worktree+branch");
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      await commitIn(dir);
-      await git(dir, "push", "--quiet", "origin", "feature/x");
-      const log = await logGitCalls();
-      await expect(run([dir])).resolves.toMatchObject({
-        branch: "feature/x",
-        branchDeleted: true,
-        branchKept: null,
-        warnings: [],
-      });
-      await expect(hasBranch("feature/x")).resolves.toBeFalsy();
-      expect(mainWrites(log)).toStrictEqual(["branch -D -- feature/x"]);
-      expect(
-        readLog(log).filter((line) => line.startsWith(`-C ${repo.dir} fetch`))
-      ).toStrictEqual([]);
-    });
+  it("keeps a branch that is not merged after the one fetch of its own commits, with the fetch warning", async () => {
+    await repo.git("branch", "feature");
+    fakeOvnfs(repo);
+    const kept = await remove(checkout());
 
-    it("keeps the branch under the policy worktree, with no gh and only the fetch of the guard in the checkout", async () => {
-      setTeardown("worktree");
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      const log = await logGitCalls();
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-kept-policy", { repo: repo.dir, worktree: dir })
-      );
-      await expect(hasBranch("feature/x")).resolves.toBeTruthy();
-      expect(ghLog()).toStrictEqual([]);
-      expect(
-        readLog(log).filter((line) => line.includes(" fetch"))
-      ).toStrictEqual([`-C ${dir} fetch --prune origin`]);
-    });
-
-    it("keeps a branch whose checkout HEAD is not merged", async () => {
-      await mainBranch();
-      const tip = await git(repo.dir, "rev-parse", "feature/x");
-      const dir = await openCheckout(["feature/x"]);
-      await commitIn(dir);
-      await git(dir, "push", "--quiet", "origin", "feature/x");
-      await expect(run([dir])).resolves.toMatchObject({
+    expect({ fetches: fetches().length, kept }).toStrictEqual({
+      fetches: 1,
+      kept: result({
         branchDeleted: false,
         branchKept: "not_merged",
-        warnings: ["kept local branch feature/x: not merged"],
-      });
-      expect(existsSync(dir)).toBeFalsy();
-      await expect(git(repo.dir, "rev-parse", "feature/x")).resolves.toBe(tip);
-    });
-
-    it("keeps a branch of the main checkout with a commit that the checkout does not hold", async () => {
-      setTeardown("worktree+branch");
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      await git(repo.dir, "switch", "--quiet", "feature/x");
-      await commitIn(repo.dir, "later");
-      await git(repo.dir, "switch", "--quiet", "main");
-      const tip = await git(repo.dir, "rev-parse", "feature/x");
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-checkout-not-held", { repo: repo.dir, worktree: dir })
-      );
-      expect(existsSync(dir)).toBeFalsy();
-      await expect(git(repo.dir, "rev-parse", "feature/x")).resolves.toBe(tip);
-    });
-
-    it("keeps a branch that the checkout does not hold under the policy worktree, with no warning", async () => {
-      setTeardown("worktree");
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      await git(repo.dir, "switch", "--quiet", "feature/x");
-      await commitIn(repo.dir, "later");
-      await git(repo.dir, "switch", "--quiet", "main");
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: false,
-        branchKept: "policy",
-        warnings: [],
-      });
-    });
-
-    it("deletes the branch when a merged pull request holds the checkout HEAD, a commit that the main checkout lacks", async () => {
-      await useGithubOrigin();
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      await commitIn(dir);
-      await git(dir, "push", "--quiet", "origin", "feature/x");
-      const head = await git(dir, "rev-parse", "HEAD");
-      ghFixture(
-        [
-          "pr",
-          "list",
-          "--repo",
-          "virtusize/aoyama",
-          "--head=feature/x",
-          "--state",
-          "merged",
-          "--json",
-          "headRefOid",
+        warnings: [
+          "kept local branch feature: not merged",
+          expect.stringMatching(/^fetch failed: fatal: 'origin' /u),
         ],
-        JSON.stringify([{ headRefOid: head.trim() }])
-      );
-      await expect(
-        gitTool.ok([
-          "-C",
-          repo.dir,
-          "cat-file",
-          "-e",
-          `${head.trim()}^{commit}`,
-        ])
-      ).resolves.toBeFalsy();
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: true,
-        branchKept: null,
-      });
-      await expect(hasBranch("feature/x")).resolves.toBeFalsy();
-    });
-
-    it("warns when the fetch in the checkout fails, and leaves the origin of the main checkout as it is", async () => {
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      await git(
-        dir,
-        "remote",
-        "set-url",
-        "origin",
-        path.join(tempDir("gone"), "missing.git")
-      );
-      const result = await run([dir]);
-      expect(result.branchDeleted).toBeTruthy();
-      expect(result.warnings).toStrictEqual([
-        expect.stringMatching(/^fetch failed: /u),
-      ]);
-      await expect(git(repo.dir, "remote", "get-url", "origin")).resolves.toBe(
-        `${repo.origin}\n`
-      );
-    });
-
-    it("gives no branch for a detached checkout, and leaves each branch of the main checkout, also one named null", async () => {
-      setTeardown("worktree+branch");
-      await git(repo.dir, "branch", "--quiet", "null");
-      const dir = await openCheckout();
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-detached", { repo: repo.dir, worktree: dir })
-      );
-      expect(existsSync(dir)).toBeFalsy();
-      await expect(hasBranch("null")).resolves.toBeTruthy();
+      }),
     });
   });
 
-  describe("checkouts that tern-wt does not manage", () => {
-    it("refuses a checkout with a name that is not <repo>-<slug>", async () => {
-      const dir = await openCheckout([], "agent-1");
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${dir} is not ${mount}/aoyama-<slug>`,
-      });
-      expect(rmLogged()).toBeFalsy();
-      expect(existsSync(dir)).toBeTruthy();
-    });
-
-    it("refuses a checkout of a folder that is not a main checkout", async () => {
-      const sub = path.join(repo.dir, "sub");
-      mkdirSync(sub);
-      const dir = await addFakeCheckout(sub, "aoyama-x");
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${dir} is a checkout of ${sub}, not of a main checkout`,
-      });
-      expect(rmLogged()).toBeFalsy();
-      expect(existsSync(dir)).toBeTruthy();
-    });
-
-    it("refuses a checkout opened on a different checkout", async () => {
-      const first = await openCheckout([], "aoyama-a");
-      const dir = await addFakeCheckout(first, "aoyama-a-b");
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${dir} is a checkout of ${first}, not of a main checkout`,
-      });
-      expect(rmLogged()).toBeFalsy();
-      expect(existsSync(dir)).toBeTruthy();
-    });
-
-    it("refuses a folder inside a checkout", async () => {
-      const dir = await openCheckout();
-      const inner = path.join(dir, "src");
-      mkdirSync(inner);
-      await expect(run([inner, "--force"])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${inner} is not the top directory of the checkout ${dir}`,
-      });
-      expect(rmLogged()).toBeFalsy();
-      expect(existsSync(inner)).toBeTruthy();
-    });
-
-    it("refuses a checkout whose source folder is gone", async () => {
-      const other = await tmpRepo("aoyama");
-      const dir = await addFakeCheckout(other.dir, "aoyama-y");
-      rmSync(other.dir, { force: true, recursive: true });
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${dir} is a checkout of ${other.dir}, not of a main checkout`,
-      });
-      expect(rmLogged()).toBeFalsy();
-    });
-
-    it("refuses a folder in no checkout and outside the worktree root", async () => {
-      const outside = tempDir("outside");
-      await expect(run([outside])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${outside} is not under ${path.join(sandbox.wtHome, "worktrees")}`,
-      });
-      expect(ovnfsLog()).toStrictEqual(["ls --json"]);
-    });
-
-    it('refuses a checkout and starts no ovnfs process when the options file says "checkout": "linked"', async () => {
-      const dir = await openCheckout();
-      writeFileSync(
-        path.join(sandbox.pluginData, "config.json"),
-        JSON.stringify({ checkout: "linked" })
-      );
-      const before = ovnfsLog();
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${dir} is not under ${path.join(sandbox.wtHome, "worktrees")}`,
-      });
-      expect(ovnfsLog()).toStrictEqual(before);
-      expect(existsSync(dir)).toBeTruthy();
-    });
-
-    it("tears down a checkout whose ovnfs path goes through a symbolic link", async () => {
-      const link = path.join(tempDir("link"), "ovnfs");
-      mkdirSync(sandbox.ovnfsDir, { recursive: true });
-      symlinkSync(sandbox.ovnfsDir, link);
-      vi.stubEnv("FAKE_OVNFS_DIR", link);
-      const listed = await openCheckout();
-      expect(listed).toBe(path.join(link, "mount", NAME));
-      await expect(run([listed])).resolves.toMatchObject({
-        removed: path.join(mount, NAME),
-      });
-      expect(existsSync(listed)).toBeFalsy();
-    });
+  it("keeps the branch of the main checkout when it has a commit that the checkout lacks, or gets one during the teardown", async () => {
+    await repo.git("branch", "feature");
+    await repo.git("commit", "-q", "--allow-empty", "-m", "main only");
+    await repo.git("branch", "-f", "feature", "HEAD");
+    fakeOvnfs(repo);
+    await expect(remove(checkout())).resolves.toStrictEqual(
+      result({
+        branchDeleted: false,
+        branchKept: "not_deleted",
+        warnings: [
+          "branch feature not deleted: the main checkout has commits on it that the checkout does not hold",
+        ],
+      })
+    );
   });
 
-  describe("ovnfs failures", () => {
-    it("gives ovnfs_failed when ovnfs rm fails, and closes no tab and keeps the branch", async () => {
-      setTeardown("worktree+branch");
-      await mainBranch();
-      const dir = await openCheckout(["feature/x"]);
-      writeTernLs({ work: [dir] });
-      vi.stubEnv("FAKE_OVNFS_FAIL", "rm");
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "ovnfs_failed",
-        message: "fake ovnfs: rm failed",
-      });
-      expect(ternLog()).toStrictEqual(["ls --json", "process 1 --json"]);
-      await expect(hasBranch("feature/x")).resolves.toBeTruthy();
-      expect(existsSync(dir)).toBeTruthy();
+  it("keeps the branch that moves during the teardown", async () => {
+    repo.config({ teardown: "worktree+branch" });
+    await repo.git("branch", "feature");
+    const { handler } = fakeOvnfs(repo);
+
+    fakeTool("ovnfs", async (args, cwd, stdin) => {
+      if (args[0] === "rm") {
+        await repo.git("commit", "-q", "--allow-empty", "-m", "late");
+        await repo.git("branch", "-f", "feature", "HEAD");
+      }
+
+      return await handler(args, cwd, stdin);
     });
 
-    it("gives ovnfs_failed when ovnfs ls fails", async () => {
-      const dir = await openCheckout();
-      vi.stubEnv("FAKE_OVNFS_FAIL", "ls");
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "ovnfs_failed",
-        message: "fake ovnfs: ls failed",
+    await expect(remove(checkout())).resolves.toStrictEqual(
+      result({
+        branchDeleted: false,
+        branchKept: "not_deleted",
+        warnings: ["branch feature not deleted: it moved during the teardown"],
+      })
+    );
+  });
+
+  it("refuses a commit that only the checkout holds, also in a dry run with no fetch, and --force removes it", async () => {
+    fakeOvnfs(repo);
+    await repo.git(
+      "-C",
+      checkout(),
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "mine"
+    );
+
+    const head = await repo.git(
+      "-C",
+      checkout(),
+      "rev-parse",
+      "--short",
+      "HEAD"
+    );
+
+    const short = head.trim();
+
+    const refusal = {
+      error: {
+        changes: [`unpushed ${short}`],
+        code: "dirty_worktree",
+        existing: checkout(),
+        files: [`unpushed ${short}`],
+        hardToRebuild: [],
+        message: `${checkout()} has work that removing it would lose`,
+      },
+    };
+
+    await expect(remove(checkout(), "--dry-run")).resolves.toStrictEqual(
+      refusal
+    );
+    expect(fetches()).toStrictEqual([]);
+    await expect(remove(checkout())).resolves.toStrictEqual(refusal);
+    await expect(remove(checkout(), "--force")).resolves.toStrictEqual(
+      result()
+    );
+  });
+
+  it("keeps every branch of a checkout with a detached HEAD", async () => {
+    await repo.git("branch", "feature");
+    fakeOvnfs(repo);
+    await repo.git("-C", checkout(), "checkout", "-q", "--detach");
+    await expect(remove(checkout())).resolves.toStrictEqual(
+      result({ branch: null, branchDeleted: false })
+    );
+    await expect(hasBranch()).resolves.toBeTruthy();
+  });
+
+  it("gives the result of a dry run with no fetch and no ovnfs rm", async () => {
+    const ovnfs = fakeOvnfs(repo);
+    await expect(remove(checkout(), "--dry-run")).resolves.toStrictEqual(
+      result({ branchDeleted: false, dryRun: true })
+    );
+    expect({
+      fetches: fetches(),
+      verbs: ovnfs.calls.map(([verb]) => verb),
+    }).toStrictEqual({ fetches: [], verbs: ["ls"] });
+  });
+
+  it.each([
+    ["rm", true],
+    ["ls", true],
+  ])(
+    "gives ovnfs_failed when ovnfs %s fails, and keeps the checkout",
+    async (verb, kept) => {
+      fakeOvnfs(repo, verb);
+      await expect(remove(checkout())).resolves.toStrictEqual({
+        error: { code: "ovnfs_failed", message: `fake ovnfs: ${verb} failed` },
       });
-      expect(existsSync(dir)).toBeTruthy();
+      expect(existsSync(checkout())).toBe(kept);
+    }
+  );
+
+  it("refuses each folder that is not a managed checkout of a main checkout", async () => {
+    const { handler } = fakeOvnfs(repo);
+
+    const open = async (source: string, name: string) => {
+      await handler(
+        ["new", source, "--name", name, "--rev", "HEAD"],
+        repo.root,
+        ""
+      );
+
+      return checkout(name);
+    };
+
+    const other = await open(repo.root, "other-x");
+    const inside = await open(path.join(repo.root, "src"), "repo-inside");
+    const nested = await open(checkout(), "repo-nested");
+    const gone = await open(repo.root, "repo-gone");
+    const missing = path.join(repo.home, "missing");
+    writeFileSync(path.join(state(), "checkouts", "repo-gone"), `${missing}\n`);
+    mkdirSync(path.join(checkout(), "deep"));
+    const outside = path.dirname(repo.root);
+
+    const results = await Promise.all(
+      [other, inside, nested, gone, path.join(checkout(), "deep"), outside].map(
+        async (target) => await remove(target)
+      )
+    );
+
+    expect(results).toStrictEqual([
+      refused(`${other} is not ${path.join(state(), "mount", "repo-")}<slug>`),
+      refused(
+        `${inside} is a checkout of ${path.join(repo.root, "src")}, not of a main checkout`
+      ),
+      refused(
+        `${nested} is a checkout of ${checkout()}, not of a main checkout`
+      ),
+      refused(`${gone} is a checkout of ${missing}, not of a main checkout`),
+      refused(
+        `${path.join(checkout(), "deep")} is not the top directory of the checkout ${checkout()}`
+      ),
+      refused(
+        `${outside} is not under ${path.join(repo.home, "tern-wt", "worktrees")}`
+      ),
+    ]);
+  });
+
+  it("starts no ovnfs process when the options file says linked", async () => {
+    repo.config({ checkout: "linked" });
+    const ovnfs = fakeOvnfs(repo);
+    await expect(remove(checkout())).resolves.toMatchObject({
+      error: { code: "not_managed" },
     });
+    rmSync(checkout(), { force: true, recursive: true });
+    expect(ovnfs.calls).toStrictEqual([]);
   });
 });

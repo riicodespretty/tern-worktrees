@@ -16,7 +16,9 @@ export const COMMAND_USAGE = {
   },
   remove: {
     summary: "Tear down a managed worktree and close its tabs.",
-    usage: ["tern-wt remove <path> [--force] [--close-busy-tabs] [--keep-tab]"],
+    usage: [
+      "tern-wt remove <path> [--force] [--close-busy-tabs] [--keep-tab] [--dry-run]",
+    ],
   },
   list: {
     summary: "List the managed worktrees, and the omp-owned ones with --all.",

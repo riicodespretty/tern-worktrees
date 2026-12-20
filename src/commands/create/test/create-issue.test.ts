@@ -1,10 +1,9 @@
-import { mkdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
-import type { Repo } from "@test/harness/repo.ts";
+import { useGithubOrigin, useRepo } from "@test/harness/repo.ts";
 import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 const URL = "https://github.com/me/repo/issues/42";
 const OTHER = "https://github.com/me/repo/issues/43";
@@ -15,20 +14,6 @@ const failed = (code: string, message: string, extra = {}) => ({
   code: 1,
   json: { error: { code, message, ...extra } },
 });
-
-const useGithubOrigin = async (repo: Repo) => {
-  const served = path.join(repo.home, "github");
-  mkdirSync(path.join(served, "me"), { recursive: true });
-  symlinkSync(
-    path.join(path.dirname(repo.root), "origin.git"),
-    path.join(served, "me", "repo.git")
-  );
-  vi.stubEnv(
-    "GIT_SSH_COMMAND",
-    `sh -c 'for a; do c=$a; done; cd ${served} && eval "git \${c#git-}"' ssh`
-  );
-  await repo.git("remote", "set-url", "origin", "git@github.com:me/repo.git");
-};
 
 interface IssueView {
   issueType?: { name: string };

@@ -145,18 +145,26 @@ const readText = (file: string) => {
 
 const GITDIR = "gitdir: ";
 
+/** The git folder that the `.git` file of `dir` names, read with no process, or null when `dir` has no `.git` file. */
+export const linkedGitDirOf = (dir: string) => {
+  const gitFile = readText(path.join(dir, ".git"));
+
+  return gitFile?.startsWith(GITDIR) === true
+    ? path.resolve(dir, gitFile.slice(GITDIR.length).trim())
+    : null;
+};
+
 /**
  * The main checkout of the linked worktree with the top `dir`, read from its `.git` file and the `commondir` file of its git folder with no
  * process, or null when `dir` is not the top of a linked worktree of a main checkout. It gives what {@link checkoutAt} gives for a `linked` role.
  */
 export const linkedMainOf = (dir: string) => {
-  const gitFile = readText(path.join(dir, ".git"));
+  const absolute = linkedGitDirOf(dir);
 
-  if (gitFile?.startsWith(GITDIR) !== true) {
+  if (absolute === null) {
     return null;
   }
 
-  const absolute = path.resolve(dir, gitFile.slice(GITDIR.length).trim());
   const common = readText(path.join(absolute, "commondir"));
 
   return common === null

@@ -112,7 +112,6 @@ const moveOrClear = async (
 
   const files = await guardWorkToLose(
     existing.path,
-    "recreating",
     site.root,
     site.rebuildable
   );

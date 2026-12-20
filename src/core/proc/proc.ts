@@ -39,6 +39,26 @@ export class CliError extends Error {
 /** A {@link CliError} with the code `bad_args`. */
 export const badArgs = (message: string) => new CliError("bad_args", message);
 
+/** The value of `action`, or `fallback` with the warning `<label>: <message>` in `warnings` when it throws a {@link CliError}. */
+export const warnOnCliError = async <T>(
+  warnings: string[],
+  label: string,
+  fallback: T,
+  action: () => Promise<T>
+) => {
+  try {
+    return await action();
+  } catch (error) {
+    if (!(error instanceof CliError)) {
+      throw error;
+    }
+
+    warnings.push(`${label}: ${error.message}`);
+
+    return fallback;
+  }
+};
+
 /** Tells if `value` is a string. */
 export const isString = (value: unknown): value is string =>
   typeof value === "string";

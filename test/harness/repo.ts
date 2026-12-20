@@ -1,4 +1,10 @@
-import { constants, readFileSync, writeFileSync } from "node:fs";
+import {
+  constants,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -52,6 +58,24 @@ const git = gitRunner("git", () => process.env);
 const pathFiles = new Map<TemplateName, string[]>();
 
 const FIXTURES = path.resolve(import.meta.dirname, "../fixtures/contract");
+
+/**
+ * Points `origin` of the copy of the template `origin` at `git@github.com:me/repo.git`, and serves that URL from the bare `origin.git` of
+ * the copy through `GIT_SSH_COMMAND`, so a fetch or a push works with no network.
+ */
+export const useGithubOrigin = async (repo: Repo) => {
+  const served = path.join(repo.home, "github");
+  mkdirSync(path.join(served, "me"), { recursive: true });
+  symlinkSync(
+    path.join(path.dirname(repo.root), "origin.git"),
+    path.join(served, "me", "repo.git")
+  );
+  vi.stubEnv(
+    "GIT_SSH_COMMAND",
+    `sh -c 'for a; do c=$a; done; cd ${served} && eval "git \${c#git-}"' ssh`
+  );
+  await repo.git("remote", "set-url", "origin", "git@github.com:me/repo.git");
+};
 
 /** The contract fixture `test/fixtures/contract/<name>.json` with each `{{key}}` replaced by `vars[key]`. */
 export const contract = (name: string, vars: Record<string, string>) => {

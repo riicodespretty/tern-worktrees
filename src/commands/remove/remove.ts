@@ -1,42 +1,23 @@
-import { existsSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 
-import {
-  applyPolicy,
-  checkoutStep,
-  deleteBranchAt,
-} from "@/commands/remove/branch.ts";
+import { gatherRemove } from "@/commands/remove/facts.ts";
+import type { RemoveFacts } from "@/commands/remove/facts.ts";
+import { planRemove } from "@/commands/remove/plan.ts";
 import type {
   BranchKept,
+  BranchStep,
+  RemovePlan,
   RemoveResult,
-  Options,
-  Context,
-} from "@/commands/remove/context.ts";
-import { readTabs, closeTabs } from "@/commands/remove/tabs.ts";
-import { loadConfig, rebuildableSegments } from "@/config/config.ts";
-import type { Config } from "@/config/config.ts";
-import {
-  isUnder,
-  realpathOfExistingPart,
-  worktreeOwner,
-  worktreeRoot,
-} from "@/config/paths/paths.ts";
-import type { WorktreeRoot } from "@/config/paths/paths.ts";
-import { CliError } from "@/core/proc/proc.ts";
-import { currentBranch, gitAt } from "@/git/git.ts";
-import { checkoutAt, requireCheckoutAt } from "@/git/layout/layout.ts";
-import { readOrigin } from "@/github/github.ts";
-import {
-  checkoutBackend,
-  checkoutContaining,
-  isManagedCheckout,
-  listCheckouts,
-  managedPrefix,
-  removeCheckout,
-} from "@/ovnfs/ovnfs.ts";
-import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
-import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
+} from "@/commands/remove/plan.ts";
+import { closeTabs } from "@/commands/remove/tabs.ts";
+import { loadConfig } from "@/config/config.ts";
+import { runPlan } from "@/core/plan.ts";
+import { CliError, warnOnCliError } from "@/core/proc/proc.ts";
+import { commitIfAny, fetchOrigin, gitAt, isAncestor } from "@/git/git.ts";
+import { defaultBranch, listPullRequests } from "@/github/github.ts";
+import type { GhPullRequest } from "@/github/github.ts";
 
 const parse = (args: string[]) => {
   const parsed = parseArgs({
@@ -44,6 +25,7 @@ const parse = (args: string[]) => {
     allowPositionals: true,
     options: {
       "close-busy-tabs": { default: false, type: "boolean" },
+      "dry-run": { default: false, type: "boolean" },
       force: { default: false, type: "boolean" },
       "keep-tab": { default: false, type: "boolean" },
     },
@@ -63,267 +45,233 @@ const parse = (args: string[]) => {
   };
 };
 
-interface ManagedCheckout {
-  bin: string;
-  checkout: OvnfsCheckout;
-  main: string;
-}
-
-const removeWorktree = async (
-  ctx: Context,
-  force: boolean,
-  rebuildable: readonly string[]
-) => {
-  if (force) {
-    const forcedRemoval = await gitAt(ctx.root).run([
-      "worktree",
-      "remove",
-      "--force",
-      "--force",
-      ctx.target,
-    ]);
-
-    if (forcedRemoval.status !== 0 || existsSync(ctx.target)) {
-      rmSync(ctx.target, { force: true, recursive: true });
-      await gitAt(ctx.root).run(["worktree", "prune"]);
-    }
-
-    return;
-  }
-
-  await guardWorkToLose(
-    ctx.target,
-    { removing: "linked" },
-    ctx.root,
-    rebuildable
-  );
-
-  const removal = await gitAt(ctx.root).run([
-    "-c",
-    "status.showUntrackedFiles=all",
+const forceRemove = async (root: string, target: string) => {
+  const removal = await gitAt(root).run([
     "worktree",
     "remove",
-    ctx.target,
+    "--force",
+    "--force",
+    target,
   ]);
 
-  if (removal.status === 0) {
-    return;
+  if (removal.status !== 0 || existsSync(target)) {
+    rmSync(target, { force: true, recursive: true });
+    await gitAt(root).run(["worktree", "prune"]);
   }
+};
+
+interface Asked {
+  merged: boolean;
+  warnings: string[];
+}
+
+const inPullRequest = async (
+  pulls: { error: string | null; prs: Pick<GhPullRequest, "headRefOid">[] },
+  site: string,
+  commit: string,
+  asked: Asked
+) => {
+  if (pulls.error !== null) {
+    asked.warnings.push(`merged PR check failed: ${pulls.error}`);
+  }
+
+  const held = await Promise.all(
+    pulls.prs.map(async (pr) => await isAncestor(site, commit, pr.headRefOid))
+  );
+
+  return held.includes(true);
+};
+
+const mergedRemotely = async (
+  facts: RemoveFacts,
+  site: string,
+  commit: string
+) => {
+  const { branch, fetch, located, origin } = facts;
+  const asked: Asked = { merged: false, warnings: [] };
+
+  const [fetchWarning, pulls] = await Promise.all([
+    fetch.done ? null : fetchOrigin(site, false),
+    origin.github &&
+      listPullRequests(
+        origin.github,
+        [`--head=${branch}`, "--state", "merged"],
+        ["headRefOid"]
+      ),
+  ]);
+
+  asked.warnings.push(...[fetchWarning ?? []].flat());
+  const refsMoved = !fetch.done && fetchWarning === null;
+
+  const byRef = await warnOnCliError(
+    asked.warnings,
+    "merge check failed",
+    null,
+    async () =>
+      (refsMoved || facts.base === null) &&
+      (await isAncestor(
+        site,
+        commit,
+        `origin/${await defaultBranch(located.root, origin.github)}`
+      ))
+  );
+
+  asked.merged =
+    byRef === true ||
+    (byRef === false &&
+      pulls !== null &&
+      (await inPullRequest(pulls, site, commit, asked)));
+
+  return asked;
+};
+
+const mergeCheck = async (facts: RemoveFacts, commit: string) => {
+  const { base, located } = facts;
+  const site = located.kind === "linked" ? located.root : facts.target;
 
   if (
-    !removal.stderr.includes(
-      "working trees containing submodules cannot be moved or removed"
-    )
+    facts.merged === null &&
+    base !== null &&
+    (await isAncestor(site, commit, `origin/${base}`))
   ) {
-    throw new CliError("git_failed", removal.stderr.trim());
+    const asked: Asked = { merged: true, warnings: [] };
+
+    return asked;
   }
 
-  await gitAt(ctx.root).must(["worktree", "remove", "--force", ctx.target]);
+  return await mergedRemotely(facts, site, commit);
 };
 
-const resultOf = (
-  ctx: Context,
-  branch: string | null,
-  branchKept: BranchKept | null,
-  closedBlocks: number[]
+interface Settled {
+  step: Exclude<BranchStep, { kind: "ask-remote" }>;
+  lead: string[];
+  warnings: string[];
+}
+
+const settle = async (
+  facts: RemoveFacts,
+  { at, test }: Extract<BranchStep, { kind: "ask-remote" }>
 ) => {
-  const branchDeleted = branch !== null && branchKept === null;
+  const { merged, warnings } = await mergeCheck(facts, test);
 
-  return {
-    branch,
-    branchDeleted,
-    branchKept,
-    closedBlocks,
-    removed: ctx.target,
-    repo: ctx.root,
-    warnings: ctx.warnings,
-  } satisfies RemoveResult;
+  return merged
+    ? ({ lead: [], step: { at, kind: "delete" }, warnings } satisfies Settled)
+    : ({
+        lead: [`kept local branch ${facts.branch}: not merged`],
+        step: { kept: "not_merged", kind: "keep" },
+        warnings,
+      } satisfies Settled);
 };
 
-const linkedMain = async (wtRoot: WorktreeRoot, target: string) => {
-  const checkout = await requireCheckoutAt(target);
-
-  if (checkout.role !== "linked") {
-    throw new CliError(
-      "not_managed",
-      `${target} is not the top directory of a linked worktree of ${checkout.main}`
-    );
+const applyBranch = async (
+  { branch, located }: RemoveFacts,
+  step: Settled["step"],
+  warnings: string[]
+) => {
+  if (step.kind === "keep") {
+    return step.kept;
   }
 
-  const { main } = checkout;
-  const owner = worktreeOwner(wtRoot, main, target);
+  const moved =
+    (await commitIfAny(located.root, `refs/heads/${branch}`)) !== step.at;
 
-  if (owner !== "tern") {
-    const layout = path.join(wtRoot.dir, path.basename(main), "<slug>");
-    throw new CliError(
-      "not_managed",
-      owner === "omp"
-        ? `${target} is an omp-owned worktree, not ${layout}`
-        : `${target} is not ${layout}`
-    );
-  }
+  const deletion = moved
+    ? null
+    : await gitAt(located.root).run(["branch", "-D", "--", String(branch)]);
 
-  return main;
-};
-
-const managedCheckoutAt = async (bin: string, target: string) => {
-  const all = await listCheckouts(bin);
-  const checkout = checkoutContaining(all, target);
-
-  if (checkout === null) {
+  if (deletion?.status === 0) {
     return null;
   }
 
-  if (realpathOfExistingPart(checkout.path) !== target) {
-    throw new CliError(
-      "not_managed",
-      `${target} is not the top directory of the checkout ${checkout.path}`
-    );
-  }
+  const reason = deletion?.stderr.trim() ?? "it moved during the teardown";
+  warnings.unshift(`branch ${branch} not deleted: ${reason}`);
 
-  const source =
-    checkoutContaining(all, checkout.source) === null
-      ? await checkoutAt(checkout.source)
-      : null;
+  const kept: BranchKept = "not_deleted";
 
-  if (source?.role !== "main") {
-    throw new CliError(
-      "not_managed",
-      `${target} is a checkout of ${checkout.source}, not of a main checkout`
-    );
-  }
-
-  if (!isManagedCheckout(checkout, source.main)) {
-    const layout = path.join(
-      path.dirname(checkout.path),
-      managedPrefix(source.main)
-    );
-
-    throw new CliError("not_managed", `${target} is not ${layout}<slug>`);
-  }
-
-  return { bin, checkout, main: source.main };
+  return kept;
 };
 
-const checkoutTarget = async (
-  config: Config,
-  wtRoot: WorktreeRoot,
-  target: string
+const tearDown = async (
+  facts: RemoveFacts,
+  { branch, plan }: RemovePlan,
+  force: boolean
 ) => {
-  const bin = checkoutBackend(config);
-  const managed = bin === null ? null : await managedCheckoutAt(bin, target);
+  const { warnings } = plan.result;
+  const { located } = facts;
 
-  if (managed === null) {
-    throw new CliError("not_managed", `${target} is not under ${wtRoot.dir}`);
-  }
+  const settling =
+    branch.kind === "ask-remote"
+      ? settle(facts, branch)
+      : ({ lead: [], step: branch, warnings: [] } satisfies Settled);
 
-  return managed;
-};
+  const record = ({ lead, step, warnings: asked }: Settled) => {
+    warnings.unshift(...lead);
+    warnings.push(...asked);
 
-const tearDownLinked = async (
-  options: Options,
-  config: Config,
-  main: string
-) => {
-  const branch = await currentBranch(options.target);
-
-  const ctx: Context = {
-    origin: await readOrigin(main),
-    root: main,
-    target: options.target,
-    warnings: [],
+    return step;
   };
 
-  const tabs = await readTabs(ctx, options);
-  await removeWorktree(
-    ctx,
-    options.force,
-    rebuildableSegments(config, ctx.origin.github)
-  );
-  const closedBlocks = await closeTabs(ctx, tabs);
+  const early = located.kind === "checkout" ? record(await settling) : null;
 
-  const branchKept =
-    branch === null ? null : await applyPolicy(ctx, config.teardown, branch);
+  const removeAndClose = async () => {
+    if (located.kind === "linked" && force) {
+      await forceRemove(located.root, facts.target);
+    } else {
+      if (plan.fallback) {
+        mkdirSync(facts.trash.dir, { recursive: true });
+      }
 
-  return resultOf(ctx, branch, branchKept, closedBlocks);
-};
+      await runPlan(plan);
+    }
 
-const tearDownCheckout = async (
-  options: Options,
-  config: Config,
-  { bin, checkout, main }: ManagedCheckout
-) => {
-  const branch = await currentBranch(options.target);
-
-  const ctx: Context = {
-    origin: await readOrigin(main),
-    root: main,
-    target: options.target,
-    warnings: [],
+    return await closeTabs(facts.tabs, warnings);
   };
 
-  const tabs = await readTabs(ctx, options);
+  const [closedBlocks, late] = await Promise.all([removeAndClose(), settling]);
+  const branchKept = await applyBranch(facts, early ?? record(late), warnings);
 
-  if (!options.force) {
-    await guardWorkToLose(
-      ctx.target,
-      { removing: "checkout" },
-      main,
-      rebuildableSegments(config, ctx.origin.github)
-    );
-  }
+  const result: RemoveResult = {
+    ...plan.result,
+    branchDeleted: facts.branch !== null && branchKept === null,
+    branchKept,
+    closedBlocks,
+  };
 
-  const step =
-    branch === null
-      ? { kept: null }
-      : await checkoutStep(ctx, config.teardown, branch);
-
-  await removeCheckout(bin, checkout.name);
-  const closedBlocks = await closeTabs(ctx, tabs);
-
-  const branchKept =
-    "tip" in step
-      ? await deleteBranchAt(ctx, step.branch, step.tip)
-      : step.kept;
-
-  return resultOf(ctx, branch, branchKept, closedBlocks);
+  return result;
 };
 
 /**
- * `remove <path> [--force] [--close-busy-tabs] [--keep-tab]`: removes a managed worktree and closes the Tern blocks in it. It removes a linked
- * worktree with `git worktree remove` and a checkout with `ovnfs rm`. Then it deletes the branch when the teardown policy says so.
- * Ignored files that are hard to rebuild stop it as uncommitted changes do. For a checkout, it also stops on the commits and the stash entries
- * that only the checkout holds. The only write of `tern-wt` to the main checkout is the delete of its local branch of the same name, and
- * `ovnfs rm` removes its own `ovnfs/<name>` remote there.
- * A block that runs a program or a job other than its idle shell stops it with `busy_tabs`, also with `--force`. `--close-busy-tabs` skips that check.
- * The block of this `tern-wt remove` (`$TERN_PANE`) is idle when it is a shell that runs only this `tern-wt remove`. It stays open with a warning in each mode.
+ * `remove <path> [--force] [--close-busy-tabs] [--keep-tab] [--dry-run]`: removes a managed worktree and closes the Tern blocks in it, then
+ * applies the teardown policy to the branch. It reads the facts ({@link gatherRemove}), makes the plan ({@link planRemove}), and runs it.
+ * `--dry-run` runs each refusal check with no write and no network, and gives the result with `branchDeleted: false`, `branchKept: null`,
+ * no closed block and `dryRun: true`.
  *
- * A linked worktree is managed when it is in the worktree root, and `not_managed` names each other folder. A folder that is not in the
- * worktree root is a managed checkout or `not_managed`: with no ovnfs, or `"checkout": "linked"`, it starts no ovnfs process. It is
- * `not_managed` when the folder is in a checkout but is not its top folder, when ovnfs opened the checkout on a folder in a checkout, or when
- * the checkout is not a managed checkout of a main checkout. A checkout tears down in this order: it reads the tabs and runs the busy check,
- * runs the guard unless `--force`, selects the branch step, runs `ovnfs rm --force`, closes the tabs, then deletes the branch of the main
- * checkout when the step gives its tip. A failed `ovnfs rm` is `ovnfs_failed`, and then no tab closes and no branch is deleted.
+ * A linked worktree moves to the trash folder of the worktree root, and a background `git worktree remove` deletes it, or
+ * `git worktree remove` runs at once (see {@link planRemove}). `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
+ * record when git fails or keeps it. A checkout asks the network about its branch before `ovnfs rm --force <name>`, because the merge check
+ * reads the checkout. Then `remove` closes the tabs, asks the network about the branch of a linked worktree, and deletes the branch when it
+ * still points at the tip that the check tested.
  *
- * @param args - The command line arguments after `remove`.
- * @returns The output of `remove`, with the removed folder, the branch result, the closed blocks and the warnings.
+ * The merge check of the network fetches `origin` without `--prune` where it tests the tip (unless a checkout fetched it for its own commits),
+ * and lists the merged pull requests of the branch with gh at the same time. The tip is merged when `origin/<default branch>` holds it, or
+ * when the head of a merged pull request holds it. Each failure adds a warning, and a branch that is not merged gives `not_merged` and
+ * the warning `kept local branch <branch>: not merged` first.
  */
 export const run = async (args: string[]) => {
   const options = parse(args);
   const config = loadConfig();
-  const wtRoot = await worktreeRoot();
+  const facts = await gatherRemove(options, config);
+  const planned = planRemove(options, config, facts);
 
-  if (!isUnder(options.target, wtRoot.dir)) {
-    return await tearDownCheckout(
-      options,
-      config,
-      await checkoutTarget(config, wtRoot, options.target)
-    );
+  if (options["dry-run"]) {
+    return {
+      ...planned.plan.result,
+      branchDeleted: false,
+      branchKept: null,
+      dryRun: true,
+      warnings: facts.tabs.warnings,
+    };
   }
 
-  return await tearDownLinked(
-    options,
-    config,
-    await linkedMain(wtRoot, options.target)
-  );
+  return await tearDown(facts, planned, options.force);
 };

@@ -3,6 +3,7 @@ import path from "node:path";
 import type { WorktreeKind } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import { unpushedCommits } from "@/git/commits/history.ts";
+import { gitlinks } from "@/git/submodules/gitlinks/gitlinks.ts";
 import { submodules } from "@/git/submodules/submodules.ts";
 import { dirtyFiles, ignoredEntries } from "@/git/worktrees/worktrees.ts";
 import {
@@ -10,16 +11,10 @@ import {
   retainedCommits,
   uninitializedFiles,
 } from "@/worktree/own-commits/own-commits.ts";
-import type { OwnCommits } from "@/worktree/own-commits/own-commits.ts";
 import { sameFile } from "@/worktree/own-commits/same-file.ts";
 
 /** The operation to stop when the worktree has work to lose: `'recreating'` for relocate, or `{ removing }` for teardown, with the type of the worktree. */
 export type Guarded = "recreating" | { removing: WorktreeKind };
-
-const REMOVING: Record<WorktreeKind, "removing"> = {
-  checkout: "removing",
-  linked: "removing",
-};
 
 /**
  * The path segments of ignored build, install and tool output. An ignored file with one of them in its path, or with a name that ends in
@@ -43,173 +38,191 @@ export const REBUILDABLE: readonly string[] = [
   ".venv",
 ];
 
-const changesIn = async (
-  dir: string,
-  subs: string[],
-  main: string,
-  own: Promise<OwnCommits> | null
-) => {
-  const [changed, found, nested] = await Promise.all([
-    dirtyFiles(dir),
-    own ?? { entries: [] },
-    Promise.all(
-      [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
-        const subDir = path.join(dir, sub);
+/**
+ * What {@link readWork} finds in a worktree: the `changes`, the hard-to-rebuild files that stop the operation (`blocking`), the files that
+ * relocate carries, the submodule entries of its index (`links`), and the warning of the fetch of a checkout, null when it did not fail or did not run.
+ */
+export interface Work {
+  changes: string[];
+  blocking: string[];
+  carried: string[];
+  links: string[];
+  fetchWarning: string | null;
+}
 
-        const kept = [await retained].filter(
-          (commit): commit is string => commit !== null
-        );
+const submodulesOf = async (dir: string, links: string[]) =>
+  links.length === 0 ? [] : await submodules(dir);
 
-        const [files, subCommits] = await Promise.all([
-          dirtyFiles(subDir),
-          unpushedCommits(subDir, kept),
-        ]);
+const nestedChanges = async (dir: string, subs: string[], main: string) => {
+  const nested = await Promise.all(
+    [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
+      const subDir = path.join(dir, sub);
 
-        return [
-          ...files.map((file) => `${sub}: ${file}`),
-          ...subCommits.map((commit) => `${sub}: unpushed ${commit}`),
-        ];
-      })
-    ),
-  ]);
+      const kept = [await retained].filter(
+        (commit): commit is string => commit !== null
+      );
 
-  return [...changed, ...found.entries, ...nested.flat()];
+      const [files, subCommits] = await Promise.all([
+        dirtyFiles(subDir),
+        unpushedCommits(subDir, kept),
+      ]);
+
+      return [
+        ...files.map((file) => `${sub}: ${file}`),
+        ...subCommits.map((commit) => `${sub}: unpushed ${commit}`),
+      ];
+    })
+  );
+
+  return nested.flat();
 };
 
-const hardToRebuildIn = async (
+const readSubmodules = async (
   dir: string,
-  subs: string[],
-  segments: readonly string[]
+  main: string,
+  segments: Promise<readonly string[]>
 ) => {
+  const links = await gitlinks(dir);
+  const subs = await submodulesOf(dir, links);
+
   const ignoredIn = async (sub: string) => {
     const files = await ignoredEntries(path.join(dir, sub), segments);
 
     return files.map((file) => `${sub}/${file}`);
   };
 
-  const [own, nested, uninitialized] = await Promise.all([
-    ignoredEntries(dir, segments),
+  const [changes, ignored, uninitialized] = await Promise.all([
+    nestedChanges(dir, subs, main),
     Promise.all(subs.map(ignoredIn)),
-    uninitializedFiles(dir, subs),
+    uninitializedFiles(dir, subs, links),
   ]);
 
-  return {
-    ignored: [...own, ...nested.flat()].filter(
-      (file) => !file.endsWith(".tsbuildinfo")
-    ),
-    uninitialized,
-  };
+  return { ignored: ignored.flat(), changes, links, uninitialized };
 };
 
 /**
- * Throws `dirty_worktree` when `operation` stops on the work to lose in the worktree at `dir`, submodules at each depth included, and else
- * gives the files to carry.
+ * Reads the work to lose in the worktree at `dir` for `operation`, submodules at each depth included, and changes nothing. `main` is the
+ * main checkout of `dir`. `rebuildable` holds the path segments that the options file adds to {@link REBUILDABLE} for the repository.
  *
  * - Relocate stops on changes and on each file in a submodule folder that is not initialized. It carries each hard-to-rebuild ignored entry.
  * - Teardown stops on changes and on each hard-to-rebuild file, ignored or in a submodule folder that is not initialized, unless the file at the
  *   same path in `main` has the same bytes. It carries none. For a checkout, it also stops on the commits and stash entries of the checkout
- *   alone.
- *
- * `main` is the main checkout of `dir`. The guard writes nothing to `main`. `rebuildable` holds the path segments that the options file adds to
- * {@link REBUILDABLE} for the repository, for ignored entries only.
+ *   alone. With `online`, it fetches `origin` in the checkout first (see {@link ownCommitsIn}). A dry run reads the remote branches as they are.
  *
  * The hard-to-rebuild files are the ignored entries ({@link ignoredEntries}) of the worktree and of each submodule, less those with a segment
  * in the `rebuildable` segments or a name that ends in `.tsbuildinfo`, and the files in each submodule folder that is not initialized, which no
- * git listing sees. Such a folder is one that a submodule entry of the index of `dir`, or of an initialized submodule, names. A path there that
- * the guard cannot read is one entry `<path>/`, so it blocks. The compare with `main` reads two regular files chunk by chunk and stops at the
- * first difference. A path that is missing, that it cannot read, or that is not a regular file is not the same.
+ * git listing sees. A path there that it cannot read is one entry `<path>/`, so it blocks. The compare with `main` reads two regular files
+ * chunk by chunk and stops at the first difference.
  *
  * The commits of a submodule that no remote branch holds count, less the history of the commit that `main` records for the submodule, when
  * the history of a ref of the submodule folder of `main` holds that commit and the submodule folder of `dir` holds it. `HEAD` of `main` records
  * that commit for a top submodule. For a nested submodule, the commit of its first initialized parent records it.
  *
- * The commits and stash entries of a checkout alone are `unpushed <commit>` for each commit of its `HEAD`, branches and tags that no remote
- * branch holds, then `stash <commit>` for each stash entry, less each commit that `main` holds ({@link heldCommits}). The guard fetches
- * `origin` in the checkout with `--prune` first, so a commit that only a remote branch of the checkout held, and that `origin` does not hold
- * after that fetch, counts, also when `origin` deleted the branch. When the fetch fails, the remote branches stay as they are. The checkout
- * opened as a copy of `main`, so it starts with the commits and stash entries of `main`, and none of them counts.
- *
- * The error holds `changes`, `hardToRebuild` and `files`. `changes` holds the `git status --porcelain` lines, then the entries of a checkout,
- * then the `<sub>: <line>` and `<sub>: unpushed <commit>` entries of each submodule. `hardToRebuild` holds the blocking files, relative to `dir`.
- * `files` holds the changes, then a `!! <path>` entry for each blocking file.
- *
- * @param dir - The folder of the worktree to check.
- * @param operation - The operation that the guard can stop.
- * @param main - The folder of the main checkout of `dir`.
- * @param rebuildable - The path segments that the options file adds to `REBUILDABLE`.
- * @returns The files that relocate carries, relative to `dir`.
+ * `changes` holds the `git status --porcelain` lines, then the entries of a checkout, then the `<sub>: <line>` and `<sub>: unpushed <commit>`
+ * entries of each submodule. `blocking` and `carried` are relative to `dir`.
  */
-export const guardWorkToLose = async (
+export const readWork = async (
   dir: string,
   operation: Guarded,
   main: string,
-  rebuildable: readonly string[]
+  rebuildable: readonly string[] | Promise<readonly string[]>,
+  online = true
 ) => {
   const kind = operation === "recreating" ? null : operation.removing;
-  const subs = await submodules(dir);
-  const own = kind === "checkout" ? ownCommitsIn(dir, main) : null;
 
-  const [changes, found] = await Promise.all([
-    changesIn(dir, subs, main, own),
-    hardToRebuildIn(dir, subs, [...REBUILDABLE, ...rebuildable]),
+  const segments = Promise.resolve(rebuildable).then((more) => [
+    ...REBUILDABLE,
+    ...more,
   ]);
 
-  const {
-    blocking,
-    carried,
-    doing,
-  }: { blocking: string[]; carried: string[]; doing: string } =
-    kind === null
-      ? {
-          blocking: found.uninitialized,
-          carried: found.ignored,
-          doing: "recreating",
-        }
-      : {
-          blocking: [...found.ignored, ...found.uninitialized].filter(
+  const [changed, ownIgnored, nested, own] = await Promise.all([
+    dirtyFiles(dir),
+    ignoredEntries(dir, segments),
+    readSubmodules(dir, main, segments),
+    kind === "checkout" ? ownCommitsIn(dir, main, online) : null,
+  ]);
+
+  const ignored = [...ownIgnored, ...nested.ignored].filter(
+    (file) => !file.endsWith(".tsbuildinfo")
+  );
+
+  const work: Work = {
+    blocking:
+      kind === null
+        ? nested.uninitialized
+        : [...ignored, ...nested.uninitialized].filter(
             (file) => !sameFile(path.join(dir, file), path.join(main, file))
           ),
-          carried: [],
-          doing: REMOVING[kind],
-        };
+    carried: kind === null ? ignored : [],
+    changes: [...changed, ...(own?.entries ?? []), ...nested.changes],
+    fetchWarning: own?.fetchWarning ?? null,
+    links: nested.links,
+  };
 
+  return work;
+};
+
+/**
+ * The `dirty_worktree` error for the {@link Work} of the worktree at `dir` that `doing` (for example `removing`) can lose, or null when it
+ * has none. The error holds `changes`, `hardToRebuild` (the blocking files) and `files`: the changes, then a `!! <path>` entry for each blocking file.
+ */
+export const lostWork = (
+  dir: string,
+  doing: string,
+  { blocking, changes }: Pick<Work, "blocking" | "changes">
+) => {
   const lost = [...changes, ...blocking.map((file) => `!! ${file}`)];
 
-  if (lost.length > 0) {
-    throw new CliError(
-      "dirty_worktree",
-      `${dir} has work that ${doing} it would lose`,
-      { changes, existing: dir, files: lost, hardToRebuild: blocking }
-    );
+  return lost.length === 0
+    ? null
+    : new CliError(
+        "dirty_worktree",
+        `${dir} has work that ${doing} it would lose`,
+        { changes, existing: dir, files: lost, hardToRebuild: blocking }
+      );
+};
+
+/**
+ * Throws the {@link lostWork} error of the worktree at `dir` that relocate recreates ({@link readWork}), and else gives the files that relocate carries.
+ */
+export const guardWorkToLose = async (
+  dir: string,
+  main: string,
+  rebuildable: readonly string[]
+) => {
+  const work = await readWork(dir, "recreating", main, rebuildable);
+  const error = lostWork(dir, "recreating", work);
+
+  if (error) {
+    throw error;
   }
 
-  return carried;
+  return work.carried;
 };
 
 /**
  * Throws `dirty_worktree` when the checkout at `dir` has work to lose: changes, commits or stash entries that only the checkout holds, or
  * submodule changes. `main` is the main checkout of `dir`. Ignored files do not count, because the checkout keeps them. The error has the fields
  * that teardown gives, with an empty `hardToRebuild`. Gives true when its fetch of `origin` in the checkout did not fail, by the rules of
- * {@link guardWorkToLose} for the commits and stash entries of a checkout alone.
- *
- * @param dir - The folder of the checkout to check.
- * @param main - The folder of the main checkout of `dir`.
- * @returns True when the fetch of `origin` in the checkout did not fail.
+ * {@link readWork} for the commits and stash entries of a checkout alone.
  */
 export const guardCheckoutToFinish = async (dir: string, main: string) => {
-  const subs = await submodules(dir);
-  const own = ownCommitsIn(dir, main);
-  const changes = await changesIn(dir, subs, main, own);
+  const subs = await submodulesOf(dir, await gitlinks(dir));
 
-  if (changes.length > 0) {
-    throw new CliError(
-      "dirty_worktree",
-      `${dir} has work that finishing it would lose`,
-      { changes, existing: dir, files: changes, hardToRebuild: [] }
-    );
+  const [changed, own, nested] = await Promise.all([
+    dirtyFiles(dir),
+    ownCommitsIn(dir, main),
+    nestedChanges(dir, subs, main),
+  ]);
+
+  const error = lostWork(dir, "finishing", {
+    blocking: [],
+    changes: [...changed, ...own.entries, ...nested],
+  });
+
+  if (error) {
+    throw error;
   }
 
-  const { fetched } = await own;
-
-  return fetched;
+  return own.fetchWarning === null;
 };

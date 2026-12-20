@@ -1,0 +1,288 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import type { RemoveFacts } from "@/commands/remove/facts.ts";
+import { planRemove } from "@/commands/remove/plan.ts";
+import type { Config, Teardown } from "@/config/config.ts";
+import type { BackgroundStep, Step } from "@/core/plan.ts";
+import { CliError } from "@/core/proc/proc.ts";
+
+type Row = Partial<RemoveFacts> & {
+  force?: boolean;
+  teardown?: Teardown;
+};
+
+const WORK = {
+  blocking: [],
+  carried: [],
+  changes: [],
+  fetchWarning: null,
+  links: [],
+};
+
+const BASE: RemoveFacts = {
+  base: "main",
+  branch: "b",
+  fetch: { done: false, warning: null },
+  held: false,
+  located: { gitDir: "/r/.git/worktrees/b", kind: "linked", root: "/r" },
+  locked: false,
+  mainTip: "c1",
+  merged: null,
+  origin: { github: null, present: true, url: "/o" },
+  tabs: { busy: [], others: [], own: [], warnings: ["tabs not closed: x"] },
+  target: "/w/r/b",
+  tip: "c1",
+  trash: { dir: "/w/.trash", entries: [], next: "/w/.trash/n" },
+  work: WORK,
+};
+
+const CHECKOUT: Row = {
+  fetch: { done: true, warning: "fetch failed: no" },
+  located: { bin: "/ovnfs", kind: "checkout", name: "r-b", root: "/r" },
+  merged: false,
+  target: "/m/r-b",
+};
+
+const text = (step: BackgroundStep) => {
+  const at = step.cwd === undefined ? "" : `(${step.cwd}) `;
+
+  return `${at}${step.tool} ${step.args.join(" ")}`;
+};
+
+const line = (step: Step) =>
+  [
+    text(step),
+    ...(step.undo ? [`undo ${text(step.undo)}`] : []),
+    ...(step.retry
+      ? [`retry on ${step.retry.when}: ${step.retry.args.join(" ")}`]
+      : []),
+  ].join(" | ");
+
+const outcome = ({
+  force = false,
+  teardown = "worktree+merged-branch",
+  ...over
+}: Row) => {
+  const args = {
+    "close-busy-tabs": false,
+    "dry-run": false,
+    "keep-tab": false,
+    target: "/w/r/b",
+    force,
+  };
+
+  const config: Config = {
+    checkout: "auto",
+    cloneRoot: "/c",
+    hotkeys: { new: [] },
+    issueBranch: { fixLabels: [] },
+    pool: true,
+    rebuildable: {},
+    setup: {},
+    teardown,
+  };
+
+  try {
+    const { branch, plan } = planRemove(args, config, { ...BASE, ...over });
+    const { result } = plan;
+    const tested = branch.kind === "ask-remote" ? ` test ${branch.test}` : "";
+
+    return [
+      ...plan.steps.map((step) => `step ${line(step)}`),
+      ...(plan.fallback ?? []).map((step) => `fallback ${line(step)}`),
+      ...plan.background.map((step) => `background ${text(step)}`),
+      `branch ${branch.kind} ${"at" in branch ? branch.at : branch.kept}${tested}`,
+      `result ${result.branch} deleted=${result.branchDeleted} kept=${result.branchKept} ${result.removed} ${result.repo} ${JSON.stringify(result.warnings)}`,
+    ];
+  } catch (error) {
+    return error;
+  }
+};
+
+const REMOVE =
+  "git -C /r -c status.showUntrackedFiles=all worktree remove /w/r/b | retry on working trees containing submodules cannot be moved or removed: -C /r worktree remove --force /w/r/b";
+
+const DETACH =
+  "step git -C /w/r/b update-ref --no-deref HEAD c1 | undo git -C /w/r/b symbolic-ref HEAD refs/heads/b";
+
+const MOVE = "step git -C /r worktree move /w/r/b /w/.trash/n";
+
+const sweep = (entry: string) =>
+  `background (/w/.trash) git --git-dir ${entry}/.git worktree remove --force --force ${entry}`;
+
+const RESULT =
+  'result b deleted=false kept=null /w/r/b /r ["tabs not closed: x"]';
+
+const TRASHED = [DETACH, MOVE, `fallback ${REMOVE}`, sweep("/w/.trash/n")];
+
+const NOT_HELD =
+  "branch b not deleted: the main checkout has commits on it that the checkout does not hold";
+
+const RM = "step ovnfs rm --force r-b";
+
+const busy = {
+  described: "7 in tab 1 (vim, pid 9)",
+  reported: { block: 7, process: { name: "vim", pid: 9 }, session: 2, tab: 1 },
+};
+
+const ROWS: [string, Row, unknown][] = [
+  [
+    "a busy block, also with work to lose",
+    {
+      tabs: { ...BASE.tabs, busy: [busy, busy] },
+      work: { ...WORK, changes: ["?? x"] },
+    },
+    new CliError(
+      "busy_tabs",
+      "Busy blocks: 7 in tab 1 (vim, pid 9), 7 in tab 1 (vim, pid 9). Pass --close-busy-tabs to close them after the user agrees",
+      { blocks: [busy.reported, busy.reported] }
+    ),
+  ],
+  [
+    "work to lose",
+    { work: { ...WORK, blocking: [".env"], changes: ["?? x"] } },
+    new CliError(
+      "dirty_worktree",
+      "/w/r/b has work that removing it would lose",
+      {
+        changes: ["?? x"],
+        existing: "/w/r/b",
+        files: ["?? x", "!! .env"],
+        hardToRebuild: [".env"],
+      }
+    ),
+  ],
+  [
+    "--force with no work read",
+    { force: true, work: null },
+    ["branch ask-remote c1 test c1", RESULT],
+  ],
+  [
+    "a clean linked worktree",
+    {},
+    [...TRASHED, "branch ask-remote c1 test c1", RESULT],
+  ],
+  [
+    "a trash folder with entries",
+    { trash: { ...BASE.trash, entries: ["/w/.trash/o"] } },
+    [
+      DETACH,
+      MOVE,
+      `fallback ${REMOVE}`,
+      sweep("/w/.trash/o"),
+      sweep("/w/.trash/n"),
+      "branch ask-remote c1 test c1",
+      RESULT,
+    ],
+  ],
+  [
+    "a locked worktree",
+    { locked: true, trash: { ...BASE.trash, entries: ["/w/.trash/o"] } },
+    [
+      `step ${REMOVE}`,
+      sweep("/w/.trash/o"),
+      "branch ask-remote c1 test c1",
+      RESULT,
+    ],
+  ],
+  [
+    "submodule entries",
+    { work: { ...WORK, links: ["sub"] } },
+    [`step ${REMOVE}`, "branch ask-remote c1 test c1", RESULT],
+  ],
+  [
+    "an unborn branch",
+    { mainTip: null, tip: null },
+    [`step ${REMOVE}`, "branch ask-remote null test refs/heads/b", RESULT],
+  ],
+  [
+    "a detached HEAD",
+    { branch: null },
+    [
+      MOVE,
+      `fallback ${REMOVE}`,
+      sweep("/w/.trash/n"),
+      "branch keep null",
+      'result null deleted=false kept=null /w/r/b /r ["tabs not closed: x"]',
+    ],
+  ],
+  [
+    "the policy worktree",
+    { teardown: "worktree" },
+    [
+      ...TRASHED,
+      "branch keep policy",
+      'result b deleted=false kept=policy /w/r/b /r ["tabs not closed: x"]',
+    ],
+  ],
+  [
+    "the policy worktree+branch",
+    { teardown: "worktree+branch" },
+    [...TRASHED, "branch delete c1", RESULT],
+  ],
+  [
+    "a linked branch merged by local data",
+    { merged: true },
+    [...TRASHED, "branch delete c1", RESULT],
+  ],
+  [
+    "a checkout branch that only the checkout has",
+    { ...CHECKOUT, mainTip: null },
+    [
+      RM,
+      "branch keep null",
+      'result b deleted=true kept=null /m/r-b /r ["tabs not closed: x"]',
+    ],
+  ],
+  [
+    "a checkout that does not hold the branch of the main checkout",
+    CHECKOUT,
+    [
+      RM,
+      "branch keep not_deleted",
+      `result b deleted=false kept=not_deleted /m/r-b /r ${JSON.stringify([NOT_HELD, "tabs not closed: x"])}`,
+    ],
+  ],
+  [
+    "a checkout under the policy worktree",
+    { ...CHECKOUT, teardown: "worktree" },
+    [
+      RM,
+      "branch keep policy",
+      'result b deleted=false kept=policy /m/r-b /r ["tabs not closed: x"]',
+    ],
+  ],
+  [
+    "a merged checkout branch, after a failed fetch",
+    { ...CHECKOUT, held: true, merged: true },
+    [
+      RM,
+      "branch delete c1",
+      'result b deleted=false kept=null /m/r-b /r ["tabs not closed: x","fetch failed: no"]',
+    ],
+  ],
+  [
+    "a checkout branch that local data does not show merged",
+    { ...CHECKOUT, held: true },
+    [
+      RM,
+      "branch ask-remote c1 test c1",
+      'result b deleted=false kept=null /m/r-b /r ["tabs not closed: x","fetch failed: no"]',
+    ],
+  ],
+  [
+    "a held checkout branch under worktree+branch",
+    { ...CHECKOUT, held: true, teardown: "worktree+branch" },
+    [
+      RM,
+      "branch delete c1",
+      'result b deleted=false kept=null /m/r-b /r ["tabs not closed: x"]',
+    ],
+  ],
+];
+
+describe(planRemove, () => {
+  it.each(ROWS)("plans %s", (_name, row, expected) => {
+    expect(outcome(row)).toStrictEqual(expected);
+  });
+});

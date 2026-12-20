@@ -1,0 +1,236 @@
+import path from "node:path";
+
+import type { RemoveArgs, RemoveFacts } from "@/commands/remove/facts.ts";
+import type { Config } from "@/config/config.ts";
+import type { BackgroundStep, Plan, Step } from "@/core/plan.ts";
+import { CliError } from "@/core/proc/proc.ts";
+import { lostWork } from "@/worktree/work-to-lose.ts";
+
+/**
+ * Why `remove` kept the branch: the teardown policy `worktree`, a branch that is not merged (also when the merge check failed), a failed
+ * `git branch -D` or a branch that moved during the teardown, or, for a checkout, a branch of the main checkout with commits that the
+ * checkout does not hold.
+ */
+export type BranchKept = "not_deleted" | "not_merged" | "policy";
+
+/**
+ * The output of `remove`. `repo` is the main checkout of the removed worktree. `branchKept` is null when `remove` deleted the branch, and for a detached `HEAD`.
+ * `branchDeleted` is also true for a checkout when the main checkout does not have its branch: that branch was only in the checkout, and `ovnfs rm` removed it.
+ */
+export interface RemoveResult {
+  branch: string | null;
+  branchDeleted: boolean;
+  branchKept: BranchKept | null;
+  closedBlocks: number[];
+  removed: string;
+  repo: string;
+  warnings: string[];
+}
+
+/**
+ * What `remove` does to the branch after the removal: keep it with `kept`, delete it while it points at `at`, or first ask the network if
+ * the commit `test` is merged and then delete it or keep it as `not_merged`.
+ */
+export type BranchStep =
+  | { kind: "keep"; kept: BranchKept | null }
+  | { kind: "delete"; at: string | null }
+  | { kind: "ask-remote"; at: string | null; test: string };
+
+/** The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal. */
+export interface RemovePlan {
+  plan: Plan<RemoveResult>;
+  branch: BranchStep;
+}
+
+const SUBMODULE_REFUSAL =
+  "working trees containing submodules cannot be moved or removed";
+
+const keep = (kept: BranchKept | null) => {
+  const step: BranchStep = { kept, kind: "keep" };
+
+  return step;
+};
+
+const branchStep = (config: Config, facts: RemoveFacts, warnings: string[]) => {
+  const { branch, located, mainTip } = facts;
+
+  if (branch === null || (located.kind === "checkout" && mainTip === null)) {
+    return keep(null);
+  }
+
+  if (config.teardown === "worktree") {
+    return keep("policy");
+  }
+
+  if (!facts.held && located.kind === "checkout") {
+    warnings.unshift(
+      `branch ${branch} not deleted: the main checkout has commits on it that the checkout does not hold`
+    );
+
+    return keep("not_deleted");
+  }
+
+  if (
+    config.teardown === "worktree+merged-branch" &&
+    facts.fetch.warning !== null
+  ) {
+    warnings.push(facts.fetch.warning);
+  }
+
+  if (config.teardown === "worktree+branch" || facts.merged === true) {
+    const step: BranchStep = { at: mainTip, kind: "delete" };
+
+    return step;
+  }
+
+  const step: BranchStep = {
+    at: mainTip,
+    kind: "ask-remote",
+    test: facts.tip ?? `refs/heads/${branch}`,
+  };
+
+  return step;
+};
+
+const git = (args: string[]) =>
+  ({ args, code: "git_failed", tool: "git" }) satisfies Step;
+
+const stepsOf = (args: RemoveArgs, facts: RemoveFacts) => {
+  const { branch, located, target, tip, trash } = facts;
+
+  if (located.kind === "checkout") {
+    const rm: Step = {
+      args: ["rm", "--force", located.name],
+      code: "ovnfs_failed",
+      tool: "ovnfs",
+    };
+
+    return { background: [], fallback: null, steps: [rm] };
+  }
+
+  if (args.force) {
+    return { background: [], fallback: null, steps: [] };
+  }
+
+  const { root } = located;
+
+  const trashable =
+    !facts.locked &&
+    facts.work?.links.length === 0 &&
+    (branch === null || tip !== null);
+
+  const remove: Step = {
+    ...git([
+      "-C",
+      root,
+      "-c",
+      "status.showUntrackedFiles=all",
+      "worktree",
+      "remove",
+      target,
+    ]),
+    retry: {
+      args: ["-C", root, "worktree", "remove", "--force", target],
+      when: SUBMODULE_REFUSAL,
+    },
+  };
+
+  const detach =
+    branch === null || tip === null
+      ? []
+      : [
+          {
+            ...git(["-C", target, "update-ref", "--no-deref", "HEAD", tip]),
+            undo: git([
+              "-C",
+              target,
+              "symbolic-ref",
+              "HEAD",
+              `refs/heads/${branch}`,
+            ]),
+          },
+        ];
+
+  const entries = trashable ? [...trash.entries, trash.next] : trash.entries;
+
+  const background = entries.map(
+    (entry) =>
+      ({
+        args: [
+          "--git-dir",
+          path.join(entry, ".git"),
+          "worktree",
+          "remove",
+          "--force",
+          "--force",
+          entry,
+        ],
+        cwd: trash.dir,
+        tool: "git",
+      }) satisfies BackgroundStep
+  );
+
+  const move = git(["-C", root, "worktree", "move", target, trash.next]);
+
+  return trashable
+    ? { background, fallback: [remove], steps: [...detach, move] }
+    : { background, fallback: null, steps: [remove] };
+};
+
+/**
+ * The plan of `remove` for `facts`, with no process and no file read. It throws `busy_tabs` for a busy block, then `dirty_worktree` for
+ * work to lose (not with `--force`).
+ *
+ * A linked worktree goes to `<worktree root>/.trash/<uuid>` with `git worktree move`, after its `HEAD` is detached at its tip so that its
+ * branch can be deleted. The background then runs `git worktree remove --force --force` on each folder of the trash folder, which also clears
+ * what a stopped run left. A locked worktree, a worktree with submodule entries, and an unborn branch skip the trash. A refused move (for
+ * example to a different file system) puts `HEAD` back and falls back to `git worktree remove`, as does each of them. A checkout runs
+ * `ovnfs rm --force <name>`.
+ *
+ * The branch step: a detached `HEAD`, and a checkout branch that only the checkout has, keep nothing. The policy `worktree` keeps the
+ * branch. For a checkout, a branch of the main checkout with commits that the checkout does not hold is `not_deleted` with a warning.
+ * `worktree+branch` deletes the branch, and `worktree+merged-branch` deletes it when local data shows it merged, else asks the network.
+ */
+export const planRemove = (
+  args: RemoveArgs,
+  config: Config,
+  facts: RemoveFacts
+) => {
+  const { busy } = facts.tabs;
+
+  if (busy.length > 0) {
+    throw new CliError(
+      "busy_tabs",
+      `Busy blocks: ${busy.map((entry) => entry.described).join(", ")}. Pass --close-busy-tabs to close them after the user agrees`,
+      { blocks: busy.map((entry) => entry.reported) }
+    );
+  }
+
+  const lost = facts.work && lostWork(facts.target, "removing", facts.work);
+
+  if (lost) {
+    throw lost;
+  }
+
+  const { located } = facts;
+  const warnings = [...facts.tabs.warnings];
+  const branch = branchStep(config, facts, warnings);
+
+  const result: RemoveResult = {
+    branch: facts.branch,
+    branchDeleted:
+      branch.kind === "keep" && facts.branch !== null && branch.kept === null,
+    branchKept: branch.kind === "keep" ? branch.kept : null,
+    closedBlocks: [],
+    removed: facts.target,
+    repo: located.root,
+    warnings,
+  };
+
+  const planned: RemovePlan = {
+    branch,
+    plan: { ...stepsOf(args, facts), result },
+  };
+
+  return planned;
+};

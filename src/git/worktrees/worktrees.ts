@@ -184,19 +184,22 @@ export const filesIn = (dir: string, folder: string, ...skipped: string[]) => {
 /**
  * The ignored entries of the worktree at `dir`, relative to `dir`: files, symbolic links, and folders that end with `/`. It does not look
  * into submodules, and it skips each path with a segment in `rebuildable`. git gives an ignored folder as one entry, and this lists the
- * files of the folder ({@link filesIn}).
+ * files of the folder ({@link filesIn}). `rebuildable` can be a promise that git does not wait for.
  */
 export const ignoredEntries = async (
   dir: string,
-  rebuildable: readonly string[]
+  later: readonly string[] | Promise<readonly string[]>
 ) => {
-  const output = await gitAt(dir).must([
-    "ls-files",
-    "-z",
-    "--others",
-    "--ignored",
-    "--exclude-standard",
-    "--directory",
+  const [output, rebuildable] = await Promise.all([
+    gitAt(dir).must([
+      "ls-files",
+      "-z",
+      "--others",
+      "--ignored",
+      "--exclude-standard",
+      "--directory",
+    ]),
+    later,
   ]);
 
   const entries = output
