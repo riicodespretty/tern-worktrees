@@ -5,11 +5,11 @@
   <img src="docs/assets/banner-light.svg" alt="tern-worktrees" width="800">
 </picture>
 
-Git worktrees as [Tern](https://docs.stencil.so/tern) tabs, for you and your agents.
+Git worktrees as [Tern](https://github.com/stencil-hq/tern) tabs, for you and your agents.
 
 [![Latest release](https://img.shields.io/github/v/release/riicodespretty/tern-worktrees?style=for-the-badge&color=ff7eb6&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/releases/latest) [![CI status](https://img.shields.io/github/actions/workflow/status/riicodespretty/tern-worktrees/ci.yml?event=push&label=CI&style=for-the-badge&color=ed81c4&labelColor=1e1b2e)](https://github.com/riicodespretty/tern-worktrees/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/github/license/riicodespretty/tern-worktrees?style=for-the-badge&color=dc83d1&labelColor=1e1b2e)](LICENSE) [![Tern 0.9.40+](https://img.shields.io/badge/Tern-0.9.40%2B-ca86df?style=for-the-badge&labelColor=1e1b2e)](https://docs.stencil.so/tern) [![100% coverage · 100% mutation score](https://img.shields.io/badge/100%25%20coverage%20%C2%B7%20100%25%20mutation%20score-b988ec?style=for-the-badge&labelColor=1e1b2e)](stryker.config.json) [![Agent skill included](https://img.shields.io/badge/Agent%20skill%20included-a78bfa?style=for-the-badge&labelColor=1e1b2e)](skills/tern-worktrees/SKILL.md)
 
-[Usage](docs/Usage.md) · [Options file](docs/Options-file.md) · [Worktree variables](docs/Worktree-variables.md) · [omp and ovnfs](docs/Work-with-omp-and-ovnfs.md) · [Command line](docs/Command-line.md)
+[Usage](docs/Usage.md) · [Options file](docs/Options-file.md) · [Worktree variables](docs/Worktree-variables.md) · [omp and ovnfs](docs/Work-with-omp-and-ovnfs.md) · [Agent skill](skills/tern-worktrees/SKILL.md)
 
 </div>
 
@@ -62,33 +62,17 @@ rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 
 An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. When that link is there, the plugin offers to remove it. `tern plugin remove` keeps the plugin data folder with the options file.
 
-`bin/tern-wt` runs the `bun` of `PATH`. Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of your login shell. When that `PATH` has no `bun`, `bin/tern-wt` looks for `~/.vite-plus/bin/bun`, `/opt/homebrew/bin/bun`, `~/.bun/bin/bun`, then the mise shim `~/.local/share/mise/shims/bun`.
+Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of your login shell. When that `PATH` has no `bun`, `bin/tern-wt` looks in the usual install folders of Bun (see the Environment section of the [skill](skills/tern-worktrees/SKILL.md#environment)).
 
 </details>
 
 ## 📸 Screenshots
 
-<p align="center">
-  <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="800">
-</p>
-
-The branch picker shows `New branch…`, `From issue…`, `Other repo…` and `Refresh list` first, then the open pull requests and the branches.
-
-<p align="center">
-  <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the worktree widget showing feat/checkout-flow · 2" width="800">
-</p>
-
-The worktree widget shows the branch of the worktree that has the focus, with its 2 changed files.
-
-<p align="center">
-  <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="800">
-</p>
-
-When you close a worktree tab, the teardown picker opens. Keep worktree is the first item, so Enter keeps the worktree.
-
-<p align="center">
-  <img src="docs/assets/teardown.gif" alt="A worktree tab closes, the teardown picker opens, and a toast reports the deleted worktree" width="800">
-</p>
+| The branch picker | The worktree widget |
+| --- | --- |
+| <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="400"> | <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the worktree widget showing feat/checkout-flow · 2" width="400"> |
+| **The teardown picker** | **A teardown** |
+| <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="400"> | <img src="docs/assets/teardown.gif" alt="A worktree tab closes, the teardown picker opens, and a toast reports the deleted worktree" width="400"> |
 
 ## 🤖 For agents
 
@@ -98,24 +82,7 @@ The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-work
 tern-wt create --repo . --branch feat/checkout-flow --no-tab
 ```
 
-On a machine with no ovnfs and no omp, `create` makes a linked worktree in `~/.tern-wt/worktrees`. The paths in this answer are from a home folder `/Users/you`:
-
-```json
-{
-  "branch": "feat/checkout-flow",
-  "carried": [],
-  "kind": "linked",
-  "owner": "tern",
-  "path": "/Users/you/.tern-wt/worktrees/app/feat-checkout-flow",
-  "repo": "/Users/you/code/app",
-  "setup": null,
-  "status": "created",
-  "tab": null,
-  "warnings": []
-}
-```
-
-Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy with no tab, the skill tells agents to run `ovnfs new` directly. `tern-wt` does not list or remove that checkout.
+On a machine with no ovnfs and no omp, this command makes a linked worktree in `~/.tern-wt/worktrees` and prints its `path`, `branch`, `status` and the other fields that the skill gives. Without `--no-tab`, `create` also opens the worktree tab. The skill also tells agents which operations need a yes from you first.
 
 ## ⚖️ Comparison
 
@@ -127,13 +94,10 @@ Without `--no-tab`, `create` also opens the worktree tab. For a temporary copy w
 
 ## 📚 Docs
 
-- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment and the worktree widget.
-- [Options file](docs/Options-file.md): the keys of `config.json` and the `cmd+shift+w` binding.
-- [Worktree variables](docs/Worktree-variables.md): the environment variables that a shell in a worktree gets.
-- [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md): the worktree root and clone mode of omp, and the ovnfs checkouts.
-- [Command line](docs/Command-line.md): the `tern-wt` commands, the error codes and the Carly exports. The [agent skill](skills/tern-worktrees/SKILL.md) is the full reference.
-- [Contributing](CONTRIBUTING.md): the setup, the gates, the source layout, the tests and the rules for a change.
-- [Glossary](docs/GLOSSARY.md), [design](docs/README.md) and [changelog](CHANGELOG.md). CI publishes `docs/` to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
+- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment, the worktree widget and the Carly exports.
+- [Options file](docs/Options-file.md), [Worktree variables](docs/Worktree-variables.md) and [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md).
+- [Agent skill](skills/tern-worktrees/SKILL.md): each `tern-wt` command, its result fields and its error codes.
+- [Contributing](CONTRIBUTING.md), [design](docs/README.md), [decisions](docs/decisions.md), [glossary](docs/GLOSSARY.md) and [changelog](CHANGELOG.md). CI publishes `docs/` to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
 
 ## License
 

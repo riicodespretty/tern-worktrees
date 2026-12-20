@@ -29,6 +29,12 @@ interface Failure extends Row {
   code: string;
 }
 
+const ignoreClosedPipe = (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE") {
+    throw error;
+  }
+};
+
 const run = async (row: Row) => {
   const copy = await copyTemplate("plain");
 
@@ -36,6 +42,7 @@ const run = async (row: Row) => {
     await row.prepare?.(copy);
     const env = { ...process.env, ...copy.env };
     const child = spawn(BIN, row.argv(copy), { cwd: copy.root, env });
+    child.stdin.on("error", ignoreClosedPipe);
     child.stdin.end(row.input ?? "");
 
     const [stdout, stderr] = await Promise.all([
