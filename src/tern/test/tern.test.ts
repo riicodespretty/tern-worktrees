@@ -46,6 +46,20 @@ describe(ternBin, () => {
   });
 });
 
+describe("ternBin in a test worker with no useRepo", () => {
+  it("gives a binary that is no Tern, also when TERN_BIN is unset", () => {
+    const tern = ternBin();
+    vi.stubEnv("TERN_BIN", "");
+    const fallback = ternBin();
+    vi.unstubAllEnvs();
+
+    expect([tern, fallback]).toStrictEqual([
+      "/usr/bin/false",
+      "/usr/bin/false",
+    ]);
+  });
+});
+
 const session = (id: number, cwd: string) => ({
   name: `s${id}`,
   tabs: [{ blocks: [{ cwd, id, program: "zsh", title: "" }], name: null, id }],

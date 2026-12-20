@@ -14,6 +14,10 @@ import type { FakeName } from "./global-setup.ts";
 
 process.env.GIT_CEILING_DIRECTORIES = path.dirname(process.cwd());
 
+process.env.TERN_BIN = "/usr/bin/false";
+
+process.env.TERN_EXE = "/usr/bin/false";
+
 const state = vi.hoisted(() => {
   const initial: HarnessState = {
     active: false,
