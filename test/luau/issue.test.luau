@@ -92,37 +92,27 @@ local function palette(panes: { Stub.Pane }, resolved: string?): (Stub.Harness, 
 	return plugin, cx
 end
 
-test("From issue prefills only an issue URL from the clipboard", function()
+test("From issue prefills an issue URL from the clipboard", function()
 	local _, cx = choose_issue(ISSUE .. "\n")
 	eq(cx.asked[2].opts.value, ISSUE, "issue prefill")
-	local _, other = choose_issue("private clipboard text")
-	eq(other.asked[2].opts.value, nil, "unrelated clipboard is not exposed")
-	local failed, failedCx = choose_issue(ISSUE, 1)
-	Stub.expect(failed, failedCx, { ["issue-ref"] = "", value = false }, "failed clipboard read")
 end)
 
--- Clipboard reads that open the issue prompt with no `issue-ref` run and no value.
-for _, group in
-	{
-		{ what = "an empty or failed clipboard read", rows = { { "", 0 }, { ISSUE, 1 } } :: { { any } } },
-		{
-			what = "a long or multi-line clipboard",
-			rows = { { string.rep("x", 300), 0 }, { ISSUE .. "\n" .. ISSUE, 0 } } :: { { any } },
-		},
-	}
-do
-	test(group.what .. " opens the issue prompt with no issue-ref", function()
-		for _, row in group.rows do
-			local plugin, cx = paste_issue(row[1], row[2])
-			Stub.expect(plugin, cx, {
-				["issue-ref"] = "",
-				kind = "prompt",
-				placeholder = "GitHub issue URL or #number",
-				value = false,
-			}, row[1])
-		end
-	end)
-end
+-- Clipboard reads that open the issue prompt with no `issue-ref` run and no value. Other text gets no value either:
+-- see the issue-ref stdin cases.
+runner.cases({
+	{ name = "an empty clipboard read opens the issue prompt with no issue-ref", text = "" },
+	{ name = "a failed clipboard read opens the issue prompt with no issue-ref", text = ISSUE, status = 1 },
+	{ name = "a long clipboard opens the issue prompt with no issue-ref", text = string.rep("x", 300) },
+	{ name = "a multi-line clipboard opens the issue prompt with no issue-ref", text = ISSUE .. "\n" .. ISSUE },
+}, function(case)
+	local plugin, cx = paste_issue(case.text, case.status)
+	Stub.expect(plugin, cx, {
+		["issue-ref"] = "",
+		kind = "prompt",
+		placeholder = "GitHub issue URL or #number",
+		value = false,
+	})
+end)
 
 test("a failed issue-ref of the clipboard opens the issue prompt with no toast", function()
 	local plugin, cx = paste_issue("private clipboard text")
