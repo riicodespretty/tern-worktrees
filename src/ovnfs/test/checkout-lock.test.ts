@@ -294,6 +294,20 @@ describe("the lock of a checkout", () => {
       expect(readdirSync(path.dirname(lock))).toStrictEqual([]);
     });
 
+    it("throws an error of the file system other than a missing lock when it reads a lock that holds the checkout, and keeps that lock", async () => {
+      const lock = writeLock("aoyama-feature-x", "none");
+      onceBefore("read", lock, () => {
+        throw Object.assign(new Error("disk failed"), { code: "EIO" });
+      });
+      await expect(
+        holdRacing(
+          "aoyama-feature-x",
+          giving(() => "held")
+        )
+      ).rejects.toMatchObject({ code: "EIO" });
+      expect(readFileSync(lock, "utf-8")).toBe("none");
+    });
+
     it("throws the error of the file system when it cannot write the lock", async () => {
       const lock = lockOf("aoyama-feature-x");
       mkdirSync(path.dirname(lock), { recursive: true });
@@ -482,6 +496,25 @@ describe("the lock of a checkout", () => {
         message: `${lock} holds the checkout aoyama-feature-x for a different tern-wt process`,
       });
       expect(readFileSync(lock, "utf-8")).toBe("third");
+    });
+
+    it("refuses a stale lock that comes back with the same text after this create removed it, and keeps that lock", async () => {
+      const lock = writeLock("aoyama-feature-x", "none");
+      onceBefore("rename", lock, () => {
+        onceBefore("link", lock, () => {
+          writeFileSync(lock, "none");
+        });
+      });
+      await expect(
+        holdRacing(
+          "aoyama-feature-x",
+          giving(() => "held")
+        )
+      ).rejects.toMatchObject({
+        code: "path_conflict",
+        message: `${lock} holds the checkout aoyama-feature-x for a different tern-wt process`,
+      });
+      expect(readFileSync(lock, "utf-8")).toBe("none");
     });
 
     it("gives the result of the work when the lock goes before this create reads it to remove it", async () => {

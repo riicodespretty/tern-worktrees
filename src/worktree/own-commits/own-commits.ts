@@ -65,11 +65,12 @@ export const retainedCommits = (subs: string[], main: string) => {
   const retained = new Map<string, Promise<string | null>>();
 
   for (const sub of subs) {
-    let parent = path.dirname(sub);
+    const folders = path.dirname(sub).split("/");
 
-    while (parent !== "." && !retained.has(parent)) {
-      parent = path.dirname(parent);
-    }
+    const parent =
+      folders
+        .map((_, index) => path.join(...folders.slice(0, index + 1)))
+        .findLast((folder) => retained.has(folder)) ?? "";
 
     retained.set(
       sub,
