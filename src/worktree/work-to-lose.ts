@@ -22,13 +22,6 @@ export type Guarded = "recreating" | WorktreeKind;
  */
 export type Scope = "offline" | "top";
 
-const NO_SUBMODULES = {
-  changes: [],
-  ignored: [],
-  links: [],
-  uninitialized: [],
-};
-
 /**
  * The path segments of ignored build, install and tool output. An ignored file with one of them in its path, or with a name that ends in
  * `.tsbuildinfo`, is not hard to rebuild.
@@ -154,7 +147,9 @@ export const readWork = async (
   const [changed, ownIgnored, nested, own, top] = await allDone([
     dirtyFiles(dir),
     ignoredEntries(dir, segments),
-    scope === "top" ? NO_SUBMODULES : readSubmodules(dir, root, segments),
+    scope === "top"
+      ? { changes: [], ignored: [], links: [], uninitialized: [] }
+      : readSubmodules(dir, root, segments),
     kind === "checkout" ? ownCommitsIn(dir, root, !scope) : null,
     root,
   ]);

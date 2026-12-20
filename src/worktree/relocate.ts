@@ -136,25 +136,6 @@ const moveOrClear = async (
   return { carry, refusal };
 };
 
-const rebuild = async (
-  site: RelocateSite,
-  target: RelocateTarget,
-  cleared: Cleared,
-  addAgain: () => Promise<void>
-) =>
-  await afterStaging(cleared.carry, async () => {
-    await addAgain();
-
-    const warnings = [
-      `recreated: git worktree move refused (${cleared.refusal})`,
-      ...(await updateSubmodules(site.root, target.path)),
-    ];
-
-    const carried = unstage(cleared.carry, target.path, warnings);
-
-    return { carried, warnings };
-  });
-
 /**
  * Moves the worktree `existing` to the path of `target`, or rebuilds it there when git refuses the move: it stages the hard-to-rebuild files,
  * removes the first worktree, runs `addAgain` to add the worktree of `target` with plain git, and copies the staged files into it. It unlocks a
@@ -209,5 +190,18 @@ export const relocate = async (
     };
   }
 
-  return await rebuild(site, target, cleared, addAgain);
+  const { carry, refusal } = cleared;
+
+  return await afterStaging(carry, async () => {
+    await addAgain();
+
+    const warnings = [
+      `recreated: git worktree move refused (${refusal})`,
+      ...(await updateSubmodules(site.root, target.path)),
+    ];
+
+    const carried = unstage(carry, target.path, warnings);
+
+    return { carried, warnings };
+  });
 };
