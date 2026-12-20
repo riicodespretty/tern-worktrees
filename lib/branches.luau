@@ -69,7 +69,7 @@ local function show_branch_picker(cx: WindowCx, root: string, res: Types.Branche
 				refresh_branch_picker(cx2, root, res)
 			else
 				for _, target in ipairs(targets) do
-					if target.pickId == id then
+					if target.item.id == id then
 						Create.create(cx2, root, target.createArgs, target.branch, target.checkout)
 						break
 					end

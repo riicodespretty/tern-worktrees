@@ -4,19 +4,15 @@
 local Types = require("./types")
 
 -- One pull request or branch of a `branches` answer, as the branch picker, the worktree rows and `create` see it.
--- `pickId` is the id of the picker item. The worktree row id is a hash of `rowKey`. `branch` is the branch name that
+-- `item` is its item in the branch picker. The worktree row id is a hash of `rowKey`. `branch` is the branch name that
 -- the progress toast shows.
 type BranchTarget = {
-	pickId: string,
+	item: PickItem,
 	rowKey: string,
 	branch: string,
 	createArgs: { string },
 	checkout: Types.Checkout,
-	pickLabel: string,
 	rowLabel: string,
-	detail: string?,
-	group: string,
-	icon: string,
 }
 
 -- The targets of `res`: the pull requests, then the branches, each in the order of `res`.
@@ -33,32 +29,30 @@ local function branch_targets(res: Types.BranchesResult): { BranchTarget }
 		local branch = tostring(pr.branch)
 		local label = "#" .. n .. " " .. tostring(pr.title)
 		table.insert(targets, {
-			pickId = "pr:" .. n,
+			item = { id = "pr:" .. n, label = label .. " · " .. branch, group = "Pull requests", icon = "merge" },
 			rowKey = "pr:" .. n,
 			branch = branch,
 			createArgs = { "--pr", n },
 			checkout = checkouts[branch] or "new",
-			pickLabel = label .. " · " .. branch,
 			rowLabel = label,
-			detail = nil,
-			group = "Pull requests",
-			icon = "merge",
 		})
 	end
 	for _, branch in ipairs(res.branches or {}) do
 		local checkout: Types.Checkout = checkouts[branch] or "new"
 		local inWorktree = checkout == "worktree"
 		table.insert(targets, {
-			pickId = "b:" .. branch,
+			item = {
+				id = "b:" .. branch,
+				label = branch,
+				detail = if inWorktree then "worktree" else nil,
+				group = "Branches",
+				icon = "branch",
+			},
 			rowKey = branch,
 			branch = branch,
 			createArgs = { "--branch=" .. branch },
 			checkout = checkout,
-			pickLabel = branch,
 			rowLabel = branch .. (if inWorktree then " · worktree" else ""),
-			detail = if inWorktree then "worktree" else nil,
-			group = "Branches",
-			icon = "branch",
 		})
 	end
 	return targets
@@ -74,13 +68,7 @@ local function branch_picker_items(defaultBranch: string, targets: { BranchTarge
 		{ id = "refresh", label = "Refresh list", detail = "fetch branches and pull requests", icon = "repeat" },
 	}
 	for _, target in ipairs(targets) do
-		table.insert(items, {
-			id = target.pickId,
-			label = target.pickLabel,
-			detail = target.detail,
-			group = target.group,
-			icon = target.icon,
-		})
+		table.insert(items, target.item)
 	end
 	return items
 end

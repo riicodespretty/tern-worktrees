@@ -3,18 +3,15 @@
 
 export type CliError = { code: string, message: string, [string]: any }
 export type CliCb<T> = (result: T, err: CliError?, cx: WindowCx) -> ()
-export type PullRequest = { number: number, title: string, branch: string }
-export type BranchWorktree = { branch: string?, path: string, main: boolean? }
 export type BranchesResult = {
 	name: string,
 	default: string,
 	branches: { string },
-	prs: { PullRequest },
+	prs: { { number: number, title: string, branch: string } },
 	prsFailed: boolean?,
-	worktrees: { BranchWorktree },
+	worktrees: { { branch: string?, path: string, main: boolean? } },
 	warnings: { string },
 }
-export type SetupLine = { line: string, typed: boolean }
 export type CreateResult = {
 	branch: string,
 	carried: { string },
@@ -22,14 +19,12 @@ export type CreateResult = {
 	owner: "tern" | "omp" | "main",
 	path: string,
 	repo: string,
-	setup: SetupLine?,
+	setup: { line: string, typed: boolean }?,
 	status: string,
 	warnings: { string },
 }
-export type GithubRepo = { nameWithOwner: string, description: string? }
-export type ReposResult = { owners: { string }, repos: { GithubRepo } }
-export type ResolvedDir = { dir: string, root: string?, name: string?, origin: string? }
-export type ResolveResult = { repos: { ResolvedDir } }
+export type ReposResult = { owners: { string }, repos: { { nameWithOwner: string, description: string? } } }
+export type ResolveResult = { repos: { { dir: string, root: string?, name: string?, origin: string? } } }
 export type RemoveResult = {
 	removed: string,
 	repo: string,
@@ -40,7 +35,6 @@ export type RemoveResult = {
 }
 export type ListResult = { root: string, checkoutRoot: string?, worktrees: { any } }
 export type RootResult = { root: string }
-export type ConfigResult = { teardown: string }
 export type SetupResult = {
 	links: { { path: string, target: string, action: "created" | "kept" | "replaced" } },
 	oldSkillLink: { path: string, target: string, action: "kept" | "removed" }?,

@@ -24,17 +24,12 @@ local CHECKOUT_POLICY = {
 }
 
 local function deleted_title(res: Types.RemoveResult): string
-	local title = "Deleted" .. Text.NO_BREAK_SPACE .. "worktree"
-	if type(res.branch) ~= "string" then
-		return title
-	end
-	if res.branchDeleted then
-		return title .. " and branch"
-	end
-	if res.branchKept == "not_merged" then
-		return title .. ", kept branch: not merged"
-	end
-	return title .. ", kept branch"
+	local branch = if type(res.branch) ~= "string"
+		then ""
+		elseif res.branchDeleted then " and branch"
+		elseif res.branchKept == "not_merged" then ", kept branch: not merged"
+		else ", kept branch"
+	return "Deleted" .. Text.NO_BREAK_SPACE .. "worktree" .. branch
 end
 
 -- The detail line of the Deleted worktree toast: the head of each warning of `res`, without the first warning when
@@ -173,7 +168,7 @@ local function ask_teardown(cx: WindowCx, tab: number?, paths: { string })
 		confirm_teardown(cx, tab, paths, 1, cached.teardown)
 		return
 	end
-	Cli.cli({ "config" }, function(res: Types.ConfigResult, err, cx2)
+	Cli.cli({ "config" }, function(res: { teardown: string }, err, cx2)
 		if err == nil then
 			State.teardownConfig = { key = key, teardown = res.teardown }
 		end
