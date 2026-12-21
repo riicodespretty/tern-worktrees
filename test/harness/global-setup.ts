@@ -1,5 +1,5 @@
 import { execFile, spawn } from "node:child_process";
-import { constants } from "node:fs";
+import { constants, lstatSync } from "node:fs";
 import {
   chmod,
   cp,
@@ -227,10 +227,81 @@ const buildTemplate = async (dir: string, name: TemplateName, git: Git) => {
   await writeFile(path.join(dir, `${name}.paths.json`), JSON.stringify(files));
 };
 
-const build = async () => {
-  const dir = await mkdtemp(
-    path.join(await realpath(tmpdir()), "tern-wt-templates-")
+/** The prefix of the folder in the temp folder that holds the templates and the copies of one run. */
+export const TEMPLATES_PREFIX = "tern-wt-templates-";
+
+/** The age after which a templates folder in the temp folder belongs to a run that stopped before its teardown. */
+export const STALE_MS = 6 * 60 * 60 * 1000;
+
+/** The names of the templates folders of stopped runs: folders, not symbolic links, with {@link TEMPLATES_PREFIX}, older than {@link STALE_MS}. */
+export const staleFolders = (
+  entries: { ageMs: number; folder: boolean; name: string }[]
+) =>
+  entries.flatMap(({ ageMs, folder, name }) =>
+    folder && name.startsWith(TEMPLATES_PREFIX) && ageMs > STALE_MS
+      ? [name]
+      : []
   );
+
+/**
+ * Starts one detached shell at the lowest CPU priority that removes each folder of `dirs`, and when a folder stays, gives the
+ * owner back its permissions on it (a test can make a folder of mode 000) and removes it again. Nothing waits for it.
+ *
+ * @param dirs - The folders to remove.
+ * @returns The shell process.
+ */
+export const removeDetached = (dirs: string[]) => {
+  const child = spawn(
+    "/usr/bin/nice",
+    [
+      "-n",
+      "19",
+      "/bin/sh",
+      "-c",
+      'rm -rf -- "$@" 2>/dev/null || { chmod -R u+rwX -- "$@"; rm -rf -- "$@"; }',
+      "sh",
+      ...dirs,
+    ],
+    { detached: true, stdio: "ignore" }
+  );
+
+  child.unref();
+
+  return child;
+};
+
+/**
+ * Starts the removal of each templates folder of a stopped run that is a direct child of `tmp` ({@link staleFolders}). It reads the
+ * entries with no symbolic link followed.
+ *
+ * @param tmp - The temp folder.
+ * @returns The removal process, or null when no folder is stale.
+ */
+export const removeStale = async (tmp: string) => {
+  const names = await readdir(tmp);
+  const now = Date.now();
+
+  const listed = names
+    .filter((name) => name.startsWith(TEMPLATES_PREFIX))
+    .flatMap((name) => {
+      const stat = lstatSync(path.join(tmp, name), { throwIfNoEntry: false });
+
+      return stat
+        ? [{ ageMs: now - stat.mtimeMs, folder: stat.isDirectory(), name }]
+        : [];
+    });
+
+  const stale = staleFolders(listed);
+
+  return stale.length > 0
+    ? removeDetached(stale.map((name) => path.join(tmp, name)))
+    : null;
+};
+
+const build = async () => {
+  const tmp = await realpath(tmpdir());
+  await removeStale(tmp);
+  const dir = await mkdtemp(path.join(tmp, TEMPLATES_PREFIX));
 
   const gitEnv = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !LEAKY_ENV.test(key))
@@ -288,8 +359,9 @@ const build = async () => {
 };
 
 /**
- * Builds the templates one time for the run (Vitest runs the global setup of the root config one time for all projects). At the end it starts
- * the removal of the templates and of each copy in their folder, which the run does not wait for: no test pays for the removal of a copy.
+ * Builds the templates one time for the run (Vitest runs the global setup of the root config one time for all projects), after it starts the
+ * removal of the templates folders of stopped runs. Each test file removes its copies when it ends. At the end it starts the removal of the
+ * templates and of each copy left in their folder, which the run does not wait for: no test pays for the removal of a copy.
  *
  * @param project - The test project that gets the folder of the templates.
  * @returns The teardown that deletes the templates.
@@ -299,6 +371,6 @@ export default async function setup(project: TestProject) {
   project.provide("templates", dir);
 
   return () => {
-    spawn("/bin/rm", ["-rf", dir], { detached: true, stdio: "ignore" }).unref();
+    removeDetached([dir]);
   };
 }

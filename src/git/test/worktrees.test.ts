@@ -11,7 +11,7 @@ import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { failGit, spawned } from "@test/harness/tools.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { checkoutAt, repoRoot } from "@/git/layout/layout.ts";
@@ -322,9 +322,12 @@ describe("worktree reads", () => {
       write(path.join(repo.root, "build", "a.txt"));
       write(path.join(repo.root, ".gitignore"), "build/\n");
       chmodSync(path.join(repo.root, "build"), 0o000);
-      const entries = await ignoredEntries(repo.root, []);
-      chmodSync(path.join(repo.root, "build"), 0o755);
-      expect(entries).toStrictEqual(["build/"]);
+      onTestFinished(() => {
+        chmodSync(path.join(repo.root, "build"), 0o755);
+      });
+      await expect(ignoredEntries(repo.root, [])).resolves.toStrictEqual([
+        "build/",
+      ]);
     }
   );
 });

@@ -4,7 +4,7 @@ import path from "node:path";
 import { useRepo } from "@test/harness/repo.ts";
 import type { Repo } from "@test/harness/repo.ts";
 import { spawned } from "@test/harness/tools.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, onTestFinished } from "vite-plus/test";
 
 import {
   ownCommitsIn,
@@ -83,6 +83,9 @@ describe("files of a worktree", () => {
     writeFileSync(at("dir/one"), "1");
     writeFileSync(at("dir/deep/two"), "2");
     chmodSync(at("dir/deep/shut"), 0o000);
+    onTestFinished(() => {
+      chmodSync(at("dir/deep/shut"), 0o755);
+    });
 
     const listed = [
       "dir/one",
@@ -93,7 +96,6 @@ describe("files of a worktree", () => {
       LONG,
     ].map((relative) => filesAt(repo.home, relative).toSorted());
 
-    chmodSync(at("dir/deep/shut"), 0o755);
     expect(listed).toStrictEqual([
       ["dir/one"],
       ["dir/deep/shut/", "dir/deep/two"],

@@ -7,9 +7,9 @@ import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
 import type * as TimersModule from "node:timers/promises";
 
-import { afterEach, vi } from "vite-plus/test";
+import { afterAll, afterEach, vi } from "vite-plus/test";
 
-import { FAKES, gitRunner, ovnfsNew } from "./global-setup.ts";
+import { FAKES, gitRunner, ovnfsNew, removeDetached } from "./global-setup.ts";
 import type { FakeName } from "./global-setup.ts";
 
 process.env.GIT_CEILING_DIRECTORIES = path.dirname(process.cwd());
@@ -21,6 +21,7 @@ process.env.TERN_EXE = "/usr/bin/false";
 const state = vi.hoisted(() => {
   const initial: HarnessState = {
     active: false,
+    copies: [],
     fakes: new Map(),
     background: [],
     gitFails: [],
@@ -51,6 +52,8 @@ export type Handler = (
 export interface HarnessState {
   /** True while `useRepo` holds a copy: a fake tool with no handler then exits 127. */
   active: boolean;
+  /** The folders of the copies of the test file, which it removes when it ends. */
+  copies: string[];
   /** The handler, the arguments and the folder of each call of each faked tool. */
   fakes: Map<string, { handler: Handler; calls: string[][]; cwds: string[] }>;
   /** The command and arguments of each detached process that started while `useRepo` holds a copy. They run only in {@link settle}. */
@@ -188,6 +191,12 @@ vi.mock("node:timers/promises", async (importOriginal) => ({
     await Promise.resolve();
   },
 }));
+
+afterAll(() => {
+  if (harnessState.copies.length > 0) {
+    removeDetached(harnessState.copies.splice(0));
+  }
+});
 
 afterEach(() => {
   harnessState.sleeps.length = 0;

@@ -148,7 +148,7 @@ const filesToRewrite = (templates: string, template: TemplateName) => {
 
 /**
  * Copies the template `template` to a new folder and rewrites its absolute paths. It changes no env var, so `it.concurrent` rows can use it.
- * The global setup deletes the copy at the end of the run.
+ * The test file removes the copy when it ends.
  *
  * @param template - The template to copy.
  * @returns The folder of the copy, its main checkout, its `HOME`, and the env vars of a test in it. A key with the value undefined is unset.
@@ -157,6 +157,7 @@ export const copyTemplate = async (template: TemplateName) => {
   const templates = inject("templates");
   const source = path.join(templates, template);
   const dir = await mkdtemp(path.join(templates, "t-"));
+  harnessState.copies.push(dir);
   await cp(source, dir, COPY);
   await Promise.all(
     filesToRewrite(templates, template).map(async (file) => {
@@ -282,6 +283,7 @@ export const useHome = () => {
     async () => {
       const templates = inject("templates");
       const dir = await mkdtemp(path.join(templates, "h-"));
+      harnessState.copies.push(dir);
       const copy = path.join(dir, "home");
       await cp(path.join(templates, "plain", "home"), copy, COPY);
 
