@@ -2,6 +2,16 @@
 
 The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases) hold the notes of each version before 0.4.3.
 
+## [0.6.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.6.0 "2026-12-21")
+
+### Feature
+
+- Record the default branch in the git setting `branch.<branch>.gh-merge-base` of each new branch that `create` makes. `gh pr create` in the worktree then uses that branch as the base. The default branch is the local `origin/HEAD`. A repository without an `origin` gets no setting, and a failed write gives a warning
+
+### Docs
+
+- Tell a contributor to run `git remote set-head origin develop` after a clone
+
 ## [0.5.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.5.0 "2026-12-21")
 
 ### Feature
