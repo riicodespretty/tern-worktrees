@@ -119,6 +119,19 @@ describe("the layout of a submodule", () => {
     expect(existsSync(path.join(other, "valid", ".git"))).toBeTruthy();
   });
 
+  it("repairs by a copy of the submodule git folders of the main checkout before the update", async () => {
+    const wt = path.join(path.dirname(repo.root), "wt");
+    await repo.git("worktree", "add", "-q", "-b", "wt", wt);
+    write(path.join(wt, "sub", ".git"), "gitdir: ../nowhere\n");
+    failGit((args) => args.includes("update"), "boom");
+    await expect(updateSubmodules(repo.root, wt)).resolves.toStrictEqual([
+      "submodule update failed: boom",
+    ]);
+    const copied = path.join(repo.root, ".git", "worktrees", "wt", "modules");
+    expect(existsSync(path.join(copied, "sub", "HEAD"))).toBeTruthy();
+    expect(existsSync(path.join(wt, "sub", ".git"))).toBeFalsy();
+  });
+
   it("warns for a failed repair before a failed update", async () => {
     const wt = path.join(path.dirname(repo.root), "wt");
     const sub = path.join(path.dirname(repo.root), "sub");

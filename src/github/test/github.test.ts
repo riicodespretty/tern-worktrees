@@ -2,9 +2,10 @@ import { existsSync, mkdirSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
-import { fakeTool } from "@test/harness/tools.ts";
+import { failGit, fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it } from "vite-plus/test";
 
+import { loadConfig } from "@/config/config.ts";
 import { CliError } from "@/core/proc/proc.ts";
 import {
   clonePath,
@@ -15,7 +16,15 @@ import {
   parseNameWithOwner,
   readOrigin,
 } from "@/github/github.ts";
-import { issueBranchName } from "@/github/issue.ts";
+import { issueBranchName, issueStart } from "@/github/issue.ts";
+import type { IssueOptions } from "@/github/issue.ts";
+
+const start = async (options: Partial<IssueOptions>) =>
+  await issueStart(
+    { new: false, suggest: false, ...options },
+    loadConfig(),
+    async () => await Promise.resolve([])
+  );
 
 const FIX = ["bug", "fix", "regression", "hotfix"];
 const ME_APP = { name: "app", owner: "me" };
@@ -77,6 +86,66 @@ describe(issueBranchName, () => {
 
   it.each(TITLE_ROWS)("names the title %j with %j", (title, slug) => {
     expect(issueBranchName(12, title, null, [], FIX)).toBe(`feat/12${slug}`);
+  });
+});
+
+describe(issueStart, () => {
+  const repo = useRepo("plain");
+  const ISSUE = "https://github.com/me/app/issues/12";
+
+  const useIssue = async (state: string) => {
+    await repo.git("remote", "add", "origin", "https://github.com/me/app");
+    const view = { issueType: null, labels: [], number: 12, title: "Crash" };
+    fakeTool("gh", () => ({ stdout: JSON.stringify({ ...view, state }) }));
+  };
+
+  it.each([
+    [{ suggest: true }, "--suggest needs --issue"],
+    [{ issue: "12", pr: "1" }, "--issue does not combine with --pr or --new"],
+    [{ issue: "12", new: true }, "--issue does not combine with --pr or --new"],
+  ])("refuses %j", async (options, message) => {
+    await expect(start(options)).rejects.toStrictEqual(
+      new CliError("bad_args", message)
+    );
+  });
+
+  it("gives the pull request of a pull request URL with no warning", async () => {
+    await useIssue("OPEN");
+    await expect(
+      start({ issue: "https://github.com/me/app/pull/7", repo: repo.root })
+    ).resolves.toStrictEqual({
+      checked: { repo: repo.root, source: { pr: "7" } },
+      warnings: [],
+    });
+  });
+
+  it("reuses no branch whose ternIssue names no repository or a different one, and warns only for a closed issue", async () => {
+    await useIssue("OPEN");
+
+    const other = "https://github.com/other/app/issues/12";
+    await repo.git("branch", "feat/12-old");
+    await repo.git("config", "branch.feat/12-old.ternIssue", "#12");
+    await repo.git("branch", "fix/12");
+    await repo.git("config", "branch.fix/12.ternIssue", other);
+    await expect(
+      start({ issue: "12", repo: repo.root, suggest: true })
+    ).resolves.toStrictEqual({
+      suggestion: {
+        branch: "feat/12-crash",
+        issue: { number: 12, title: "Crash", url: ISSUE },
+        repo: repo.root,
+        warnings: [],
+      },
+    });
+  });
+
+  it("fails with git_failed when git cannot read a ternIssue", async () => {
+    await useIssue("CLOSED");
+    await repo.git("branch", "fix/12");
+    failGit((args) => args.includes("--get"), " broken \n", 3);
+    await expect(
+      start({ issue: "12", repo: repo.root, suggest: true })
+    ).rejects.toStrictEqual(new CliError("git_failed", "broken"));
   });
 });
 

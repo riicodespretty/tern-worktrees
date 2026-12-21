@@ -307,6 +307,21 @@ describe("ref and commit reads", () => {
       [{ hash: local, short }],
       [{ hash: stash, short: stash.slice(0, short.length) }],
     ]);
+
+    const out = await repo.git(
+      "commit-tree",
+      "-m",
+      "loose",
+      "-p",
+      pushed,
+      "HEAD^{tree}"
+    );
+
+    const loose = out.trim();
+    const off = await commitsOffRemotes(repo.root, [loose]);
+    expect(off.map(({ hash }) => hash).toSorted()).toStrictEqual(
+      [local, loose].toSorted()
+    );
   });
 
   it("holds each commit in the object store unless only ovnfs remote refs hold it", async () => {
