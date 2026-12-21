@@ -1,52 +1,19 @@
-import { accessSync, constants, statSync } from "node:fs";
 import path from "node:path";
 
-import { isJsonObject, isString } from "@/core/json.ts";
-import { CliError, run } from "@/core/proc/proc.ts";
-
-/** The omp settings that `tern-wt` reads: `base`, the setting `worktree.base` when it is a string, and `clone`, true when `worktree.clone` is true. */
-export interface OmpSettings {
-  base: string | null;
-  clone: boolean;
-}
-
-/**
- * What {@link ompSettings} found. `omp` is the omp binary, null when omp is not installed. `settings` is null when omp is not installed
- * or when it is on disk but failed, and `warning` then tells why.
- */
-export type OmpProbe =
-  | { omp: null; settings: null; warning: null }
-  | { omp: string; settings: null; warning: string }
-  | { omp: string; settings: OmpSettings; warning: null };
+import {
+  CliError,
+  isExecutableFile,
+  isJsonObject,
+  isString,
+  run,
+} from "@/core/proc/proc.ts";
 
 interface OmpListing {
   "worktree.base"?: { value?: unknown } | null;
   "worktree.clone"?: { value?: unknown } | null;
 }
 
-/**
- * Tells if `file` is a regular file, or a link to one, that the user can run. False when it is missing, also when it goes away during the check.
- *
- * @param file - The path of the file to check.
- * @returns True when `file` is a regular file, or a link to one, that the user can run.
- */
-export const isExecutableFile = (file: string) => {
-  try {
-    accessSync(file, constants.X_OK);
-
-    return statSync(file).isFile();
-  } catch {
-    return false;
-  }
-};
-
-/**
- * The executable `name`: `$<envVar>` when it is set and not empty, else `name` from the absolute directories of `PATH`. Null when that file is not an executable file.
- *
- * @param envVar - The name of the environment variable that can hold the path of the executable.
- * @param name - The file name of the executable to look for in `PATH`.
- * @returns The path of the executable, or null when no executable file is found.
- */
+/** The executable `$<envVar>` when it is set and not empty, else `name` in the absolute directories of `PATH`, else null. */
 export const findExecutable = (envVar: string, name: string) => {
   const configured = process.env[envVar];
 
@@ -60,11 +27,7 @@ export const findExecutable = (envVar: string, name: string) => {
   return candidates?.find(isExecutableFile) ?? null;
 };
 
-/**
- * The omp binary: `$TERN_WT_OMP` when it is set and not empty, else `omp` from the absolute directories of `PATH`. Null when that file is not an executable file.
- *
- * @returns The path of the omp binary, or null when no executable file is found.
- */
+/** The omp binary: `$TERN_WT_OMP`, else `omp` on `PATH`, else null. */
 export const findOmp = () => findExecutable("TERN_WT_OMP", "omp");
 
 const parseSettings = (stdout: string) => {
@@ -75,7 +38,7 @@ const parseSettings = (stdout: string) => {
       return null;
     }
 
-    // SAFETY: each entry of a JSON object is a JSON value, and `?.value` reads a JSON value of each type without a throw.
+    // SAFETY: `?.value` reads each JSON value without a throw.
     const listing = parsed as OmpListing;
     const base = listing["worktree.base"]?.value;
 
@@ -88,13 +51,7 @@ const parseSettings = (stdout: string) => {
   }
 };
 
-/**
- * The omp settings that apply in `cwd`, from `omp config list --json` run in `cwd`, so the config of the project at `cwd` applies.
- * A failed run or output that is not a JSON object gives null settings and a warning.
- *
- * @param cwd - The folder where omp runs, so that the config of its project applies.
- * @returns The omp binary, the settings, and a warning that tells why the settings are null.
- */
+/** The omp settings of the project at `cwd`, from `omp config list --json`. A failure gives null settings and a warning. */
 export const ompSettings = async (cwd: string) => {
   const omp = findOmp();
 
@@ -127,16 +84,7 @@ export const ompSettings = async (cwd: string) => {
   return { omp, settings, warning: null };
 };
 
-/**
- * Runs `omp worktree add -q -C <repo> <args>`, which fills the new worktree with a copy-on-write clone of the checkout at `repo`.
- * Returns each line that omp printed to standard error as a warning, for example that the clone fell back to a checkout.
- * Throws `git_failed` when omp fails.
- *
- * @param omp - The path of the omp binary.
- * @param repo - The directory of the repository with the checkout to clone.
- * @param args - The arguments that omp gets after `-C <repo>`.
- * @returns The warnings, one for each line that omp printed to standard error.
- */
+/** Runs `omp worktree add -q -C <repo> <args>` and gives each line of its standard error as a warning. Throws `git_failed` when it fails. */
 export const ompWorktreeAdd = async (
   omp: string,
   repo: string,

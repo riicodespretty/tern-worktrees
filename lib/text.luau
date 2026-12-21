@@ -33,23 +33,12 @@ local function elide_start(text: string, max: number): string
 	return "…" .. string.sub(text, tailStartByte)
 end
 
+-- `text` with each `old` replaced by `new`, both read as plain text.
 local function replace_plain(text: string, old: string, new: string): string
 	if old == "" then
 		return text
 	end
-	local parts: { string } = {}
-	local start = 1
-	while true do
-		local from, to = string.find(text, old, start, true)
-		if from == nil or to == nil then
-			break
-		end
-		table.insert(parts, string.sub(text, start, from - 1))
-		table.insert(parts, new)
-		start = to + 1
-	end
-	table.insert(parts, string.sub(text, start))
-	return table.concat(parts)
+	return (string.gsub(text, (string.gsub(old, "%p", "%%%0")), (string.gsub(new, "%%", "%%%%"))))
 end
 
 local function fnv1a(text: string): string

@@ -5,22 +5,11 @@ local Types = require("./types")
 local State = require("./state")
 local Cli = require("./cli")
 
-local flush = State.flush
-local is_under = State.is_under
-local learn_checkout_root = State.learn_checkout_root
-local learn_root = State.learn_root
-local managed = State.managed
-local cli = Cli.cli
-local in_flight = Cli.in_flight
-
-type IndexEntry = Types.IndexEntry
-type ListResult = Types.ListResult
-
 local INDEX_KEY = "worktreeIndex"
 local INDEX_GAP_MS = 2000
 
 -- The index stored in kv, or `fallback` when kv holds none or its read raises.
-local function stored_index(fallback: { [string]: IndexEntry? }): { [string]: IndexEntry? }
+local function stored_index(fallback: { [string]: Types.IndexEntry? }): { [string]: Types.IndexEntry? }
 	local ok, stored = pcall(tern.kv.get, INDEX_KEY)
 	return if ok and type(stored) == "table" then stored else fallback
 end
@@ -39,7 +28,7 @@ local listStartedAt: number? = nil
 
 -- Whether `a` and `b` differ in what the worktree segment and the worktree widget show: a worktree, its branch or its
 -- number of changed files.
-local function labels_differ(a: { [string]: IndexEntry? }, b: { [string]: IndexEntry? }): boolean
+local function labels_differ(a: { [string]: Types.IndexEntry? }, b: { [string]: Types.IndexEntry? }): boolean
 	for path, entry in pairs(a) do
 		local otherEntry = b[path]
 		if
@@ -59,7 +48,7 @@ end
 
 -- Writes `nextIndex` as the worktree index, and redraws the worktree segment and the worktree widget when what they
 -- show changes.
-local function write_index(nextIndex: { [string]: IndexEntry? })
+local function write_index(nextIndex: { [string]: Types.IndexEntry? })
 	local before = worktreeIndex
 	worktreeIndex = nextIndex
 	pcall(tern.kv.set, INDEX_KEY, worktreeIndex)
@@ -69,7 +58,7 @@ local function write_index(nextIndex: { [string]: IndexEntry? })
 end
 
 -- Sets or deletes one entry. It reads kv again and changes only the entry of `path`.
-local function set_entry(path: string, entry: IndexEntry?)
+local function set_entry(path: string, entry: Types.IndexEntry?)
 	local merged = table.clone(stored_index(worktreeIndex))
 	merged[path] = entry
 	changedAt[path] = tern.now()
@@ -78,13 +67,8 @@ end
 
 -- The worktree index entry of `cwd` and its path: the longest index path that is `cwd`, with a leading `~` expanded,
 -- or a parent folder of it.
-local function index_lookup(cwd: string?): (string?, IndexEntry?)
-	local found: string? = nil
-	for path in pairs(worktreeIndex) do
-		if is_under(cwd, path) and (found == nil or #path > #found) then
-			found = path
-		end
-	end
+local function index_lookup(cwd: string?): (string?, Types.IndexEntry?)
+	local found = State.longest_under(worktreeIndex, cwd)
 	return found, if found ~= nil then worktreeIndex[found] else nil
 end
 
@@ -108,7 +92,7 @@ end
 -- Whether `cwd` is in the worktree root or in the checkout root.
 local function in_roots(cwd: string?): boolean
 	local root, checkoutRoot = State.root, State.checkoutRoot
-	return (root ~= nil and is_under(cwd, root)) or (checkoutRoot ~= nil and is_under(cwd, checkoutRoot))
+	return (root ~= nil and State.is_under(cwd, root)) or (checkoutRoot ~= nil and State.is_under(cwd, checkoutRoot))
 end
 
 -- Whether `cwd` is in the worktree root or the checkout root but in no worktree of the index: a worktree that a
@@ -138,24 +122,20 @@ end
 -- Writes the managed worktrees of each tab with panes into `managed`, from the worktree index in memory.
 local function rebuild_managed(panes: { PaneInfo })
 	for tab, paths in pairs(managed_by_tab(panes)) do
-		if #paths > 0 then
-			managed[tab] = paths
-		else
-			managed[tab] = nil
-		end
+		State.managed[tab] = if #paths > 0 then paths else nil
 	end
 end
 
 -- Shows the queued errors, then writes the managed worktrees of each tab of the session of `cx` into `managed`.
 local function refresh_managed(cx: WindowCx)
-	flush(cx)
+	State.flush(cx)
 	rebuild_managed(cx.session:panes())
 end
 
-local function apply_list(res: ListResult, startedAt: number)
-	learn_root(res.root)
-	learn_checkout_root(res.checkoutRoot)
-	local fresh: { [string]: IndexEntry? } = {}
+local function apply_list(res: Types.ListResult, startedAt: number)
+	State.learn_root(res.root)
+	State.learn_checkout_root(res.checkoutRoot)
+	local fresh: { [string]: Types.IndexEntry? } = {}
 	for _, w in ipairs(res.worktrees or {}) do
 		if type(w.path) == "string" and type(w.repo) == "string" then
 			fresh[w.path] = {
@@ -185,7 +165,7 @@ local function list_all()
 	local startedAt = tern.now()
 	listing = startedAt
 	listStartedAt = startedAt
-	cli({ "list", "--all" }, function(res: ListResult, err, cx2)
+	Cli.cli({ "list", "--all" }, function(res: Types.ListResult, err, cx2)
 		if listing ~= startedAt then
 			return
 		end
@@ -205,7 +185,7 @@ end
 -- request inside that gap runs one time, at the end of the gap. A `list --all` with no answer after the timeout of
 -- `cli` is lost: the next refresh starts a new one, and the answer of the lost one is dropped.
 refresh_index = function()
-	if in_flight(listing) then
+	if Cli.in_flight(listing) then
 		listAgain = true
 		return
 	end
@@ -225,7 +205,7 @@ refresh_index = function()
 end
 
 -- The worktree index entry of `path`, or nil when the index has none.
-local function entry_of(path: string): IndexEntry?
+local function entry_of(path: string): Types.IndexEntry?
 	return worktreeIndex[path]
 end
 

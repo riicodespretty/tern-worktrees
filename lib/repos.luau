@@ -8,23 +8,9 @@ local Cli = require("./cli")
 local Sessions = require("./sessions")
 local Branches = require("./branches")
 
-local flush = State.flush
-local localRepos = State.localRepos
-local short_path = State.short_path
-local choose = Ui.choose
-local prompt_text = Ui.prompt_text
-local cli_or_toast = Cli.cli_or_toast
-local focused_cwd = Sessions.focused_cwd
-local resolve_sessions = Sessions.resolve_sessions
-local selected_root = Sessions.selected_root
-local branch_picker = Branches.branch_picker
-
-type ReposResult = Types.ReposResult
-type RootResult = Types.RootResult
-
 local function github_picker(cx: WindowCx)
 	cx:toast("info", "Loading GitHub repos…")
-	cli_or_toast({ "repos" }, function(res: ReposResult, reposCx)
+	Cli.cli_or_toast({ "repos" }, function(res: Types.ReposResult, reposCx)
 		local items: { PickItem } = {}
 		for _, r in ipairs(res.repos or {}) do
 			local nameWithOwner = r.nameWithOwner
@@ -40,7 +26,7 @@ local function github_picker(cx: WindowCx)
 			reposCx:toast("info", "No GitHub repositories")
 			return
 		end
-		choose(reposCx, {
+		Ui.choose(reposCx, {
 			placeholder = "Search GitHub repositories",
 			icon = "globe",
 			action = "clone",
@@ -50,24 +36,24 @@ local function github_picker(cx: WindowCx)
 			if nameWithOwner == nil then
 				return
 			end
-			cli_or_toast({ "clone", nameWithOwner }, function(clone: RootResult, cloneCx)
-				branch_picker(cloneCx, clone.root)
+			Cli.cli_or_toast({ "clone", nameWithOwner }, function(clone: Types.RootResult, cloneCx)
+				Branches.branch_picker(cloneCx, clone.root)
 			end)
 		end)
 	end)
 end
 
 local function make_repo(owner: string, name: string, visibility: string)
-	cli_or_toast(
+	Cli.cli_or_toast(
 		{ "new-repo", owner .. "/" .. name, "--visibility", visibility },
-		function(newRepo: RootResult, createdCx)
-			branch_picker(createdCx, newRepo.root)
+		function(newRepo: Types.RootResult, createdCx)
+			Branches.branch_picker(createdCx, newRepo.root)
 		end
 	)
 end
 
 local function ask_visibility(cx: WindowCx, owner: string, name: string)
-	choose(cx, {
+	Ui.choose(cx, {
 		placeholder = "Visibility of " .. owner .. "/" .. name,
 		action = "create",
 		items = {
@@ -82,14 +68,12 @@ local function ask_visibility(cx: WindowCx, owner: string, name: string)
 end
 
 local function ask_name(cx: WindowCx, owner: string)
-	prompt_text(cx, {
+	Ui.prompt_text(cx, {
 		placeholder = "Name of the new repository under " .. owner,
 		icon = "folder-plus",
 		action = "continue",
-	}, function(text, nameCx, err)
-		if err == nil and text ~= nil and text ~= "" then
-			ask_visibility(nameCx, owner, text)
-		end
+	}, function(text, nameCx)
+		ask_visibility(nameCx, owner, text)
 	end)
 end
 
@@ -102,7 +86,7 @@ local function ask_owner(cx: WindowCx, ownerNames: { string })
 		cx:toast("info", "No GitHub owners")
 		return
 	end
-	choose(
+	Ui.choose(
 		cx,
 		{ placeholder = "Search owners", icon = "user", action = "choose", items = owners },
 		function(id, ownerCx)
@@ -114,25 +98,25 @@ local function ask_owner(cx: WindowCx, ownerNames: { string })
 end
 
 local function new_repo(_cx: WindowCx)
-	cli_or_toast({ "repos" }, function(res: ReposResult, reposCx)
+	Cli.cli_or_toast({ "repos" }, function(res: Types.ReposResult, reposCx)
 		ask_owner(reposCx, res.owners or {})
 	end)
 end
 
 local function repo_picker(cx: WindowCx)
 	local items: { PickItem } = {}
-	for _, r in ipairs(localRepos) do
+	for _, r in ipairs(State.localRepos) do
 		table.insert(items, {
 			id = "local:" .. r.root,
 			label = r.name,
-			detail = short_path(r.root),
+			detail = State.short_path(r.root),
 			group = "Open sessions",
 			icon = "folder",
 		})
 	end
 	table.insert(items, { id = "github", label = "Browse GitHub repos…", group = "GitHub", icon = "globe" })
 	table.insert(items, { id = "newrepo", label = "Create new GitHub repo…", group = "GitHub", icon = "folder-plus" })
-	choose(
+	Ui.choose(
 		cx,
 		{ placeholder = "Search repositories", icon = "folder", action = "open", items = items },
 		function(id, cx2)
@@ -141,7 +125,7 @@ local function repo_picker(cx: WindowCx)
 			end
 			local root = string.match(id, "^local:(.*)$")
 			if root ~= nil then
-				branch_picker(cx2, root)
+				Branches.branch_picker(cx2, root)
 			elseif id == "github" then
 				github_picker(cx2)
 			elseif id == "newrepo" then
@@ -154,15 +138,15 @@ end
 local function start(cx: WindowCx)
 	State.startCount += 1
 	local started = State.startCount
-	flush(cx)
-	local cwd = focused_cwd(cx)
-	resolve_sessions(cx, function(cx2)
+	State.flush(cx)
+	local cwd = Sessions.focused_cwd(cx)
+	Sessions.resolve_sessions(cx, function(cx2)
 		if State.startCount ~= started then
 			return
 		end
-		local root = selected_root(cx2, cwd)
+		local root = Sessions.selected_root(cx2, cwd)
 		if root ~= nil then
-			branch_picker(cx2, root)
+			Branches.branch_picker(cx2, root)
 		else
 			repo_picker(cx2)
 		end

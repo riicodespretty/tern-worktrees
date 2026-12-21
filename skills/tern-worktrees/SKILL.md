@@ -7,21 +7,9 @@ description: Use to create, list, relocate or tear down a branch worktree with i
 
 `tern-wt` makes managed worktrees and opens each one in a Tern tab. A managed worktree is a linked worktree at `<root>/<repo>/<slug>` in the worktree root, or a checkout named `<repo>-<slug>`: an ovnfs copy-on-write checkout of the main checkout. `<repo>` is the folder name of the main checkout, and the slug is the branch name with each `/` changed to `-`.
 
-## When to use
-
-- To work on a branch, a pull request or a GitHub issue that the user sees in a Tern tab, run `create`.
-- To tear down a managed worktree that you made, or one that the user names, run `remove`.
-- To find the worktrees of a repository, or the repository of a folder, run `list`, `branches` or `resolve`.
-
-Do not use `tern-wt`:
-
-- For a temporary copy with no tab, for example a test of an idea. Use `ovnfs new` (see [Rules](#rules)).
-- For a change in the main checkout itself. Work there.
-- For an omp task sandbox or a `/wt` session. omp keeps those.
-
 ## Rules
 
-- Use `tern-wt` for work on a branch, a pull request or an issue in a Tern tab. Do not use `git worktree`, `omp worktree add` or `orca worktree` for it.
+- Use `tern-wt` for work on a branch, a pull request or an issue in a Tern tab. Do not use `git worktree`, `omp worktree add` or `orca worktree` for it. Run `create` to open the worktree, `remove` to tear it down, and `list`, `branches` or `resolve` to find worktrees and repositories. A change in the main checkout itself, an omp task sandbox and a `/wt` session of omp need no `tern-wt`.
 - For a temporary copy with no tab, for example to try an idea, use `ovnfs new` directly. `tern-wt` does not list, open or remove that checkout. Give it a name that does not start with `<repo>-`, the name form of the checkouts that `tern-wt` manages. Run `ovnfs rm <name>` on each checkout that you opened, and on no other checkout.
 - Do not run `ovnfs land`, `ovnfs apply` or `ovnfs rm` on a checkout that `tern-wt list` shows. `land` and `apply` write into the main checkout. Push the branch, then tear the checkout down with `tern-wt remove`.
 - For work on a GitHub issue, run `tern-wt create --issue <url>`. Do not make up a branch name.
@@ -39,8 +27,6 @@ Each command prints one JSON object to standard output. `tern-wt --help` lists t
 
 - Exit 0: the result. `create`, `remove`, `list`, `branches` and `repos` also give `warnings`. Each warning is a problem that did not stop the command. `resolve`, `issue-ref`, `clone`, `new-repo`, `config` and `setup` give no `warnings`.
 - Exit 1: `{"error":{"code":"<code>","message":"<text>", ...}}`, plus the message on standard error. Some codes add fields: see [Error codes](#error-codes).
-
-When ovnfs checkouts are on and `ovnfs ls` fails, `list`, `branches` and `resolve` fail with `ovnfs_failed` rather than hide the managed checkouts. When only `ovnfs status` fails, `list` still answers with a `warnings` entry that starts with `ovnfs status failed:`, and `checkoutRoot` is the folder of the first checkout, or null with no checkout.
 
 ## Commands
 
@@ -71,7 +57,9 @@ When ovnfs checkouts are on and `ovnfs ls` fails, `list`, `branches` and `resolv
 - Left checkout: a managed checkout that has the name and a detached `HEAD` is one that an earlier `create` left. When it has work to lose, `create` gives `dirty_worktree` and changes nothing. Else `create` puts it on the branch with `git switch`, or with `gh pr checkout` for a pull request from a fork, and gives `status: "created"`. For a branch that is not a fork pull request and not `--new`, the checkout can have a local branch with the name. Then `create` switches to that branch. It fast-forwards that branch to `<start>` when the branch is behind. When that branch has commits that `<start>` does not hold, `create` keeps the branch as it is. It also adds the warning `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`. With `--new`, `create` deletes that local branch first and starts the branch at `<start>`.
 - Recovery: when `git switch` or `gh pr checkout` fails and `ovnfs rm` cannot remove the new checkout, the error message ends with `run create again to finish it, or remove <path>`. A left checkout can have a remote-tracking start ref with a commit that the main checkout does not hold. `create` then gives `git_failed` in three cases: the fetch of `origin` in the checkout fails, the fetch refspecs of `origin` in the checkout do not write that ref or one of them starts with `^`, or the ref is of a different remote. The message ends with `<ref> of the checkout holds <commit>, which <ref> of the main checkout does not hold: push that commit, then remove <path>`. Push that commit before you remove the checkout: `remove` does not count it as work to lose. A remote-tracking start ref whose commit the main checkout holds does not stop `create`, also after a force push of the branch. A start ref that the fetch of `origin` writes also does not stop `create` after a fetch that did not fail, because `origin` holds its commit.
 - Lock: while `create` opens or finishes a checkout, it holds the file `<repo>-<slug>.lock` in the lock folder, `<tern-wt folder>/locks`. The tern-wt folder is `$TERN_WT_HOME`, else `~/.tern-wt`. `create` makes the two folders with mode 700 when they are not there. `create` and Relocate also make the tern-wt folder with mode 700 before they add a linked worktree in it, and `clone` before it adds a clone in it.
-- Clone mode: when omp is installed and the omp setting `worktree.clone` is true in the repository, `create` makes a linked worktree with `omp worktree add`, also when `TERN_WT_HOME` is set. A rebuilt relocation uses plain git. The new worktree starts as a copy-on-write clone of the main checkout, so it has the ignored files of the main checkout, for example `.env` and `node_modules`. The clone also copies the `.git` file of each submodule, which then points to no git folder. `create` deletes each of these files, copies the submodule git folders of the main checkout into the git folder of the worktree, and runs `git submodule update`. Thus git works in each submodule, each submodule is at the recorded commit, and the files of the clone stay. A new branch gets the same upstream as plain `git worktree add -b` gives it, `origin/<default>` with the git defaults. Each line that omp prints to standard error, for example that the clone fell back to a checkout, becomes a warning that starts with `omp:`. When `omp config list --json` fails in the repository, `create` uses plain git and adds a warning that starts with `omp config list`. omp moves an invalid `.omp/config.yml` of the repository aside to `.omp/config.yml.broken-<id>` when it reads it.
+- Clone mode: when the omp setting `worktree.clone` is true in the repository, `create` makes a linked worktree with `omp worktree add`, with the ignored files of the main checkout ([Work with omp and ovnfs](https://github.com/riicodespretty/tern-worktrees/blob/main/docs/Work-with-omp-and-ovnfs.md#omp)). Each line that omp prints to standard error, for example that the clone fell back to a checkout, becomes a warning that starts with `omp:`. When `omp config list --json` fails in the repository, `create` uses plain git and adds a warning that starts with `omp config list`.
+- Fetch: `create --branch` fetches `origin` only when the repository has no fetch of the URL of `origin` in the last 120 s. The user part of the URL does not count. `--pr` and `--issue` always fetch.
+- Pool: a new linked worktree uses the pool worktree of the repository when there is one (see `warm`). When git refuses that, `create` runs plain `git worktree add`, and the result is the same.
 - Setup commands: for a new worktree, `create` opens the tab and waits a maximum of 30 s for its shell prompt. Then it types the setup commands of the repository into the tab (see [Options file](#options-file)). The commands run in the tab, and `create` does not wait for them to complete.
 
 Output: `{"path", "branch", "repo", "owner", "kind", "status", "carried", "setup", "tab", "warnings"}`, plus `issue` (`{"number", "url", "title"}`) for an issue reference.
@@ -85,18 +73,17 @@ Output: `{"path", "branch", "repo", "owner", "kind", "status", "carried", "setup
 
 ### `remove`
 
-`tern-wt remove <path> [--force] [--close-busy-tabs] [--keep-tab]`
+`tern-wt remove <path> [--force] [--close-busy-tabs] [--keep-tab] [--dry-run]`
 
-`remove` removes the managed worktree at `<path>` and closes its tabs. Then it applies the teardown policy to the branch. A path that is not a managed worktree gives `not_managed` (see [Error codes](#error-codes)). `--keep-tab` keeps the tabs open.
+`remove` removes the managed worktree at `<path>` and closes its tabs. Then it applies the teardown policy to the branch. A path that is not a managed worktree gives `not_managed` (see [Error codes](#error-codes)). `--keep-tab` keeps the tabs open. A linked worktree moves to `<worktree root>/.trash/<uuid>`, and a background `git worktree remove` deletes it there. In a rare case `remove` must move it back, and the move fails or a file or folder is at its path again: it then stays at that `.trash` folder, locked, `list` does not show it, and the `git_failed` message names the folder. To get it back, run `git worktree unlock <folder>`, then `git worktree move <folder> <path>`.
+
+- `--dry-run`: run each check of work to lose, busy tabs and `not_managed`, and change nothing. It uses no network and checks no merge. A locked worktree without `--force` gives `git_failed` with a message of its own, not the text of git. The result is the result of a real run with `branchDeleted: false`, `branchKept: null`, no `closedBlocks` and `dryRun: true`. A real run can still refuse.
 
 - A worktree with work to lose gives `dirty_worktree` and stays. That work is a changed file, a new file that git does not track, a submodule commit that is work to lose, or a hard-to-rebuild file. `remove` checks for that work before git or ovnfs removes anything. Push the work first, or pass `--force`.
 - For a checkout, `remove` also stops on each commit that only the checkout holds. Such a commit is in the history of the `HEAD`, a branch or a tag of the checkout, and not in the history of a remote-tracking branch of the checkout after a `git fetch --prune origin` in the checkout. The main checkout does not hold it: its object store does not have the commit, or only its `refs/remotes/ovnfs/` refs hold it. Each one is an `unpushed <commit>` entry in `changes`. `remove` also stops on each stash entry of the checkout that the main checkout does not hold: a `stash <commit>` entry. A commit or a stash entry that the checkout got from the main checkout when it opened does not count while the object store of the main checkout still has it.
 - Checkout teardown: `remove` first checks for busy tabs and for work to lose. Then it runs `ovnfs rm --force <name>`, closes the tabs, and applies the teardown policy. The one write that `tern-wt` makes to the main checkout, also with `--force`, is the delete of a local branch by the teardown policy (see Output). `ovnfs rm` removes its own `ovnfs/<name>` remote from the main checkout.
 - A submodule commit that no remote branch holds is work to lose, with one exception: `HEAD` of the main checkout records that commit or a commit that contains it, and the history of a ref or of `HEAD` in the submodule folder of the main checkout holds the recorded commit. The submodule folder of the worktree must hold that commit too. The submodule check uses only local git data and fetches nothing.
-- A hard-to-rebuild file is an ignored file that is not build, install or tool output, or a file in a submodule folder that is not initialized. An ignored file is build, install or tool output in each of these cases:
-  - A part of its path is `node_modules`, `dist`, `build`, `coverage`, `.DS_Store`, `.cache`, `.next`, `.nuxt`, `.output`, `.turbo`, `.pytest_cache`, `.ruff_cache`, `.mypy_cache`, `__pycache__` or `.venv`.
-  - A part of its path is a segment that the `rebuildable` key of the options file lists for the repository.
-  - Its name ends with `.tsbuildinfo`.
+- A hard-to-rebuild file is an ignored file that is not build, install or tool output, or a file in a submodule folder that is not initialized. An ignored file is such output when a part of its path is in the built-in list or in the `rebuildable` list of the repository, or when its name ends with `.tsbuildinfo` (see [Options file](#options-file)).
 - Teardown deletes build, install and tool output with the worktree. Each other ignored file, for example `.env`, is hard to rebuild. An entry of `hardToRebuild` or of `carried` that ends with `/` is a folder: a nested repository, or a folder that `tern-wt` cannot read. Teardown stops on such a folder, and Relocate carries a nested repository whole. A hard-to-rebuild file can have the same bytes as the file at the same path in the main checkout, or in the same submodule of the main checkout. Such a file is a copy, and teardown deletes it with the worktree. `--force` deletes all of them.
 - A refusal of git, for example for a locked worktree, gives `git_failed` with the message of git, and the worktree stays. A submodule path in the index that is not valid UTF-8 also gives `git_failed`.
 - Before it removes anything, `remove` reads what each terminal pane in the worktree runs, parked panes included.
@@ -127,7 +114,7 @@ Output: `{"root", "checkoutRoot", "warnings", "worktrees": [{"path", "repo", "br
 - `owner`: `tern` for a managed worktree (a linked worktree or a managed checkout), and `omp` for an omp-owned worktree.
 - `kind`: `linked` for a linked worktree, `checkout` for a managed checkout.
 - `checkoutRoot`: the folder that holds the ovnfs checkouts, also before the first one. Null when checkouts are off.
-- `warnings`: one entry for each worktree in the output where git cannot count the changes, for example because a submodule has a broken `.git` file. The entry starts with `changed files not counted in <path>:` and gives the git error. That worktree stays in `worktrees`. Its `changed` does not include the submodules, and it is 0 when git cannot count the changes without the submodules too. Empty when git counts all worktrees.
+- `warnings`: one entry for each worktree in the output where git cannot count the changes, for example because a submodule has a broken `.git` file. The entry starts with `changed files not counted in <path>:` and gives the git error. That worktree stays in `worktrees`. Its `changed` does not include the submodules, and it is 0 when git cannot count the changes without the submodules too. When only `ovnfs status` fails, an entry starts with `ovnfs status failed:`, and `checkoutRoot` is the folder of the first checkout, or null with no checkout. Empty when git counts all worktrees.
 
 ### `branches`
 
@@ -188,7 +175,7 @@ The owner starts with a letter or digit. The owner and the name use only letters
 
 `tern-wt config`
 
-`config` prints the options file with each default filled in. Output: `{"checkout", "cloneRoot", "hotkeys": {"new"}, "issueBranch": {"fixLabels"}, "rebuildable", "setup", "teardown"}`. See [Options file](#options-file). An invalid file gives `config_invalid`, as for each command.
+`config` prints the options file with each default filled in. Output: `{"checkout", "cloneRoot", "hotkeys": {"new"}, "issueBranch": {"fixLabels"}, "pool", "rebuildable", "setup", "teardown"}`. See [Options file](#options-file). An invalid file gives `config_invalid`, as for each command.
 
 ### `setup`
 
@@ -201,6 +188,18 @@ The owner starts with a letter or digit. The owner and the name use only letters
 Output: `{"links": [{"path", "target", "action"}], "oldSkillLink"}`, with `action` `created`, `kept` or `replaced`.
 
 - `oldSkillLink`: `{"path", "target", "action"}` for the skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`. It shows only when that path is a symbolic link to a `tern-worktrees` folder that holds `SKILL.md` or is gone. `action` is `kept`, or `removed` with the flag. Else the output has no `oldSkillLink`.
+
+### `serve`
+
+`tern-wt serve`
+
+`serve` reads one request `{"id", "argv", "input"}` on each line of standard input, with `input` optional. It runs the requests at the same time and writes one line `{"id", "code", "stdout", "stderr"}` for each request, with the output that `tern-wt <argv>` gives. A line that is not a request gets `id` null and the `bad_args` envelope. At the end of standard input, `serve` ends with exit 0 when it answered each request. 125 s after the end of standard input, it ends the processes that its requests still wait for and exits 124 with no answer for them. The plugin uses it, so an agent does not need it.
+
+### `warm`
+
+`tern-wt warm --repo <dir>`
+
+`warm` makes the pool worktree `<worktree root>/.pool/<repo>` of the repository: a detached linked worktree at `origin/HEAD`, or at the `HEAD` of the main checkout without `origin/HEAD`. The next `create` of a linked worktree moves it to the new path and switches it to the branch, so it does not copy each file again. `create` starts `warm` in the background after it adds a linked worktree. `list`, `branches` and `create` do not show or count the pool worktree. Output: `{"warmed", "reason"}`. `warmed` is the path of the pool worktree, or null. `reason` is `created`, `updated` (moved to the commit), `ready` (at the commit, or a different `warm` that runs writes it), `off` (the options file key `pool` is false), `checkout` (ovnfs makes the worktrees), `clone` (omp clone mode makes them), or `submodules` (the repository has a `.gitmodules` file). A folder at the pool path that is not a worktree of the repository gives `path_conflict`.
 
 ## Error codes
 
@@ -218,34 +217,18 @@ Output: `{"links": [{"path", "target", "action"}], "oldSkillLink"}`, with `actio
 | `git_failed` |  | Show the user the message. For `remove`, ask before `--force`. |
 | `gh_failed` |  | Show the user the message. Check `gh auth status`. |
 | `omp_failed` |  | Show the user the message. omp is installed but `omp config list --json` failed, so the worktree root is unknown. `create`, `remove`, `list` and `branches` then fail. Fix omp, then run the command again. |
-| `ovnfs_failed` |  | Show the user the message of ovnfs. To make linked worktrees, the user can set `checkout` to `linked` in the options file. |
+| `ovnfs_failed` |  | Show the user the message of ovnfs. To make linked worktrees, the user can set `checkout` to `linked` in the options file. `list`, `branches` and `resolve` give this code when `ovnfs ls` fails, rather than hide the managed checkouts. |
 | `tern_failed` |  | Show the user the message. Check that Tern runs. For `remove`, the inspection of a pane failed: run it again. |
 
 An error from `create` after a rebuilt relocation copied the ignored files adds the field `staging`: the temporary folder that keeps those copies. The message names it. Tell the user, and do not delete that folder.
 
 ## Options file
 
-The file is `config.json` in the plugin data dir, the first of:
-
-1. `$TERN_PLUGIN_DATA`, when set.
-2. `$TERN_CONFIG_DIR/plugin-data/tern-worktrees`, when `TERN_CONFIG_DIR` is set.
-3. `~/Library/Application Support/Tern/plugin-data/tern-worktrees` on macOS, and `${XDG_STATE_HOME:-~/.local/state}/tern/plugin-data/tern-worktrees` on other systems.
-
-An invalid file makes each command fail with `config_invalid`. The keys:
-
-- `checkout`: `auto`, the default, makes each new managed worktree a checkout when the `ovnfs` binary is found. `linked` makes linked worktrees, and then no command starts an ovnfs process. A checkout that `tern-wt` made before then stays on disk. `create` does not reuse it, `list` and `branches` do not show it, and `remove` refuses it with `not_managed`. Set `auto` again to reuse it, list it or tear it down.
-- `teardown`: the teardown policy. It sets what `remove`, and the close of a worktree tab, do to the branch. `worktree` keeps the branch. `worktree+merged-branch`, the default, deletes a merged branch. `worktree+branch` deletes the branch. A branch is merged when it is an ancestor of `origin/<default>`, or when its tip is the head commit of a merged pull request or an ancestor of that commit. For a checkout, the branch is the local branch of the same name in the main checkout, and the merge check uses the HEAD commit of the checkout.
-- `cloneRoot`: the dir for `clone` and `new-repo`, an absolute path or a path that starts with `~`. The default is `~/Developer`.
-- `hotkeys.new`: the Tern key chords that open the branch picker. The default is `["cmd+shift+w"]`. The picker opens for the repository of the folder of the focused pane. When that pane reports no folder, the picker uses the folder of its agent, else the folder of a different pane of its tab. When that folder is in no repository, the picker opens for the first repository of the session. When the session has no repository, the repo picker opens.
-- `issueBranch.fixLabels`: the labels that give an issue branch the `fix/` prefix. Uppercase and lowercase letters are the same. The default is `["bug", "fix", "regression", "hotfix"]`. With `[]`, only the issue type `Bug` gives `fix/`.
-- `setup`: the setup commands of each repository, for example `{"virtusize/aoyama": ["npm ci", "npm run build"]}`. The key is the name with owner of the repository. Uppercase and lowercase letters in the key are the same. The value is a list of shell commands without line breaks, and an empty list runs nothing. The default is `{}`. For a new worktree only, `create` and the Tern plugin type the commands of its repository into the new worktree tab as one line, with `&&` between them.
-- `rebuildable`: more path segments of ignored build, install or tool output for each repository, for example `{"virtusize/aoyama": ["test-results", "server.log"]}`. The key is the name with owner from the GitHub URL of `origin`, and uppercase and lowercase letters are the same. A segment is not empty, has no `/`, and is not `.` or `..`. An ignored file with such a segment in its path goes with the worktree at teardown, and Relocate does not carry it. A broad segment, for example `src`, makes teardown delete each ignored file below it, also `src/secret.pem`. The default is `{}`.
+The `config` command prints the options file with each default filled in. [Options file](https://github.com/riicodespretty/tern-worktrees/blob/main/docs/Options-file.md) gives its folder (`TERN_PLUGIN_DATA`, `TERN_CONFIG_DIR`, `XDG_STATE_HOME`) and each key: `checkout`, `teardown`, `pool`, `cloneRoot`, `hotkeys.new`, `issueBranch.fixLabels`, `setup` and `rebuildable`. An invalid file makes each command fail with `config_invalid`.
 
 ## Environment
 
-- Worktree root: `$TERN_WT_HOME/worktrees` when `TERN_WT_HOME` is set. Else, when an omp binary is on disk, the root is omp's default worktree root, usually `~/.omp/wt`. omp uses the first of these: `$OMP_WORKTREE_DIR`, the omp setting `worktree.base`, then the `wt` folder of the omp data folder. The omp data folder follows `PI_CONFIG_DIR`, `OMP_PROFILE` and `$XDG_DATA_HOME/omp` as omp does. `tern-wt` reads the omp settings in `/`, so the omp settings of a project do not change the root. When no omp binary is on disk, the root is `~/.tern-wt/worktrees`.
-- Unknown root: when omp is on disk but `omp config list --json` fails in `/`, the worktree root is unknown. See `omp_failed` in [Error codes](#error-codes).
-- Options file folder: `TERN_PLUGIN_DATA`, `TERN_CONFIG_DIR` and `XDG_STATE_HOME` set the folder of the options file (see [Options file](#options-file)).
+- Worktree root: `$TERN_WT_HOME/worktrees` when `TERN_WT_HOME` is set, else omp's default worktree root when an omp binary is on disk, else `~/.tern-wt/worktrees`. [Work with omp and ovnfs](https://github.com/riicodespretty/tern-worktrees/blob/main/docs/Work-with-omp-and-ovnfs.md) gives the omp rule.
 - Tern binary: `$TERN_BIN`, else `$TERN_EXE` (the `tern` that started the pane) when it names an executable file, else `/Applications/Tern.app/Contents/MacOS/tern` when it is on disk, else `tern` from `PATH`.
 - `TERN_WT_OMP`: the omp binary, when it is set. Else `tern-wt` uses `omp` from the absolute folders of `PATH`.
 - `TERN_WT_OVNFS`: the ovnfs binary, when it is set. Else `tern-wt` uses `ovnfs` from the absolute folders of `PATH`, which `bin/tern-wt` extends with `~/Library/Application Support/Tern/ovnfs/bin`.

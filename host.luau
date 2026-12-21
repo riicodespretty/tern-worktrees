@@ -3,38 +3,16 @@
 -- Gives the worktree variables to a shell that starts in a worktree of the worktree index. The window half writes
 -- the index from `tern-wt list --all`. This filter only reads the index from kv.
 
+local State = require("./lib/state")
+
 local INDEX_KEY = "worktreeIndex"
-
--- `cwd` with a leading `~` replaced by `$HOME`.
-local function expand_home(cwd: string): string
-	local home = tern.getenv("HOME")
-	if home ~= nil and home ~= "" and (cwd == "~" or string.sub(cwd, 1, 2) == "~/") then
-		return home .. string.sub(cwd, 2)
-	end
-	return cwd
-end
-
--- The longest worktree path of `index` that is `cwd` or holds it, or nil.
-local function worktree_of(index: { [any]: any }, cwd: string): string?
-	local worktreePath: string? = nil
-	for path in pairs(index) do
-		if
-			type(path) == "string"
-			and (cwd == path or string.sub(cwd, 1, #path + 1) == path .. "/")
-			and (worktreePath == nil or #path > #worktreePath)
-		then
-			worktreePath = path
-		end
-	end
-	return worktreePath
-end
 
 local function with_variables(spec: SpawnSpec): SpawnSpec?
 	local index = tern.kv.get(INDEX_KEY)
 	if type(index) ~= "table" then
 		return nil
 	end
-	local worktreePath = worktree_of(index, expand_home(spec.cwd))
+	local worktreePath = State.longest_under(index, spec.cwd)
 	if worktreePath == nil then
 		return nil
 	end

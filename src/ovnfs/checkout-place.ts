@@ -17,44 +17,24 @@ import { CliError, run } from "@/core/proc/proc.ts";
 import { heldCommits } from "@/git/commits/history.ts";
 import {
   commitOf,
-  gitMust,
-  gitRun,
+  gitAt,
   hasRef,
   isAncestor,
   originFetches,
 } from "@/git/git.ts";
-import { openCheckout, removeCheckout } from "@/ovnfs/ovnfs.ts";
+import { openCheckout } from "@/ovnfs/ovnfs.ts";
 import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
-/** The file system calls and the user id that the lock of a checkout uses. A test passes a host that runs a second `create` before a call. */
-export interface LockHost {
-  /** Makes the hard link `target` to the file `existing`. */
-  link: (existing: string, target: string) => void;
-  /** Reads the file `file` as UTF-8 text. */
-  read: (file: string) => string;
-  /** Moves the file `from` to `to`. */
-  rename: (from: string, to: string) => void;
-  /** Removes the file `file`. With `force`, a missing file is no error. */
-  remove: (file: string, options?: { force: boolean }) => void;
-  /** The user id of this process. */
-  uid: () => number;
-}
-
-/** The real file system and the real user id of this process. */
-export const lockHost: LockHost = {
-  link: linkSync,
-  read: (file) => readFileSync(file, "utf-8"),
-  rename: renameSync,
-  remove: rmSync,
-  // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
-  uid: () => (process as NodeJS.Process & { getuid: () => number }).getuid(),
-};
+const readText = (file: string) => readFileSync(file, "utf-8");
 
 const startOf = async (pid: string) => {
   const result = await run(["ps", "-o", "lstart=", "-p", pid]);
 
   return result.status === 0 ? result.stdout.trim() : null;
 };
+
+/** The start time of this process as `ps -o lstart=` gives it, or null. A lock holds it after the process id. */
+export const processStart = async () => await startOf(String(process.pid));
 
 const liveHolder = async (text: string) => {
   const [pid, start] = text.split("\n");
@@ -69,13 +49,12 @@ const heldByOther = (file: string, name: string) =>
     { path: file }
   );
 
-const linkOrRead: (
-  file: string,
-  draft: string,
-  host: LockHost
-) => string | null = (file, draft, host) => {
+const linkOrRead: (file: string, draft: string) => string | null = (
+  file,
+  draft
+) => {
   try {
-    host.link(draft, file);
+    linkSync(draft, file);
 
     return null;
   } catch (error) {
@@ -85,14 +64,14 @@ const linkOrRead: (
     }
 
     try {
-      return host.read(file);
+      return readText(file);
     } catch (readError) {
       // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
       if ((readError as NodeJS.ErrnoException).code !== "ENOENT") {
         throw readError;
       }
 
-      return linkOrRead(file, draft, host);
+      return linkOrRead(file, draft);
     }
   }
 };
@@ -101,14 +80,13 @@ const removeStale = (
   file: string,
   aside: string,
   seen: string,
-  name: string,
-  host: LockHost
+  name: string
 ) => {
-  host.rename(file, aside);
+  renameSync(file, aside);
 
   try {
-    if (host.read(aside) !== seen) {
-      host.link(aside, file);
+    if (readText(aside) !== seen) {
+      linkSync(aside, file);
     }
   } catch (error) {
     // SAFETY: `readFileSync` and `linkSync` throw a Node.js system error, which has a `code`.
@@ -118,7 +96,7 @@ const removeStale = (
 
     throw heldByOther(file, name);
   } finally {
-    host.remove(aside);
+    rmSync(aside);
   }
 };
 
@@ -126,10 +104,9 @@ const takeLock = async (
   file: string,
   draft: string,
   name: string,
-  host: LockHost,
   removed?: string
 ) => {
-  const seen = linkOrRead(file, draft, host);
+  const seen = linkOrRead(file, draft);
 
   if (seen === null) {
     return;
@@ -150,7 +127,7 @@ const takeLock = async (
   }
 
   try {
-    removeStale(file, `${draft}.stale`, seen, name, host);
+    removeStale(file, `${draft}.stale`, seen, name);
   } catch (error) {
     // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -158,14 +135,14 @@ const takeLock = async (
     }
   }
 
-  await takeLock(file, draft, name, host, seen);
+  await takeLock(file, draft, name, seen);
 };
 
-const releaseLock = (file: string, own: string, host: LockHost) => {
+const releaseLock = (file: string, own: string) => {
   let text: string;
 
   try {
-    text = host.read(file);
+    text = readText(file);
   } catch (error) {
     // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -176,7 +153,7 @@ const releaseLock = (file: string, own: string, host: LockHost) => {
   }
 
   if (text === own) {
-    host.remove(file, { force: true });
+    rmSync(file, { force: true });
   }
 };
 
@@ -213,15 +190,15 @@ const folderEntry = (folder: string, resolve: (folder: string) => string) => {
 
 const requireOwnFolder = (
   folder: string,
-  resolve: (folder: string) => string,
-  uid: () => number
+  resolve: (folder: string) => string
 ) => {
   const entry = folderEntry(folder, resolve);
 
   if (
     entry === null ||
     !entry.stat.isDirectory() ||
-    entry.stat.uid !== uid() ||
+    // SAFETY: tern-wt runs on macOS and Linux, where Node.js and Bun have `process.getuid`.
+    entry.stat.uid !== (process.getuid as () => number)() ||
     /[2367]/u.test(entry.stat.mode.toString(8).slice(-2))
   ) {
     throw new CliError(
@@ -234,10 +211,10 @@ const requireOwnFolder = (
   return entry.path;
 };
 
-const lockFolder = (uid: () => number) => {
-  const home = requireOwnFolder(ternWtHome(), realpathSync, uid);
+const lockFolder = () => {
+  const home = requireOwnFolder(ternWtHome(), realpathSync);
 
-  return requireOwnFolder(path.join(home, "locks"), (folder) => folder, uid);
+  return requireOwnFolder(path.join(home, "locks"), (folder) => folder);
 };
 
 /**
@@ -266,21 +243,21 @@ const lockFolder = (uid: () => number) => {
  *
  * @param name - The name of the checkout to lock.
  * @param work - The work that runs while this process holds the lock.
- * @param host - The file system calls and the user id of the lock, by default the real ones ({@link lockHost}).
+ * @param ownStart - The start time of this process ({@link processStart}), so a caller can read it before it needs the lock.
  * @returns The value that `work` gives.
  */
 export const holdCheckout = async <T>(
   name: string,
   work: (name: string) => Promise<T>,
-  host: LockHost = lockHost
+  ownStart = processStart()
 ) => {
-  const file = path.join(lockFolder(host.uid), `${name}.lock`);
-  const own = `${process.pid}\n${await startOf(String(process.pid))}`;
+  const file = path.join(lockFolder(), `${name}.lock`);
+  const own = `${process.pid}\n${await ownStart}`;
   const draft = `${file}.${randomUUID()}`;
   writeFileSync(draft, own);
 
   try {
-    await takeLock(file, draft, name, host);
+    await takeLock(file, draft, name);
   } finally {
     rmSync(draft);
   }
@@ -288,7 +265,7 @@ export const holdCheckout = async <T>(
   try {
     return await work(name);
   } finally {
-    releaseLock(file, own, host);
+    releaseLock(file, own);
   }
 };
 
@@ -296,15 +273,16 @@ const withRecovery = (failed: CliError, detail: string) =>
   new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
 
 /**
- * Opens the checkout `name` of `main` at the commit of the ref `start` of `main` with {@link openCheckout}, then runs `step` in it, and gives
- * the path of the checkout. When `step` throws, it removes the checkout with {@link removeCheckout} and throws the error of `step`. When the
+ * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it, and gives
+ * the path of the checkout. When `step` throws, it removes the checkout with `ovnfs rm --force <name>` and throws the error of `step`. When the
  * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
- * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`. A different error stays as it is.
+ * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`, where the message is the standard error of
+ * ovnfs, or `<bin> exited <status>` when it printed none. A different error stays as it is.
  *
  * @param bin - The path of the ovnfs program.
  * @param main - The directory of the main checkout.
  * @param name - The name of the new checkout.
- * @param start - The ref of the main checkout that the checkout opens at.
+ * @param commit - The commit that the checkout opens at.
  * @param step - The work that runs in the new checkout.
  * @returns The path of the new checkout.
  */
@@ -312,29 +290,26 @@ export const openCheckoutThen = async (
   bin: string,
   main: string,
   name: string,
-  start: string,
+  commit: string,
   step: (dir: string) => Promise<void>
 ) => {
-  const dir = await openCheckout(bin, main, name, await commitOf(main, start));
+  const dir = await openCheckout(bin, main, name, commit);
 
   try {
     await step(dir);
   } catch (error) {
-    try {
-      await removeCheckout(bin, name);
-    } catch (removalError) {
-      if (!(error instanceof CliError)) {
-        throw error;
-      }
+    const removed = await run([bin, "rm", "--force", name]);
 
-      // SAFETY: `removeCheckout` throws a CliError only.
-      throw withRecovery(
-        error,
-        `checkout ${name} not removed: ${(removalError as CliError).message}; run create again to finish it, or remove ${dir}`
-      );
+    if (removed.status === 0 || !(error instanceof CliError)) {
+      throw error;
     }
 
-    throw error;
+    const why = removed.stderr.trim() || `${bin} exited ${removed.status}`;
+
+    throw withRecovery(
+      error,
+      `checkout ${name} not removed: ${why}; run create again to finish it, or remove ${dir}`
+    );
   }
 
   return dir;
@@ -353,13 +328,12 @@ export interface LeftPlace {
 }
 
 const commitOnlyInCheckout = async (dir: string, main: string, ref: string) => {
-  const own = await gitRun(
-    dir,
+  const own = await gitAt(dir).run([
     "rev-parse",
     "--verify",
     "--quiet",
-    `${ref}^{commit}`
-  );
+    `${ref}^{commit}`,
+  ]);
 
   if (own.status !== 0) {
     return null;
@@ -377,12 +351,11 @@ const copyStartRef = async (
   start: string,
   fetched: boolean
 ) => {
-  const printed = await gitMust(
-    main,
+  const printed = await gitAt(main).must([
     "rev-parse",
     "--symbolic-full-name",
-    start
-  );
+    start,
+  ]);
 
   const ref = printed.trim();
 
@@ -394,13 +367,18 @@ const copyStartRef = async (
   const force = only === null ? "+" : "";
 
   try {
-    await gitMust(dir, "fetch", "--no-tags", main, `${force}${ref}:${ref}`);
+    await gitAt(dir).must([
+      "fetch",
+      "--no-tags",
+      main,
+      `${force}${ref}:${ref}`,
+    ]);
   } catch (error) {
     if (only === null) {
       throw error;
     }
 
-    // SAFETY: `gitMust` throws a CliError only.
+    // SAFETY: `git.must` throws a CliError only.
     throw withRecovery(
       error as CliError,
       `${ref} of the checkout holds ${only}, which ${ref} of the main checkout does not hold: push that commit, then remove ${dir}`
@@ -454,7 +432,7 @@ export const finishLeft = async (
   const hasOwn = await hasRef(dir, `refs/heads/${place.branch}`);
 
   if (hasOwn && place.isNew) {
-    await gitMust(dir, "branch", "-D", "--", place.branch);
+    await gitAt(dir).must(["branch", "-D", "--", place.branch]);
   }
 
   if (!hasOwn || place.isNew) {
@@ -463,10 +441,10 @@ export const finishLeft = async (
     return [];
   }
 
-  await gitMust(dir, "switch", "--quiet", place.branch);
+  await gitAt(dir).must(["switch", "--quiet", place.branch]);
 
   if (await isAncestor(dir, "HEAD", commit)) {
-    await gitMust(dir, "merge", "--ff-only", "--quiet", commit);
+    await gitAt(dir).must(["merge", "--ff-only", "--quiet", commit]);
 
     return [];
   }

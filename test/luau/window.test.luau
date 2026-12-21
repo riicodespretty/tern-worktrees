@@ -4,131 +4,78 @@ local Stub = require("./stub")
 local runner = require("./runner")
 local test, eq = runner.test, runner.eq
 
-local ROOT = "/wt/worktrees"
 local WORKTREE = "/wt/worktrees/app/feat"
-local CONFIG = Stub.fixture("config", { home = "/home/u" })
-type OwnerCase = {
-	what: string,
-	entry: { [string]: any },
-	panes: { Stub.Pane },
-	exists: boolean,
-	asks: boolean,
-}
+local NESTED = WORKTREE .. "/src"
 
-local function entry_with(owner: string?): { [string]: any }
-	return { main = "/r/app", branch = "feat", changed = 0, owner = owner }
+-- The window over the index of WORKTREE with `owner`, with its folder on disk when `exists`.
+local function load(panes: { Stub.Pane }, owner: string?, exists: boolean): (Stub.Harness, any)
+	local plugin, cx = Stub.scenario({
+		panes = panes,
+		root = "/wt/worktrees",
+		kv = { worktreeIndex = { [WORKTREE] = { main = "/r/app", branch = "feat", changed = 0, owner = owner } } },
+		files = if exists then { [WORKTREE .. "/.git"] = "" } else {},
+	})
+	return plugin, cx
 end
 
-for _, case in
+local function asks(word: boolean): string
+	return if word then "asks" else "does not ask"
+end
+
+-- Each row: what the worktree has, its owner, the folder of pane 1, a pane 2 of tab 2 in the worktree, whether its
+-- folder exists, and whether a close asks for a teardown.
+for _, row in
 	{
-		{
-			what = "owner tern",
-			entry = entry_with("tern"),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE } },
-			exists = true,
-			asks = true,
-		},
-		{
-			what = "owner tern and a cwd nested in the worktree",
-			entry = entry_with("tern"),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE .. "/src" } },
-			exists = true,
-			asks = true,
-		},
-		{
-			what = "owner omp",
-			entry = entry_with("omp"),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE } },
-			exists = true,
-			asks = false,
-		},
-		{
-			what = "no owner",
-			entry = entry_with(nil),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE } },
-			exists = true,
-			asks = false,
-		},
-		{
-			what = "an unknown owner",
-			entry = entry_with("orca"),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE } },
-			exists = true,
-			asks = false,
-		},
-		{
-			what = "owner tern and a deleted folder",
-			entry = entry_with("tern"),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE } },
-			exists = false,
-			asks = false,
-		},
-		{
-			what = "owner tern and a pane of another tab in the worktree",
-			entry = entry_with("tern"),
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE .. "/src" }, { pane = 2, tab = 2, cwd = WORKTREE } },
-			exists = true,
-			asks = false,
-		},
-	} :: { OwnerCase }
+		{ "owner tern", "tern", WORKTREE, false, true, true },
+		{ "owner tern and a cwd nested in the worktree", "tern", NESTED, false, true, true },
+		{ "owner omp", "omp", WORKTREE, false, true, false },
+		{ "no owner", nil, WORKTREE, false, true, false },
+		{ "an unknown owner", "orca", WORKTREE, false, true, false },
+		{ "owner tern and a deleted folder", "tern", WORKTREE, false, false, false },
+		{ "owner tern and a pane of another tab in the worktree", "tern", NESTED, true, true, false },
+	} :: { { any } }
 do
-	local files = if case.exists then { [WORKTREE .. "/.git"] = "" } else {}
-	local function load(): Stub.Harness
-		return Stub.load({
-			env = Stub.ENV,
-			files = files,
-			kv = { worktreeRoot = ROOT, worktreeIndex = { [WORKTREE] = case.entry } },
-		})
+	local what, owner, exists, asked = row[1], row[2], row[5], row[6]
+	local function panes(): { Stub.Pane }
+		local list: { Stub.Pane } = { { pane = 1, tab = 1, cwd = row[3] } }
+		if row[4] then
+			table.insert(list, { pane = 2, tab = 2, cwd = WORKTREE })
+		end
+		return list
 	end
 
-	test(`close_tab {if case.asks then "asks" else "does not ask"} for a worktree with {case.what}`, function()
-		local cx = Stub.cx(case.panes, 1)
-		local plugin = load()
-		eq(plugin.overrides.close_tab(cx), case.asks, "close_tab result")
-		plugin:answer("config", CONFIG, 0, cx)
-		eq(#cx.asked, if case.asks then 1 else 0, "pickers and prompts opened")
+	test(`close_tab {asks(asked)} for a worktree with {what}`, function()
+		local plugin, cx = load(panes(), owner, exists)
+		eq(plugin.overrides.close_tab(cx), asked, "close_tab result")
+		plugin:answer("config", Stub.CONFIG, 0, cx)
+		eq(#cx.asked, if asked then 1 else 0, "pickers and prompts opened")
 	end)
 
-	test(`tab_closed {if case.asks then "asks" else "does not ask"} for a worktree with {case.what}`, function()
-		local before = Stub.cx(case.panes, 1)
-		local otherPanes: { Stub.Pane } = {}
-		for _, pane in case.panes do
-			if pane.tab ~= 1 then
-				table.insert(otherPanes, pane)
-			end
-		end
-		local after = Stub.cx(otherPanes, if #otherPanes > 0 then otherPanes[1].pane else nil)
-		local plugin = load()
+	test(`tab_closed {asks(asked)} for a worktree with {what}`, function()
+		local plugin, before = load(panes(), owner, exists)
+		local otherPanes: { Stub.Pane } = if row[4] then { { pane = 2, tab = 2, cwd = WORKTREE } } else {}
+		local after = Stub.cx(otherPanes, if #otherPanes > 0 then 2 else nil)
 		plugin.handlers.window_start(before)
 		plugin.handlers.tab_closed({ tab = 1 }, after)
-		plugin:answer("config", CONFIG, 0, after)
-		eq(#after.asked, if case.asks then 1 else 0, "pickers and prompts opened")
+		plugin:answer("config", Stub.CONFIG, 0, after)
+		eq(#after.asked, if asked then 1 else 0, "pickers and prompts opened")
 	end)
 end
 
-type ClosePaneCase = { what: string, panes: { Stub.Pane }, asks: boolean }
-
-for _, case in
+runner.cases({
+	{ what = "one pane in the tab", panes = { { pane = 1, tab = 1, cwd = WORKTREE } }, asks = true },
 	{
-		{ what = "one pane in the tab", panes = { { pane = 1, tab = 1, cwd = WORKTREE } }, asks = true },
-		{
-			what = "two panes of the worktree in the tab",
-			panes = { { pane = 1, tab = 1, cwd = WORKTREE }, { pane = 2, tab = 1, cwd = WORKTREE } },
-			asks = false,
-		},
-	} :: { ClosePaneCase }
-do
-	test(`close_pane {if case.asks then "asks" else "does not ask"} for a worktree with {case.what}`, function()
-		local cx = Stub.cx(case.panes, 1)
-		local plugin = Stub.load({
-			env = Stub.ENV,
-			files = { [WORKTREE .. "/.git"] = "" },
-			kv = { worktreeRoot = ROOT, worktreeIndex = { [WORKTREE] = entry_with("tern") } },
-		})
-		eq(plugin.overrides.close_pane(cx), case.asks, "close_pane result")
-		plugin:answer("config", CONFIG, 0, cx)
-		eq(#cx.asked, if case.asks then 1 else 0, "pickers and prompts opened")
-	end)
-end
+		what = "two panes of the worktree in the tab",
+		panes = { { pane = 1, tab = 1, cwd = WORKTREE }, { pane = 2, tab = 1, cwd = WORKTREE } },
+		asks = false,
+	},
+}, function(case)
+	local plugin, cx = load(case.panes, "tern", true)
+	eq(plugin.overrides.close_pane(cx), case.asks, "close_pane result")
+	plugin:answer("config", Stub.CONFIG, 0, cx)
+	eq(#cx.asked, if case.asks then 1 else 0, "pickers and prompts opened")
+end, function(case)
+	return `close_pane {asks(case.asks)} for a worktree with {case.what}`
+end)
 
 runner.finish()

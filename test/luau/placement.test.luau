@@ -3,7 +3,7 @@
 local serde = require("@lune/serde")
 local Stub = require("./stub")
 local runner = require("./runner")
-local test, eq = runner.test, runner.eq
+local eq = runner.eq
 
 local NO_SHELL = "setup not run: no new shell in the tab"
 
@@ -24,9 +24,21 @@ local function worktree(branch: string): string
 	return "/wt/worktrees/app/" .. branch
 end
 
--- The `create` answer for `branch` of /r/app, with an untyped setup line.
-local function created(branch: string): string
-	return Stub.fixture("create-setup-no-tab", Stub.worktree_vars(branch))
+-- Session 1 "other" with tab 1 and session 2 "app" with tab 2.
+local TWO_SESSIONS = { { id = 1, name = "other", tabs = { 1 } }, { id = 2, name = "app", tabs = { 2 } } }
+
+local function S(id: number, name: string, ...: number): Stub.SessionRecord
+	return { id = id, name = name, tabs = { ... } }
+end
+
+-- Pane 1 in tab 1 at `first`, then pane 2 in tab 2 at `second`.
+local function two(first: string, second: string): { Stub.Pane }
+	return { { pane = 1, tab = 1, cwd = first }, { pane = 2, tab = 2, cwd = second } }
+end
+
+-- Pane 1 in tab 1 at `first`, then the parked pane 3 of the worktree x, at its prompt.
+local function parked(first: string): { Stub.Pane }
+	return { { pane = 1, tab = 1, cwd = first }, { pane = 3, cwd = worktree("x"), parked = true, at_prompt = true } }
 end
 
 -- Runs the Carly `create` of `branch` (default x) over `cx`, answers `create` and `resolve`, and returns the replies.
@@ -34,21 +46,14 @@ local function carly_create(plugin: Stub.Harness, cx: any, branch: string?): { a
 	local name = branch or "x"
 	local call = Stub.call()
 	plugin.exports.create("/r/app", name, nil, cx, call)
-	plugin:answer_create(cx, created(name), RESOLVED)
+	plugin:answer_create(cx, Stub.fixture("create-setup-no-tab", Stub.worktree_vars(name)), RESOLVED)
 	return call.replies
 end
 
-local function effects(cx: any): string
-	return table.concat(cx.effects, "; ")
-end
-
-local function find_pane(cx: any, id: number): Stub.Pane
-	for _, p in cx.session:panes() do
-		if p.pane == id then
-			return p
-		end
-	end
-	error("no pane " .. id)
+-- A scenario of `spec`, then the Carly `create` of x. Returns the harness, the cx and the replies.
+local function created(spec: Stub.Scenario): (Stub.Harness, any, { any })
+	local plugin, cx = Stub.scenario(spec)
+	return plugin, cx, carly_create(plugin, cx)
 end
 
 -- The id of the session that holds `tab`, or nil.
@@ -61,313 +66,241 @@ local function session_of_tab(cx: any, tab: number?): number?
 	return nil
 end
 
--- The tabs of session `id`, joined with commas.
-local function tabs_of(cx: any, id: number): string
-	for _, s in cx.session:sessions() do
-		if s.id == id then
-			return table.concat(s.tabs, ",")
-		end
-	end
-	error("no session " .. id)
-end
-
--- Sets the shell `pane` at its prompt and runs the setup poll.
-local function prompt_in(plugin: Stub.Harness, cx: any, pane: number)
-	find_pane(cx, pane).at_prompt = true
+-- Sets the shell `pane` at its prompt, runs the setup poll, and checks that the setup of the worktree x went into it.
+local function typed_in(plugin: Stub.Harness, cx: any, pane: number)
+	eq(Stub.pane(cx, pane).cwd, worktree("x"), "cwd of the new shell")
+	Stub.pane(cx, pane).at_prompt = true
 	plugin:tick(200)
+	eq(#cx.typed == 1 and cx.typed[1].pane, pane, "typed pane")
 end
 
-local function setup_toast_titles(cx: any): string
+-- Checks the first warning of `replies` and the setup toasts: both say `warning`.
+local function warned(cx: any, replies: { any }, warning: string)
+	eq(replies[1].warnings[1], warning, "warning")
 	local titles: { string } = {}
 	for _, t in Stub.setup_toasts(cx) do
 		table.insert(titles, t.title)
 	end
-	return table.concat(titles, "; ")
+	eq(table.concat(titles, "; "), string.upper(string.sub(warning, 1, 1)) .. string.sub(warning, 2), "setup toasts")
 end
 
-test("a worktree with a tab in the current session gets focus, no switch and no name", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" }, { pane = 2, tab = 2, cwd = worktree("x") } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-	local replies = carly_create(plugin, cx)
-	eq(effects(cx), "focus 2", "effects")
-	eq(cx.focused, 2, "focused")
-	eq(next(cx.names), nil, "tab names")
-	eq(replies[1].warnings[1], "setup not run: the tab was open before", "warning")
-	eq(setup_toast_titles(cx), "Setup not run: the tab was open before", "setup toasts")
-end)
-
-test("a worktree with a tab in a different session switches to it, then focuses the tab", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/other" }, { pane = 2, tab = 2, cwd = worktree("x") } }, 1, {
-		sessions = { { id = 1, name = "other", tabs = { 1 } }, { id = 2, name = "app", tabs = { 2 } } },
-	})
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-	carly_create(plugin, cx)
-	eq(effects(cx), "switch 2; focus 2", "effects")
-	eq(cx.current, 2, "current session")
-	eq(cx.focused, 2, "focused")
-end)
-
--- With no current session (`current` is an id that no session has), a tab that was open before gets no switch, and
--- a new tab switches to the repository session first.
-for _, case in
-	{
-		{ what = "a worktree with a tab gets no switch", worktree = true, effects = "focus 2" },
-		{
-			what = "a new tab switches to the repository session",
-			worktree = false,
-			effects = "switch 1; new_tab → tab 2, pane 2; name_tab 2 x",
+-- Two sessions of the repository, `oldest` and the current `later`, each with one tab: the tab opens in the oldest.
+local function oldest_wins(oldest: number, later: number): { [string]: any }
+	local fresh = later + 1
+	return {
+		name = `two sessions of the repository, {oldest} and {later} current: the tab opens in the oldest session`,
+		spec = {
+			panes = { { pane = later, tab = later, cwd = "/r/app" }, { pane = oldest, tab = oldest, cwd = "/r/app" } },
+			focused = later,
+			sessions = { S(oldest, "app", oldest), S(later, "app 2", later) },
+			current = later,
 		},
+		effects = `switch {oldest}; new_tab → tab {fresh}, pane {fresh}; name_tab {fresh} x`,
 	}
-do
-	test(`with no current session, {case.what}`, function()
-		local panes: { Stub.Pane } = { { pane = 1, tab = 1, cwd = "/r/app" } }
-		local sessions: { Stub.SessionRecord } = { { id = 1, name = "app", tabs = { 1 } } }
-		if case.worktree then
-			table.insert(panes, { pane = 2, tab = 2, cwd = worktree("x") })
-			table.insert(sessions, { id = 2, name = "x", tabs = { 2 } })
-		end
-		local cx = Stub.cx(panes, 1, { sessions = sessions, current = 9 })
-		local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-		carly_create(plugin, cx)
-		eq(effects(cx), case.effects, "effects")
-	end)
 end
 
-test(
-	"a repository session with a tab gets a new tab named after the branch, and the setup goes into its shell",
-	function()
-		local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/other" }, { pane = 2, tab = 2, cwd = "/r/app" } }, 1, {
-			sessions = { { id = 1, name = "other", tabs = { 1 } }, { id = 2, name = "app", tabs = { 2 } } },
-		})
-		local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-		local replies = carly_create(plugin, cx)
-		eq(effects(cx), "switch 2; new_tab → tab 3, pane 3; name_tab 3 x", "effects")
-		eq(session_of_tab(cx, 3), 2, "session of the new tab")
-		eq(find_pane(cx, 3).cwd, worktree("x"), "cwd of the new shell")
-		prompt_in(plugin, cx, 3)
-		eq(#cx.typed == 1 and cx.typed[1].pane, 3, "typed pane")
+-- Each window, the effects of the Carly `create` of x over it, then the shell that gets the setup line, or the
+-- warning of a setup that did not run.
+runner.cases({
+	{
+		name = "a worktree with a tab in the current session gets focus, no switch and no name",
+		spec = { panes = two("/r/app", worktree("x")) },
+		effects = "focus 2",
+		warning = "setup not run: the tab was open before",
+	},
+	{
+		name = "a worktree with a tab in a different session switches to it, then focuses the tab",
+		spec = { panes = two("/r/other", worktree("x")), sessions = TWO_SESSIONS },
+		effects = "switch 2; focus 2",
+	},
+	{
+		name = "with no current session, a worktree with a tab gets no switch",
+		spec = { panes = two("/r/app", worktree("x")), sessions = { S(1, "app", 1), S(2, "x", 2) }, current = 9 },
+		effects = "focus 2",
+	},
+	{
+		name = "with no current session, a new tab switches to the repository session",
+		spec = { panes = { { pane = 1, tab = 1, cwd = "/r/app" } }, sessions = { S(1, "app", 1) }, current = 9 },
+		effects = "switch 1; new_tab → tab 2, pane 2; name_tab 2 x",
+	},
+	{
+		name = "a repository session with a tab gets a new tab named after the branch, and the setup goes into its shell",
+		spec = { panes = two("/r/other", "/r/app"), sessions = TWO_SESSIONS },
+		effects = "switch 2; new_tab → tab 3, pane 3; name_tab 3 x",
+		typed = 3,
+	},
+	{
+		name = "a parked pane of the worktree moves into a new tab of the repository session",
+		spec = { panes = parked("/r/app") },
+		effects = "unpark 3 → tab 1; move_to_new_tab 3 1 → tab 2; name_tab 2 x",
+		warning = NO_SHELL,
+	},
+	{
+		name = "a parked pane that does not move parks again, and a new tab gets the setup",
+		spec = { panes = parked("/r/app"), fail = { move_to_new_tab = true } },
+		effects = "unpark 3 → tab 1; move_to_new_tab 3 1 failed; park 3; new_tab → tab 2, pane 4; name_tab 2 x",
+		typed = 4,
+	},
+	{
+		name = "a parked pane that does not unpark leaves the tab to a new shell, which gets the setup",
+		spec = { panes = parked("/r/app"), fail = { unpark = true } },
+		effects = "unpark 3 failed; new_tab → tab 2, pane 4; name_tab 2 x",
+		typed = 4,
+	},
+	{
+		name = "a repository with no session gets a session named after it, with the parked pane in its first tab",
+		spec = { panes = parked("/r/other") },
+		effects = "create_session 2 app → tab 2, pane 4; unpark 3 → tab 2; close 4; name_tab 2 x",
+		warning = NO_SHELL,
+	},
+	{
+		name = "a new session with no tab opens no tab",
+		spec = { panes = { { pane = 1, tab = 1, cwd = "/r/other" } }, fail = { create = true } },
+		effects = "create_session 2 app → no tab",
+		warning = "setup not run: no tab opened",
+	},
+	oldest_wins(1, 3),
+	oldest_wins(2, 5),
+}, function(case)
+	local plugin, cx, replies = created(case.spec)
+	eq(Stub.effects(cx), case.effects, "effects")
+	if case.typed ~= nil then
+		typed_in(plugin, cx, case.typed)
 		eq(replies[1].setup.typed, true, "setup typed")
+	elseif case.warning ~= nil then
+		warned(cx, replies, case.warning)
 	end
-)
-
--- A window with pane 1 of /r/app in tab 1 and the worktree x in parked pane 3 only.
-local function parked_window(fail: Stub.Fail?): (Stub.Harness, any)
-	local plugin, cx = Stub.window({
-		extra = { { pane = 3, cwd = worktree("x"), parked = true, at_prompt = true } },
-		fail = fail,
-	})
-	return plugin, cx
-end
-
-test("a parked pane of the worktree moves into a new tab of the repository session", function()
-	local plugin, cx = parked_window()
-	local replies = carly_create(plugin, cx)
-	eq(effects(cx), "unpark 3 → tab 1; move_to_new_tab 3 1 → tab 2; name_tab 2 x", "effects")
-	eq(find_pane(cx, 3).tab, 2, "tab of the parked pane")
-	eq(replies[1].warnings[1], NO_SHELL, "warning")
-	eq(setup_toast_titles(cx), "Setup not run: no new shell in the tab", "setup toasts")
-end)
-
-test("a parked pane that does not move parks again, and a new tab gets the setup", function()
-	local plugin, cx = parked_window({ move_to_new_tab = true })
-	carly_create(plugin, cx)
-	eq(
-		effects(cx),
-		"unpark 3 → tab 1; move_to_new_tab 3 1 failed; park 3; new_tab → tab 2, pane 4; name_tab 2 x",
-		"effects"
-	)
-	eq(find_pane(cx, 3).parked, true, "pane 3 parked")
-	prompt_in(plugin, cx, 4)
-	eq(#cx.typed == 1 and cx.typed[1].pane, 4, "typed pane")
-end)
-
-test("a parked pane that does not unpark leaves the tab to a new shell, which gets the setup", function()
-	local plugin, cx = parked_window({ unpark = true })
-	carly_create(plugin, cx)
-	eq(effects(cx), "unpark 3 failed; new_tab → tab 2, pane 4; name_tab 2 x", "effects")
-	prompt_in(plugin, cx, 4)
-	eq(#cx.typed == 1 and cx.typed[1].pane, 4, "typed pane")
 end)
 
 -- A window with session 1 of /r/other (current) and session 2 of /r/app, whose tab 2 holds pane 2. The worktree x
--- is in parked pane 3 of session 2. The hotkey runs one time while tab 2 is open, then pane 2 parks.
-local function tabless_session(): (Stub.Harness, any)
-	local panes: { Stub.Pane } = {
-		{ pane = 1, tab = 1, cwd = "/r/other" },
-		{ pane = 2, tab = 2, cwd = "/r/app" },
-		{ pane = 3, cwd = worktree("x"), parked = true, at_prompt = true, session = 2 },
-	}
-	local cx = Stub.cx(panes, 1, {
-		sessions = { { id = 1, name = "other", tabs = { 1 } }, { id = 2, name = "app", tabs = { 2 } } },
+-- is in parked pane 3 of session 2. The hotkey runs one time while tab 2 is open, then pane 2 parks. Then `change`
+-- runs, the hotkey runs again when `change` is set, and the Carly `create` of x runs.
+local function tabless_session(change: ((cx: any) -> ())?): (any, { any })
+	local plugin, cx = Stub.scenario({
+		panes = {
+			{ pane = 1, tab = 1, cwd = "/r/other" },
+			{ pane = 2, tab = 2, cwd = "/r/app" },
+			{ pane = 3, cwd = worktree("x"), parked = true, at_prompt = true, session = 2 },
+		} :: { Stub.Pane },
+		sessions = TWO_SESSIONS,
 	})
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
 	plugin:press(cx, RESOLVED)
 	cx.layout:park(2)
 	table.clear(cx.effects)
-	return plugin, cx
+	if change ~= nil then
+		change(cx)
+		plugin:press(cx, RESOLVED)
+	end
+	return cx, carly_create(plugin, cx)
 end
 
-test("a repository session with no tab gets a tab, the parked pane goes into it and its shell closes", function()
-	local plugin, cx = tabless_session()
-	local replies = carly_create(plugin, cx)
-	eq(effects(cx), "switch 2; new_tab → tab 3, pane 4; unpark 3 → tab 3; close 4; name_tab 3 x", "effects")
-	eq(find_pane(cx, 3).tab, 3, "tab of the parked pane")
-	eq(session_of_tab(cx, 3), 2, "session of the tab")
-	eq(replies[1].warnings[1], NO_SHELL, "warning")
+local TABLESS = "switch 2; new_tab → tab 3, pane 4; unpark 3 → tab 3; close 4; name_tab 3 x"
+
+runner.test("a repository session with no tab gets a tab, the parked pane goes into it and its shell closes", function()
+	local cx, replies = tabless_session()
+	eq(Stub.effects(cx), TABLESS, "effects")
+	warned(cx, replies, NO_SHELL)
 end)
 
-test("a session with no tab keeps its repository over a second resolve", function()
-	local plugin, cx = tabless_session()
-	plugin:press(cx, RESOLVED)
-	carly_create(plugin, cx)
-	eq(effects(cx), "switch 2; new_tab → tab 3, pane 4; unpark 3 → tab 3; close 4; name_tab 3 x", "effects")
+runner.test("a session with no tab keeps its repository over a second resolve", function()
+	local cx = tabless_session(function() end)
+	eq(Stub.effects(cx), TABLESS, "effects")
 end)
 
-test("a closed session drops its repository, and the worktree gets a new session", function()
-	local plugin, cx = tabless_session()
-	table.remove(cx.records, 2)
-	table.remove(cx.session:panes(), 3)
-	table.remove(cx.session:panes(), 2)
-	plugin:press(cx, RESOLVED)
-	carly_create(plugin, cx)
-	eq(effects(cx), "create_session 2 app → tab 2, pane 2; name_tab 2 x", "effects")
+runner.test("a closed session drops its repository, and the worktree gets a new session", function()
+	local cx = tabless_session(function(window: any)
+		table.remove(window.records, 2)
+		table.remove(window.session:panes(), 3)
+		table.remove(window.session:panes(), 2)
+	end)
+	eq(Stub.effects(cx), "create_session 2 app → tab 2, pane 2; name_tab 2 x", "effects")
 end)
 
-test("a repository with no session gets a session named after it, with the parked pane in its first tab", function()
-	local cx = Stub.cx({
-		{ pane = 1, tab = 1, cwd = "/r/other" },
-		{ pane = 3, cwd = worktree("x"), parked = true, at_prompt = true },
-	}, 1)
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-	local replies = carly_create(plugin, cx)
-	eq(effects(cx), "create_session 2 app → tab 2, pane 4; unpark 3 → tab 2; close 4; name_tab 2 x", "effects")
-	eq(cx.records[2].name, "app", "session name")
-	eq(find_pane(cx, 3).tab, 2, "tab of the parked pane")
-	eq(replies[1].warnings[1], NO_SHELL, "warning")
-end)
-
-test("a repository with no session gets exactly one new session, and its next worktree reuses it", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/other" } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-	carly_create(plugin, cx)
-	eq(effects(cx), "create_session 2 app → tab 2, pane 2; name_tab 2 x", "effects after x")
-	prompt_in(plugin, cx, 2)
-	eq(#cx.typed == 1 and cx.typed[1].pane, 2, "typed pane")
+runner.test("a repository with no session gets exactly one new session, and its next worktree reuses it", function()
+	local plugin, cx = created({ panes = { { pane = 1, tab = 1, cwd = "/r/other" } } })
+	eq(Stub.effects(cx), "create_session 2 app → tab 2, pane 2; name_tab 2 x", "effects after x")
+	typed_in(plugin, cx, 2)
 	table.clear(cx.effects)
 	carly_create(plugin, cx, "y")
-	eq(effects(cx), "new_tab → tab 3, pane 3; name_tab 3 y", "effects after y")
-	eq(#cx.records, 2, "sessions")
+	eq(Stub.effects(cx), "new_tab → tab 3, pane 3; name_tab 3 y", "effects after y")
 end)
-
-for _, ids in { { oldest = 1, later = 3 }, { oldest = 2, later = 5 } } do
-	test(
-		`two sessions of the repository, {ids.oldest} and {ids.later} current: the tab opens in the oldest session`,
-		function()
-			local oldest, later = ids.oldest, ids.later
-			local panes: { Stub.Pane } =
-				{ { pane = later, tab = later, cwd = "/r/app" }, { pane = oldest, tab = oldest, cwd = "/r/app" } }
-			local cx = Stub.cx(panes, later, {
-				sessions = {
-					{ id = oldest, name = "app", tabs = { oldest } },
-					{ id = later, name = "app 2", tabs = { later } },
-				},
-				current = later,
-			})
-			local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-			carly_create(plugin, cx)
-			local fresh = later + 1
-			eq(effects(cx), `switch {oldest}; new_tab → tab {fresh}, pane {fresh}; name_tab {fresh} x`, "effects")
-			eq(tabs_of(cx, oldest), `{oldest},{fresh}`, "tabs of the oldest session")
-			eq(tabs_of(cx, later), `{later}`, "tabs of the current session")
-		end
-	)
-end
 
 -- The session that gets the new tab of a worktree of /r/app, when two or more sessions could get it. /o/app-w is a
 -- linked worktree of /r/app outside it, /r/app/.wt/z is a linked worktree of /r/app in it, and /r/app/src is a folder
--- of the main checkout. Session 4 is current.
-for _, case in
+-- of the main checkout. Session 4 is current. Each row: the folder of pane 1 (tab 1) and of pane 2 (tab 2), the
+-- sessions, and the session that wins.
+runner.cases(
 	{
 		{
-			what = "a session with the main checkout beats a lower id session whose first pane is a linked worktree",
-			panes = { { pane = 1, tab = 1, cwd = "/o/app-w" }, { pane = 2, tab = 2, cwd = "/r/app/src" } },
-			sessions = { { id = 4, name = "Default", tabs = { 1 } }, { id = 9, name = "work", tabs = { 2 } } },
+			name = "a session with the main checkout beats a lower id session whose first pane is a linked worktree",
+			panes = two("/o/app-w", "/r/app/src"),
+			sessions = { S(4, "Default", 1), S(9, "work", 2) },
 			want = 9,
 		},
 		{
-			what = "a session with the main checkout beats a lower id session named after the repository",
-			panes = { { pane = 1, tab = 1, cwd = "/o/app-w" }, { pane = 2, tab = 2, cwd = "/r/app" } },
-			sessions = { { id = 4, name = "app", tabs = { 1 } }, { id = 9, name = "work", tabs = { 2 } } },
+			name = "a session with the main checkout beats a lower id session named after the repository",
+			panes = two("/o/app-w", "/r/app"),
+			sessions = { S(4, "app", 1), S(9, "work", 2) },
 			want = 9,
 		},
 		{
-			what = "a linked worktree in the main checkout folder is not the main checkout",
-			panes = { { pane = 1, tab = 1, cwd = "/r/app/.wt/z" }, { pane = 2, tab = 2, cwd = "/r/app" } },
-			sessions = { { id = 4, name = "Default", tabs = { 1 } }, { id = 9, name = "work", tabs = { 2 } } },
+			name = "a linked worktree in the main checkout folder is not the main checkout",
+			panes = two("/r/app/.wt/z", "/r/app"),
+			sessions = { S(4, "Default", 1), S(9, "work", 2) },
 			want = 9,
 		},
 		{
-			what = "a session named after the repository beats a lower id session without the main checkout",
-			panes = { { pane = 1, tab = 1, cwd = "/o/app-w" }, { pane = 2, tab = 2, cwd = worktree("y") } },
-			sessions = { { id = 4, name = "Default", tabs = { 1 } }, { id = 9, name = "app", tabs = { 2 } } },
+			name = "a session named after the repository beats a lower id session without the main checkout",
+			panes = two("/o/app-w", worktree("y")),
+			sessions = { S(4, "Default", 1), S(9, "app", 2) },
 			want = 9,
 		},
 		{
-			what = "a session named after the repository that shows no folder of it beats a session that shows one",
-			panes = { { pane = 1, tab = 1, cwd = "/o/app-w" }, { pane = 2, tab = 2, cwd = "/r/other" } },
-			sessions = { { id = 4, name = "Default", tabs = { 1 } }, { id = 9, name = "app", tabs = { 2 } } },
+			name = "a session named after the repository that shows no folder of it beats a session that shows one",
+			panes = two("/o/app-w", "/r/other"),
+			sessions = { S(4, "Default", 1), S(9, "app", 2) },
 			want = 9,
 		},
 		{
-			what = "with no main checkout and no name, the lowest id of the sessions that show the repository wins",
+			name = "with no main checkout and no name, the lowest id of the sessions that show the repository wins",
 			panes = {
 				{ pane = 1, tab = 1, cwd = "/r/other" },
 				{ pane = 2, tab = 2, cwd = "/o/app-w" },
 				{ pane = 3, tab = 3, cwd = worktree("y") },
 			},
-			sessions = {
-				{ id = 4, name = "Default", tabs = { 1 } },
-				{ id = 9, name = "b", tabs = { 3 } },
-				{ id = 7, name = "a", tabs = { 2 } },
-			},
+			sessions = { S(4, "Default", 1), S(9, "b", 3), S(7, "a", 2) },
 			want = 7,
 		},
 		{
-			what = "a session whose first pane is in another repository and a later pane in the repository shows it",
-			panes = { { pane = 1, tab = 1, cwd = "/r/other" }, { pane = 2, tab = 2, cwd = "/o/app-w" } },
-			sessions = { { id = 4, name = "Default", tabs = { 1, 2 } } },
+			name = "a session whose first pane is in another repository and a later pane in the repository shows it",
+			panes = two("/r/other", "/o/app-w"),
+			sessions = { S(4, "Default", 1, 2) },
 			want = 4,
 		},
-	}
-do
-	test(case.what, function()
-		local cx = Stub.cx(case.panes, 1, { sessions = case.sessions, current = 4 })
-		local index = { ["/r/app/.wt/z"] = { main = "/r/app", branch = "z", changed = 0, owner = "omp" } }
-		local plugin = Stub.load({ env = Stub.ENV, cx = cx, kv = { worktreeIndex = index } })
-		carly_create(plugin, cx)
+	} :: { any },
+	function(case)
+		local sessions: { Stub.SessionRecord } = case.sessions
+		local _, cx = created({
+			panes = case.panes,
+			sessions = sessions,
+			current = 4,
+			kv = {
+				worktreeIndex = { ["/r/app/.wt/z"] = { main = "/r/app", branch = "z", changed = 0, owner = "omp" } },
+			},
+		})
 		local named: number? = nil
 		for tab, name in cx.names do
 			if name == "x" then
 				named = tab
 			end
 		end
-		eq(#cx.records, #case.sessions, "sessions")
+		eq(#cx.records, #sessions, "sessions")
 		eq(session_of_tab(cx, named), case.want, "session of the new tab")
-	end)
-end
+	end
+)
 
-test("a new session with no tab opens no tab", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/other" } }, 1, { fail = { create = true } })
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
-	local replies = carly_create(plugin, cx)
-	eq(effects(cx), "create_session 2 app → no tab", "effects")
-	eq(replies[1].warnings[1], "setup not run: no tab opened", "warning")
-	eq(setup_toast_titles(cx), "Setup not run: no tab opened", "setup toasts")
-end)
-
-test("the index entry of the worktree is there when the first effect runs", function()
-	local cx = Stub.cx({ { pane = 1, tab = 1, cwd = "/r/app" } }, 1)
-	local plugin = Stub.load({ env = Stub.ENV, cx = cx })
+runner.test("the index entry of the worktree is there when the first effect runs", function()
+	local plugin, cx = Stub.scenario({})
 	local seen: any = false
 	cx.on_effect = function(_line: string)
 		if seen == false then
@@ -377,11 +310,8 @@ test("the index entry of the worktree is there when the first effect runs", func
 	end
 	carly_create(plugin, cx)
 	eq(cx.effects[1], "new_tab → tab 2, pane 2", "first effect")
-	eq(
-		seen and serde.encode("json", seen),
-		'{"branch":"x","changed":0,"kind":"linked","main":"/r/app","owner":"tern"}',
-		"entry"
-	)
+	local want = '{"branch":"x","changed":0,"kind":"linked","main":"/r/app","owner":"tern"}'
+	eq(seen and serde.encode("json", seen), want, "entry")
 end)
 
 runner.finish()

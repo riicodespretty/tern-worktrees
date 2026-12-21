@@ -22,9 +22,11 @@
   "remove-force": ["remove", "{{worktree}}", "--force"],
   "remove-force-close-busy-tabs": ["remove", "{{worktree}}", "--force", "--close-busy-tabs"],
   "remove-keep-tab": ["remove", "{{worktree}}", "--keep-tab"],
+  "remove-keep-tab-dry-run": ["remove", "{{worktree}}", "--keep-tab", "--dry-run"],
   "remove-keep-tab-force": ["remove", "{{worktree}}", "--keep-tab", "--force"],
   "repos": ["repos"],
   "resolve": ["resolve", "{{dir}}"],
   "setup": ["setup"],
-  "setup-remove-old-skill-link": ["setup", "--remove-old-skill-link"]
+  "setup-remove-old-skill-link": ["setup", "--remove-old-skill-link"],
+  "warm": ["warm", "--repo", "{{repo}}"]
 }

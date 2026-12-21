@@ -1,34 +1,14 @@
-import { mkdirSync } from "node:fs";
+import { chmodSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import {
-  addFakeCheckout,
-  FIXTURE_BIN,
-  prepareRepos,
-  tempDir,
-  ternLog,
-  tmpRepo,
-  useSandbox,
-  writeTernListing,
-} from "@test/sandbox.test-utils.ts";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { useRepo } from "@test/harness/repo.ts";
+import { fakeTool } from "@test/harness/tools.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { repoRoot } from "@/git/layout/layout.ts";
 import {
-  blocksUnder,
-  close,
   focus,
-  ls,
-  newSession,
-  newTab,
-  rename,
+  placedUnder,
+  processOf,
   sessionForRepo,
   TERN_APP_BIN,
   ternBin,
@@ -36,293 +16,198 @@ import {
   waitForPrompt,
 } from "@/tern/tern.ts";
 
+const app = vi.hoisted(() => ({ installed: false }));
+
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const actual = await importOriginal();
+
+  const existsSync = ((file) =>
+    String(file) === "/Applications/Tern.app/Contents/MacOS/tern"
+      ? app.installed
+      : actual.existsSync(file)) satisfies typeof actual.existsSync;
+
+  return { ...actual, existsSync, default: { ...actual, existsSync } };
+});
+
+describe(ternBin, () => {
+  const repo = useRepo("plain");
+
+  it.each([
+    ["TERN_BIN", "/x/tern", "EXE", true, "/x/tern"],
+    ["an executable TERN_EXE", undefined, "EXE", true, "EXE"],
+    ["the app bundle", undefined, "/no/tern", true, TERN_APP_BIN],
+    ["tern on PATH", undefined, "", false, "tern"],
+  ])("prefers %s", (_name, bin, exe, installed, expected) => {
+    const file = path.join(repo.home, "tern-exe");
+    writeFileSync(file, "");
+    chmodSync(file, 0o755);
+    vi.stubEnv("TERN_BIN", bin);
+    vi.stubEnv("TERN_EXE", exe.replace("EXE", file));
+    app.installed = installed;
+    expect(ternBin()).toBe(expected.replace("EXE", file));
+  });
+});
+
+describe("ternBin in a test worker with no useRepo", () => {
+  it("gives a binary that is no Tern, also when TERN_BIN is unset", () => {
+    const tern = ternBin();
+    vi.stubEnv("TERN_BIN", "");
+    const fallback = ternBin();
+    vi.unstubAllEnvs();
+
+    expect([tern, fallback]).toStrictEqual([
+      "/usr/bin/false",
+      "/usr/bin/false",
+    ]);
+  });
+});
+
+const session = (id: number, cwd: string) => ({
+  name: `s${id}`,
+  tabs: [{ blocks: [{ cwd, id, program: "zsh", title: "" }], name: null, id }],
+  id,
+});
+
+describe(sessionForRepo, () => {
+  const repo = useRepo("checkout");
+
+  it("finds the session of a block in a checkout of the repository, and skips a block with no folder", async () => {
+    const checkout = path.join(
+      path.dirname(repo.root),
+      "ovnfs",
+      "mount",
+      "repo-feature"
+    );
+
+    const listing = { sessions: [session(1, ""), session(2, checkout)] };
+
+    const checkouts = [
+      { git: true, name: "repo-feature", path: checkout, source: repo.root },
+    ];
+
+    await expect(
+      sessionForRepo(listing, repo.root, checkouts)
+    ).resolves.toMatchObject({ name: "s2" });
+    await expect(sessionForRepo(listing, repo.root, [])).resolves.toBeNull();
+  });
+});
+
+const zsh = { argv: ["zsh"], cwd: null, name: "zsh", pid: 30 };
+
+interface MalformedProcess {
+  argv?: unknown;
+  cwd?: unknown;
+  name?: unknown;
+  pid?: unknown;
+}
+
+const ofChild = (child: MalformedProcess) => ({
+  child,
+  foreground: null,
+});
+
+describe(processOf, () => {
+  useRepo("plain");
+
+  it("reads the child and the foreground process of a block", async () => {
+    const top = { ...zsh, cwd: "/w", name: "top", pid: 31 };
+
+    const tern = fakeTool("tern", () => ({
+      stdout: JSON.stringify({ child: zsh, foreground: top }),
+    }));
+
+    await expect(processOf(7)).resolves.toStrictEqual({
+      child: zsh,
+      foreground: top,
+    });
+    expect(tern.calls).toStrictEqual([["process", "7", "--json"]]);
+  });
+
+  it.each([
+    ["a null snapshot", null],
+    ["a child that is an empty object", ofChild({})],
+    ["a child with no pid", ofChild({ argv: ["zsh"], cwd: null, name: "zsh" })],
+    ["a child with a pid that is no integer", ofChild({ ...zsh, pid: 1.5 })],
+    ["a child with a name that is no string", ofChild({ ...zsh, name: 5 })],
+    ["a child with an argv that is no list", ofChild({ ...zsh, argv: "zsh" })],
+    ["a child with a cwd that is no string", ofChild({ ...zsh, cwd: 5 })],
+    ["a foreground that is no process", { child: zsh, foreground: {} }],
+    ["a foreground that is missing", { child: null }],
+  ])("fails with tern_failed for %s", async (_name, snapshot) => {
+    fakeTool("tern", () => ({ stdout: JSON.stringify(snapshot) }));
+    await expect(processOf(7)).rejects.toMatchObject({
+      code: "tern_failed",
+      message: "Cannot inspect block 7: Invalid Tern process snapshot",
+    });
+  });
+});
+
 const block = (id: number, cwd: string | null) => ({
   cwd,
   id,
-  program: "sh",
-  title: `block ${id}`,
+  program: "zsh",
+  title: "",
 });
 
-describe("tern", () => {
-  beforeAll(prepareRepos);
+describe(placedUnder, () => {
+  it("finds the blocks in a folder, and none with no folder or an empty folder", () => {
+    const dir = process.cwd();
+    const inside = block(3, path.join(dir, "src"));
 
-  beforeEach(() => {
-    useSandbox();
+    const tab = {
+      blocks: [block(1, ""), block(2, null), inside],
+      id: 10,
+      name: null,
+    };
+
+    const listing = {
+      detached: [block(4, ""), block(5, null), block(6, dir)],
+      sessions: [{ id: 1, name: "s", tabs: [tab] }],
+    };
+
+    expect(
+      placedUnder(listing, dir).map(({ block: { id } }) => id)
+    ).toStrictEqual([3, 6]);
   });
+});
 
-  describe(ternBin, () => {
-    it("prefers TERN_BIN, then TERN_EXE, then the app bundle, then PATH", () => {
-      const exe = path.join(FIXTURE_BIN, "omp");
-      expect(ternBin()).toBe(path.join(FIXTURE_BIN, "tern"));
-      vi.stubEnv("TERN_EXE", exe);
-      expect(ternBin()).toBe(path.join(FIXTURE_BIN, "tern"));
-      vi.stubEnv("TERN_BIN", "");
-      expect(ternBin(path.join(FIXTURE_BIN, "gh"))).toBe(exe);
-      vi.stubEnv("TERN_EXE", "");
-      expect([
-        ternBin(path.join(FIXTURE_BIN, "gh")),
-        ternBin("/nonexistent/tern"),
-      ]).toStrictEqual([path.join(FIXTURE_BIN, "gh"), "tern"]);
-    });
+describe("tern calls", () => {
+  useRepo("plain");
 
-    it.each([
-      ["a missing file", "/nonexistent/tern"],
-      ["a directory", FIXTURE_BIN],
-    ])("skips a TERN_EXE that names %s", (_name, exe) => {
-      vi.stubEnv("TERN_BIN", "");
-      vi.stubEnv("TERN_EXE", exe);
-      expect([
-        ternBin(path.join(FIXTURE_BIN, "gh")),
-        ternBin("/nonexistent/tern"),
-      ]).toStrictEqual([path.join(FIXTURE_BIN, "gh"), "tern"]);
-    });
-
-    it("looks for the app bundle binary of the macOS install", () => {
-      expect(TERN_APP_BIN).toBe("/Applications/Tern.app/Contents/MacOS/tern");
-    });
-  });
-
-  describe("tern commands", () => {
-    it("parses ls", async () => {
-      const listing = {
-        sessions: [
-          {
-            id: 1,
-            name: "main",
-            tabs: [{ blocks: [block(3, "/x")], id: 2, name: "tab" }],
-          },
-        ],
-      };
-
-      writeTernListing(listing);
-      await expect(ls()).resolves.toStrictEqual(listing);
-      expect(ternLog()).toStrictEqual(["ls --json"]);
-    });
-
-    it("opens tabs and sessions and returns the block", async () => {
-      await expect(newTab("main", "/work")).resolves.toBe(42);
-      await expect(newSession("repo", "/work")).resolves.toBe(42);
-      expect(ternLog()).toStrictEqual([
-        "new tab main --cwd /work --json",
-        "new session repo --cwd /work --json",
-      ]);
-    });
-
-    it("renames, focuses and closes blocks", async () => {
-      await rename(42, "feature/x");
-      await focus(42);
-      await close(42);
-      expect(ternLog()).toStrictEqual([
-        "rename 42 feature/x --json",
-        "focus 42 --json",
-        "close 42 --json",
-      ]);
-    });
-
-    it("types a line into a block without --json", async () => {
-      await typeInto(42, "npm ci && npm test");
-      expect(ternLog()).toStrictEqual(["run 42 npm ci && npm test"]);
-    });
-
-    it.each([
-      ["0", true],
-      ["124", false],
-    ])(
-      "waits for the prompt and gives exit %s as %s",
-      async (status, expected) => {
-        vi.stubEnv("FAKE_TERN_WAIT_STATUS", status);
-        await expect(waitForPrompt(42, 30)).resolves.toBe(expected);
-        expect(ternLog()).toStrictEqual([
-          "wait 42 --until prompt --timeout 30",
-        ]);
-      }
+  it("focuses a block, types a line, and names the failure of tern with its trimmed error or its exit status", async () => {
+    const tern = fakeTool("tern", (args) =>
+      args[0] === "wait"
+        ? {
+            status: Number(args[1]),
+            stderr: " boom \n".repeat(args[1] === "2" ? 1 : 0),
+          }
+        : {}
     );
 
-    it("raises tern_failed when wait exits with another status", async () => {
-      vi.stubEnv("FAKE_TERN_WAIT_STATUS", "2");
-      await expect(waitForPrompt(42, 30)).rejects.toMatchObject({
-        code: "tern_failed",
-        message: `${path.join(FIXTURE_BIN, "tern")} exited 2`,
-      });
+    await focus(3);
+    await typeInto(4, "npm ci");
+    await expect(waitForPrompt(124, 5)).resolves.toBeFalsy();
+    await expect(waitForPrompt(2, 5)).rejects.toMatchObject({
+      code: "tern_failed",
+      message: "boom",
     });
-
-    it.each([
-      [
-        "close",
-        async () => {
-          await close(1);
-        },
-      ],
-      ["new", async () => await newTab("main", "/work")],
-      ["new", async () => await newSession("repo", "/work")],
-      [
-        "rename",
-        async () => {
-          await rename(1, "x");
-        },
-      ],
-      [
-        "focus",
-        async () => {
-          await focus(1);
-        },
-      ],
-      [
-        "run",
-        async () => {
-          await typeInto(1, "npm ci");
-        },
-      ],
-      ["wait", async () => await waitForPrompt(1, 30)],
-      ["ls", async () => await ls()],
-    ])("raises tern_failed when %s fails", async (verb, call) => {
-      vi.stubEnv("FAKE_TERN_FAIL", verb);
-      await expect(call()).rejects.toMatchObject({
-        code: "tern_failed",
-        message: `fake tern: ${verb} failed`,
-      });
+    await expect(waitForPrompt(3, 5)).rejects.toMatchObject({
+      message: `${ternBin()} exited 3`,
     });
+    expect(tern.calls.slice(0, 2)).toStrictEqual([
+      ["focus", "3", "--json"],
+      ["run", "4", "npm ci"],
+    ]);
   });
 
-  describe(blocksUnder, () => {
-    it("finds every block in or below a dir", () => {
-      const dir = tempDir("tern");
-      const worktree = path.join(dir, "wt");
-      mkdirSync(path.join(worktree, "sub"), { recursive: true });
-
-      const main = {
-        id: 1,
-        name: "main",
-        tabs: [
-          {
-            blocks: [
-              block(10, worktree),
-              block(11, dir),
-              block(12, null),
-              block(13, ""),
-            ],
-            id: 2,
-            name: "one",
-          },
-        ],
-      };
-
-      const other = {
-        id: 3,
-        name: "other",
-        tabs: [
-          {
-            blocks: [
-              block(20, path.join(worktree, "sub")),
-              block(21, `${worktree}x`),
-            ],
-            id: 4,
-            name: "two",
-          },
-        ],
-      };
-
-      const found = blocksUnder({ sessions: [main, other] }, worktree);
-      expect(
-        found.map((placed) => [
-          placed.session.name,
-          placed.tab.id,
-          placed.block.id,
-        ])
-      ).toStrictEqual([
-        ["main", 2, 10],
-        ["other", 4, 20],
-      ]);
+  it("gives the code tern_failed when focusing or typing fails", async () => {
+    fakeTool("tern", () => ({ status: 1, stderr: "no block" }));
+    await expect(focus(4)).rejects.toMatchObject({
+      code: "tern_failed",
+      message: "no block",
     });
-  });
-
-  describe("blocks without a cwd", () => {
-    it("are in no dir and no repository, not even the process cwd", async () => {
-      const own = {
-        id: 7,
-        name: "own",
-        tabs: [{ blocks: [block(70, ""), block(71, null)], id: 8, name: "x" }],
-      };
-
-      const listing = { sessions: [own] };
-      const cwdRoot = await repoRoot(process.cwd());
-      expect(cwdRoot).not.toBeNull();
-      expect(blocksUnder(listing, process.cwd())).toStrictEqual([]);
-      await expect(
-        sessionForRepo(listing, String(cwdRoot), [])
-      ).resolves.toBeNull();
-    });
-  });
-
-  describe(sessionForRepo, () => {
-    it("gives the first session with a block in the repo", async () => {
-      const repo = await tmpRepo();
-      const otherRepo = await tmpRepo("other");
-      const plain = tempDir("plain");
-
-      const first = {
-        id: 1,
-        name: "first",
-        tabs: [
-          {
-            blocks: [
-              block(10, plain),
-              block(11, null),
-              block(12, ""),
-              block(13, otherRepo.dir),
-            ],
-            id: 2,
-            name: "a",
-          },
-        ],
-      };
-
-      const second = {
-        id: 3,
-        name: "second",
-        tabs: [
-          { blocks: [block(20, plain), block(21, repo.dir)], id: 4, name: "b" },
-        ],
-      };
-
-      const third = {
-        id: 5,
-        name: "third",
-        tabs: [{ blocks: [block(30, repo.dir)], id: 6, name: "c" }],
-      };
-
-      const listing = { sessions: [first, second, third] };
-      await expect(
-        Promise.all([
-          sessionForRepo(listing, repo.dir, []),
-          sessionForRepo(listing, otherRepo.dir, []),
-          sessionForRepo(listing, tempDir("none"), []),
-        ])
-      ).resolves.toStrictEqual([second, first, null]);
-    });
-
-    it("finds a session whose only block is in a checkout of the repo when that checkout is passed", async () => {
-      const repo = await tmpRepo("aoyama");
-      const checkout = await addFakeCheckout(repo.dir, "aoyama-b");
-
-      const work = {
-        id: 1,
-        name: "work",
-        tabs: [{ blocks: [block(10, checkout)], id: 2, name: "a" }],
-      };
-
-      const listing = { sessions: [work] };
-
-      const checkouts = [
-        { git: true, name: "aoyama-b", path: checkout, source: repo.dir },
-      ];
-
-      await expect(
-        Promise.all([
-          sessionForRepo(listing, repo.dir, checkouts),
-          sessionForRepo(listing, repo.dir, []),
-        ])
-      ).resolves.toStrictEqual([work, null]);
+    await expect(typeInto(4, "x")).rejects.toMatchObject({
+      code: "tern_failed",
     });
   });
 });

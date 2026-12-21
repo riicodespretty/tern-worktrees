@@ -1,144 +1,233 @@
-import { readFile, writeFile } from "node:fs/promises";
-import { setImmediate } from "node:timers/promises";
+import { accessSync, mkdirSync, readlinkSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
-import { fifos, tempDir, useSandbox } from "@test/sandbox.test-utils.ts";
-import { beforeEach, describe, expect, it } from "vite-plus/test";
+import { useHome } from "@test/harness/repo.ts";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { CliError, must, run } from "@/core/proc/proc.ts";
+import { gitProgram, isExecutableFile, run } from "@/core/proc/proc.ts";
+import type { DiskReader } from "@/core/proc/proc.ts";
 
-describe("proc", () => {
-  beforeEach(() => {
-    useSandbox();
+const XCODE = "/Applications/Xcode.app/Contents/Developer/usr/bin/git";
+const TOOLS = "/Library/Developer/CommandLineTools/usr/bin/git";
+const SELECT_LINK = "/var/db/xcode_select_link";
+
+vi.mock(import("node:fs"), async (importOriginal) => {
+  const actual = await importOriginal();
+
+  const spied = {
+    accessSync: vi.fn<typeof actual.accessSync>(actual.accessSync),
+  };
+
+  return { ...actual, ...spied, default: { ...actual, ...spied } };
+});
+
+const fakeDisk = (files: string[], selected: string | null) =>
+  ({
+    isExecutable: (file) => files.includes(file),
+    readLink: (file) => (file === SELECT_LINK ? selected : null),
+  }) satisfies DiskReader;
+
+const onPlatform = (platform: NodeJS.Platform) => {
+  const real = process.platform;
+  Object.defineProperty(process, "platform", { value: platform });
+  onTestFinished(() => {
+    Object.defineProperty(process, "platform", { value: real });
+  });
+};
+
+const script = (dir: string, text: string) => {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path.join(dir, "git"), `#!/bin/sh\necho ${text} "$@"\n`, {
+    mode: 0o755,
+  });
+};
+
+const gitReads = () =>
+  vi
+    .mocked(accessSync)
+    .mock.calls.filter(([file]) => path.basename(String(file)) === "git")
+    .length;
+
+const shimFirst = process.env.PATH?.split(path.delimiter)
+  .map((dir) => path.join(dir, "git"))
+  .find(isExecutableFile);
+
+describe(gitProgram, () => {
+  const user = useHome();
+
+  it.each<
+    [
+      string,
+      NodeJS.Platform,
+      NodeJS.ProcessEnv,
+      string[],
+      string | null,
+      string,
+    ]
+  >([
+    [
+      "the Xcode git for the shim",
+      "darwin",
+      { PATH: "/nowhere:/usr/bin" },
+      ["/usr/bin/git", XCODE, TOOLS],
+      null,
+      XCODE,
+    ],
+    [
+      "git off macOS",
+      "linux",
+      { PATH: "/usr/bin" },
+      ["/usr/bin/git", XCODE],
+      null,
+      "git",
+    ],
+    [
+      "git when another git comes first",
+      "darwin",
+      { PATH: "/opt/bin:/usr/bin" },
+      ["/opt/bin/git", "/usr/bin/git", XCODE],
+      null,
+      "git",
+    ],
+    [
+      "git when a relative folder comes first",
+      "darwin",
+      { PATH: "bin:/usr/bin" },
+      ["/usr/bin/git", XCODE],
+      null,
+      "git",
+    ],
+    [
+      "git with no git on PATH",
+      "darwin",
+      { PATH: "/usr/bin" },
+      [XCODE],
+      null,
+      "git",
+    ],
+    ["git with no PATH", "darwin", {}, ["/usr/bin/git", XCODE], null, "git"],
+    [
+      "the git of DEVELOPER_DIR",
+      "darwin",
+      { DEVELOPER_DIR: "/d", PATH: "/usr/bin" },
+      ["/usr/bin/git", "/d/usr/bin/git", XCODE],
+      "/s",
+      "/d/usr/bin/git",
+    ],
+    [
+      "git when DEVELOPER_DIR has none",
+      "darwin",
+      { DEVELOPER_DIR: "/d", PATH: "/usr/bin" },
+      ["/usr/bin/git", XCODE],
+      null,
+      "git",
+    ],
+    [
+      "the Xcode git for an empty DEVELOPER_DIR",
+      "darwin",
+      { DEVELOPER_DIR: "", PATH: "/usr/bin" },
+      ["/usr/bin/git", XCODE],
+      null,
+      XCODE,
+    ],
+    [
+      "the git of the selected folder",
+      "darwin",
+      { PATH: "/usr/bin" },
+      ["/usr/bin/git", "/s/usr/bin/git", XCODE],
+      "/s",
+      "/s/usr/bin/git",
+    ],
+    [
+      "the git of a relative link",
+      "darwin",
+      { PATH: "/usr/bin" },
+      ["/usr/bin/git", "/var/s/usr/bin/git"],
+      "../s",
+      "/var/s/usr/bin/git",
+    ],
+    [
+      "git when the selected folder has none",
+      "darwin",
+      { PATH: "/usr/bin" },
+      ["/usr/bin/git", XCODE],
+      "/s",
+      "git",
+    ],
+    [
+      "the Command Line Tools git without Xcode",
+      "darwin",
+      { PATH: "/usr/bin" },
+      ["/usr/bin/git", TOOLS],
+      null,
+      TOOLS,
+    ],
+    [
+      "git with no developer folder",
+      "darwin",
+      { PATH: "/usr/bin" },
+      ["/usr/bin/git"],
+      null,
+      "git",
+    ],
+  ])("gives %s", (_name, platform, env, files, selected, expected) => {
+    expect(gitProgram(platform, env, fakeDisk(files, selected))).toBe(expected);
   });
 
-  describe(run, () => {
-    it("collects the exit status and both streams", async () => {
-      await expect(
-        run(["sh", "-c", "printf out; printf err >&2; exit 3"])
-      ).resolves.toStrictEqual({ status: 3, stderr: "err", stdout: "out" });
-    });
+  it("runs git from DEVELOPER_DIR, else as xcode-select gives it, on macOS when PATH gives the shim", async () => {
+    onPlatform("darwin");
+    script(path.join(user.home, "d", "usr", "bin"), "developer");
+    vi.stubEnv("PATH", `/usr/bin:${user.home}`);
+    vi.stubEnv("DEVELOPER_DIR", path.join(user.home, "d"));
+    const developer = await run(["git", "a"]);
+    vi.stubEnv("DEVELOPER_DIR", undefined);
+    const selected = await run(["git", "--version"]);
 
-    it("runs in cwd with extra env on top of process.env", async () => {
-      const dir = tempDir("proc");
-      await expect(
-        run(
-          ["sh", "-c", 'printf "%s %s %s" "$PWD" "$EXTRA" "$GIT_AUTHOR_NAME"'],
-          { cwd: dir, env: { EXTRA: "yes" } }
-        )
-      ).resolves.toStrictEqual({
-        status: 0,
-        stderr: "",
-        stdout: `${dir} yes Test`,
-      });
-    });
+    expect(developer.stdout).toBe("developer a\n");
+    expect(selected.stdout).toMatch(/^git version/u);
+  });
 
-    it("reports a program that does not start as status 127", async () => {
-      const result = await run(["/nonexistent/program"]);
-      expect(result).toStrictEqual({
-        status: 127,
-        stderr: "Error: spawn /nonexistent/program ENOENT",
-        stdout: "",
-      });
-    });
+  it("finds the git again only when PATH or DEVELOPER_DIR changes", async () => {
+    script(path.join(user.home, "fake"), "fake");
+    vi.stubEnv("PATH", path.join(user.home, "fake"));
+    const fake = await run(["git", "x"]);
+    const reads = gitReads();
+    await run(["git", "y"]);
 
-    it("gives the program no stdin, so a reader sees end of file", async () => {
-      await expect(run(["cat"])).resolves.toStrictEqual({
-        status: 0,
-        stderr: "",
-        stdout: "",
-      });
-    });
+    expect(fake.stdout).toBe("fake x\n");
+    expect(gitReads()).toBe(reads);
 
-    it("writes input to the stdin of the program", async () => {
-      await expect(run(["cat"], { input: "a\nb\n" })).resolves.toStrictEqual({
-        status: 0,
-        stderr: "",
-        stdout: "a\nb\n",
-      });
-    });
+    vi.stubEnv("DEVELOPER_DIR", user.home);
+    await run(["git", "z"]);
+    expect(gitReads()).toBeGreaterThan(reads);
+  });
+});
 
-    it("gives the status of a program that exits before it reads a large input", async () => {
-      await expect(
-        run(["sh", "-c", "exit 5"], { input: "x".repeat(4_000_000) })
-      ).resolves.toStrictEqual({ status: 5, stderr: "", stdout: "" });
-    });
+describe("git on this machine", () => {
+  it.skipIf(process.platform !== "darwin" || shimFirst !== "/usr/bin/git")(
+    "runs the git that xcrun selects, with the exec path of the shim",
+    async () => {
+      const realDisk: DiskReader = {
+        isExecutable: isExecutableFile,
+        readLink: (file) => {
+          try {
+            return readlinkSync(file);
+          } catch {
+            return null;
+          }
+        },
+      };
 
-    it("keeps multibyte text whole when its bytes come in two chunks", async () => {
-      const [ready, gate] = fifos("ready", "gate");
-
-      const result = run([
-        "sh",
-        "-c",
-        'printf "\\303"; : > "$1"; read -r line < "$2"; printf "\\251 ok"',
-        "sh",
-        ready,
-        gate,
+      const [xcrun, direct, shim] = await Promise.all([
+        run(["xcrun", "-f", "git"]),
+        run(["git", "--exec-path"]),
+        run(["/usr/bin/git", "--exec-path"]),
       ]);
 
-      await readFile(ready);
-      await setImmediate();
-      await writeFile(gate, "go\n");
-      await expect(result).resolves.toStrictEqual({
-        status: 0,
-        stderr: "",
-        stdout: "é ok",
-      });
-    });
-
-    it("reports a process killed by a signal as status 1", async () => {
-      await expect(
-        run(["sh", "-c", "printf partial; kill -9 $$"])
-      ).resolves.toStrictEqual({ status: 1, stderr: "", stdout: "partial" });
-    });
-  });
-
-  describe(must, () => {
-    it("returns stdout on success", async () => {
-      await expect(
-        must(["sh", "-c", 'printf "$EXTRA"'], "git_failed", {
-          env: { EXTRA: "ok" },
-        })
-      ).resolves.toBe("ok");
-    });
-
-    it("runs in opts.cwd", async () => {
-      const dir = tempDir("must");
-      await expect(must(["pwd"], "git_failed", { cwd: dir })).resolves.toBe(
-        `${dir}\n`
+      expect(gitProgram(process.platform, process.env, realDisk)).toBe(
+        xcrun.stdout.trim()
       );
-    });
-
-    it("throws the code with the trimmed stderr", async () => {
-      const failing = must(
-        ["sh", "-c", 'echo "  bad thing  " >&2; exit 2'],
-        "gh_failed"
-      );
-
-      await expect(failing).rejects.toThrow(CliError);
-      await expect(failing).rejects.toMatchObject({
-        code: "gh_failed",
-        extra: {},
-        message: "bad thing",
-        name: "CliError",
-      });
-    });
-
-    it("names the program and status without stderr", async () => {
-      await expect(
-        must(["sh", "-c", "exit 4"], "tern_failed")
-      ).rejects.toMatchObject({ code: "tern_failed", message: "sh exited 4" });
-    });
-  });
-
-  describe(CliError, () => {
-    it("carries extra fields", () => {
-      const error = new CliError("path_conflict", "taken", { path: "/x" });
-      expect(error).toBeInstanceOf(Error);
-      expect(error).toMatchObject({
-        code: "path_conflict",
-        extra: { path: "/x" },
-        message: "taken",
-      });
-    });
-  });
+      expect(direct.stdout).toBe(shim.stdout);
+    }
+  );
 });

@@ -5,12 +5,6 @@ local Types = require("./types")
 local Text = require("./text")
 local State = require("./state")
 
-local basename = Text.basename
-local replace_plain = Text.replace_plain
-local short_path = State.short_path
-
-type CliError = Types.CliError
-
 -- The `:next` callback of a `cx:pick` or `cx:prompt` request. It returns at once when its `cx` is nil. Else it shows
 -- `err`, when set, in an error toast titled `title`, then calls `cb`.
 local function settle<T>(
@@ -34,20 +28,26 @@ local function choose(cx: WindowCx, opts: PickOptions, cb: (id: string?, cx: Win
 	end))
 end
 
-local function prompt_text(cx: WindowCx, opts: PromptOptions, cb: (text: string?, cx: WindowCx, err: string?) -> ())
-	cx:prompt(opts):next(settle("Prompt failed", cb))
+-- Asks for a text with `opts`, and calls `cb` only with a text that is not empty: a dismiss, an empty text or an error
+-- (shown in a toast) ends the flow.
+local function prompt_text(cx: WindowCx, opts: PromptOptions, cb: (text: string, cx: WindowCx) -> ())
+	cx:prompt(opts):next(settle("Prompt failed", function(text: string?, cx2: WindowCx, err: string?)
+		if err == nil and text ~= nil and text ~= "" then
+			cb(text, cx2)
+		end
+	end))
 end
 
 local MAX_LISTED_FILES = 10
 
-local function staging_line(err: CliError): string?
+local function staging_line(err: Types.CliError): string?
 	if type(err.staging) == "string" then
 		return "Saved files: " .. err.staging
 	end
 	return nil
 end
 
-local function toast_error(cx: WindowCx, err: CliError)
+local function toast_error(cx: WindowCx, err: Types.CliError)
 	cx:toast("error", err.message, staging_line(err))
 end
 
@@ -62,7 +62,7 @@ end
 
 -- The entries of a `dirty_worktree` error `err` that a toast shows: its `changes`, its `hardToRebuild` files as
 -- `ignored`, how many of them the cap leaves out, and how many of all `changes` name a commit.
-local function list_dirty_files(err: CliError): DirtyListing
+local function list_dirty_files(err: Types.CliError): DirtyListing
 	local shown: DirtyListing = { changes = {}, ignored = {}, omitted = 0, commits = 0 }
 	local changes: { string } = {}
 	local ignored: { string } = {}
@@ -116,14 +116,14 @@ end
 
 -- The cause of a failed `remove` of the worktree at `path`: the files with work to lose of a `dirty_worktree`, else
 -- the message with the folder name of the worktree in place of `path`, then the saved files when there are some.
-local function failure_message(err: CliError, path: string): string
+local function failure_message(err: Types.CliError, path: string): string
 	local summary = if err.code == "dirty_worktree" then dirty_summary(list_dirty_files(err)) else ""
 	local parts: { string } = {
-		if summary ~= "" then summary else replace_plain(err.message, path, basename(path)),
+		if summary ~= "" then summary else Text.replace_plain(err.message, path, Text.basename(path)),
 	}
 	local saved = staging_line(err)
 	if saved ~= nil then
-		table.insert(parts, replace_plain(saved, path, short_path(path)))
+		table.insert(parts, Text.replace_plain(saved, path, State.short_path(path)))
 	end
 	return table.concat(parts, " · ")
 end

@@ -9,6 +9,9 @@ const jsPlugins = selectJsPlugins(["github", "jsdoc-js", "sonarjs", "tsdoc"]);
 
 const REAL_WAIT = "Await the real operation or a signal of a real process.";
 
+const PURE_PLAN =
+  "A plan decides from facts: it reads no file and starts no process.";
+
 export default defineConfig({
   categories: { correctness: "warn", suspicious: "warn" },
   extends: [core, vitest, jsPlugins, landmines, antiSlop],
@@ -24,12 +27,11 @@ export default defineConfig({
     ...(jsPlugins.jsPlugins ?? []),
     ...(landmines.jsPlugins ?? []),
     { name: "vite-plus", specifier: "vite-plus/oxlint-plugin" },
-    "./lint/no-relative-import-paths.ts",
   ],
   options: { typeAware: true },
   overrides: [
     {
-      files: ["test/**/*.blackbox.test.ts", "test/**/*.test-utils.ts"],
+      files: ["test/**/*.blackbox.test.ts"],
       rules: {
         "vitest/no-restricted-vi-methods": [
           "error",
@@ -45,11 +47,11 @@ export default defineConfig({
       },
     },
     {
-      files: ["**/*.blackbox.test.ts", "**/*.test-utils.ts", "**/*.fixture.ts"],
+      files: ["**/*.blackbox.test.ts", "**/*.fixture.ts"],
       rules: {
         "github/filenames-match-regex": [
           "error",
-          "^[a-z0-9-]+(\\.blackbox)?\\.(test|test-utils|fixture)$",
+          "^[a-z0-9-]+(\\.blackbox)?\\.(test|fixture)$",
         ],
       },
     },
@@ -70,6 +72,33 @@ export default defineConfig({
         ],
       },
     },
+    {
+      files: ["test/harness/**/*.ts"],
+      rules: { "no-restricted-imports": "off" },
+    },
+    {
+      files: ["src/commands/**/plan.ts"],
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              { message: PURE_PLAN, name: "node:fs" },
+              { message: PURE_PLAN, name: "node:child_process" },
+              {
+                importNames: ["detach", "must", "run", "tool"],
+                message: PURE_PLAN,
+                name: "@/core/proc/proc.ts",
+              },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      files: ["**/*.ts"],
+      rules: { "jsdoc/require-param": "off", "jsdoc/require-returns": "off" },
+    },
   ],
   plugins: [...(core.plugins ?? []), "vitest"],
   rules: {
@@ -77,10 +106,6 @@ export default defineConfig({
     "max-lines": [
       "error",
       { max: 500, skipBlankLines: true, skipComments: true },
-    ],
-    "no-relative-import-paths/no-relative-import-paths": [
-      "error",
-      { allowSameFolder: false, prefix: "@", rootDir: "src" },
     ],
     "sonarjs/cognitive-complexity": ["error", 15],
     "typescript/no-unsafe-type-assertion": "off",

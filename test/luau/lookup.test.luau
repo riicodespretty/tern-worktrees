@@ -2,49 +2,24 @@
 
 local Stub = require("./stub")
 local runner = require("./runner")
-local test, eq = runner.test, runner.eq
+local eq = runner.eq
 
-type Case = { what: string, index: { string }, cwd: string?, path: string? }
-
--- Each case gives the paths of the index, the cwd, and the index path that the lookup must find (nil for none).
-local CASES: { Case } = {
-	{
-		what = "a cwd equal to a worktree path",
-		index = { "/r/a/feature" },
-		cwd = "/r/a/feature",
-		path = "/r/a/feature",
-	},
-	{
-		what = "a cwd nested in a worktree",
-		index = { "/r/a/feature" },
-		cwd = "/r/a/feature/src/lib",
-		path = "/r/a/feature",
-	},
-	{ what = "a cwd that only starts with the text of a path", index = { "/r/a/feature" }, cwd = "/r/a/feat" },
-	{ what = "a path that only starts with the text of the cwd", index = { "/r/a/feat" }, cwd = "/r/a/feature" },
-	{
-		what = "the longest of two nested worktree paths",
-		index = { "/r/b", "/r/b/inner" },
-		cwd = "/r/b/inner/src",
-		path = "/r/b/inner",
-	},
-	{
-		what = "the outer of two nested worktree paths",
-		index = { "/r/b", "/r/b/inner" },
-		cwd = "/r/b/src",
-		path = "/r/b",
-	},
-	{ what = "a cwd outside every worktree path", index = { "/r/a/feature" }, cwd = "/tmp" },
-	{ what = "a cwd above a worktree path", index = { "/r/a/feature" }, cwd = "/r/a" },
-	{ what = "a pane without a cwd", index = { "/r/a/feature" } },
-	{
-		what = "a cwd in the ~/ form of a worktree path",
-		index = { "/home/u/wt/feature" },
-		cwd = "~/wt/feature/src",
-		path = "/home/u/wt/feature",
-	},
-	{ what = "a cwd of ~ alone", index = { "/home/u" }, cwd = "~", path = "/home/u" },
-	{ what = "a cwd of ~ and a user name", index = { "/home/uu/feature" }, cwd = "~u/feature" },
+-- Each row gives what it checks, the paths of the index, the cwd, and the index path that the lookup must find (nil
+-- for none).
+local F = "/r/a/feature"
+local CASES: { { any } } = {
+	{ "a cwd equal to a worktree path", { F }, F, F },
+	{ "a cwd nested in a worktree", { F }, "/r/a/feature/src/lib", F },
+	{ "a cwd that only starts with the text of a path", { F }, "/r/a/feat" },
+	{ "a path that only starts with the text of the cwd", { "/r/a/feat" }, F },
+	{ "the longest of two nested worktree paths", { "/r/b", "/r/b/inner" }, "/r/b/inner/src", "/r/b/inner" },
+	{ "the outer of two nested worktree paths", { "/r/b", "/r/b/inner" }, "/r/b/src", "/r/b" },
+	{ "a cwd outside every worktree path", { F }, "/tmp" },
+	{ "a cwd above a worktree path", { F }, "/r/a" },
+	{ "a pane without a cwd", { F } },
+	{ "a cwd in the ~/ form of a worktree path", { "/home/u/wt/feature" }, "~/wt/feature/src", "/home/u/wt/feature" },
+	{ "a cwd of ~ alone", { "/home/u" }, "~", "/home/u" },
+	{ "a cwd of ~ and a user name", { "/home/uu/feature" }, "~u/feature" },
 }
 
 -- The worktree index of `paths`, with each path as the branch of its entry.
@@ -64,16 +39,15 @@ local function host_lookup(index: { [string]: any }, cwd: string?): string?
 end
 
 local function window_lookup(index: { [string]: any }, cwd: string?): string?
-	local window = Stub.load({ env = Stub.ENV, kv = { worktreeIndex = index } })
-	local segments = window:status(cwd)
+	local segments = Stub.load({ env = Stub.ENV, kv = { worktreeIndex = index } }):status(cwd)
 	return if segments ~= nil then segments[1].text else nil
 end
 
-for _, case in CASES do
-	test(`host and window find {case.path or "no worktree"} for {case.what}`, function()
-		eq(host_lookup(index_of(case.index), case.cwd), case.path, "host TERN_WT_PATH")
-		eq(window_lookup(index_of(case.index), case.cwd), case.path, "window segment")
-	end)
-end
+runner.cases(CASES, function(case)
+	eq(host_lookup(index_of(case[2]), case[3]), case[4], "host TERN_WT_PATH")
+	eq(window_lookup(index_of(case[2]), case[3]), case[4], "window segment")
+end, function(case)
+	return `host and window find {case[4] or "no worktree"} for {case[1]}`
+end)
 
 runner.finish()

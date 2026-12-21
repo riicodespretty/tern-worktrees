@@ -3,13 +3,11 @@
 
 local Index = require("./index")
 
-local index_lookup = Index.index_lookup
-
 -- What the worktree segment and the worktree widget show for a pane in `cwd`: the branch, plus ` · <n>` and the
 -- warning tone when the worktree has `n` changed files. A click opens the branch picker. Nil when `cwd` is in no
 -- worktree of the index. It reads only the worktree index.
 local function worktree_view(cwd: string?): WidgetView?
-	local _, entry = index_lookup(cwd)
+	local _, entry = Index.index_lookup(cwd)
 	if entry == nil then
 		return nil
 	end

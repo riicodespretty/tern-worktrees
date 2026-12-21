@@ -1,11 +1,16 @@
 import { existsSync } from "node:fs";
 
 import { envVar, isUnder } from "@/config/paths/paths.ts";
-import { inspectItems } from "@/core/inspection-pool.ts";
-import { isJsonObject, isString, isStringList } from "@/core/json.ts";
-import { CliError, must, run } from "@/core/proc/proc.ts";
+import {
+  CliError,
+  isExecutableFile,
+  isJsonObject,
+  isString,
+  isStringList,
+  must,
+  run,
+} from "@/core/proc/proc.ts";
 import { repoRoot } from "@/git/layout/layout.ts";
-import { isExecutableFile } from "@/omp/omp.ts";
 import { sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
@@ -47,12 +52,6 @@ export interface PlacedBlock {
   block: TernBlock;
 }
 
-/** A block in a tab, with the session and tab that hold it. */
-export interface TabBlock extends PlacedBlock {
-  session: TernSession;
-  tab: TernTab;
-}
-
 interface CreatedBlock {
   block: number;
 }
@@ -69,11 +68,12 @@ const ternExe = () => {
 /**
  * The Tern binary: `$TERN_BIN`, else `$TERN_EXE` (the `tern` that started the pane) when it names an executable file, else the binary of the app bundle when the bundle is on disk, else `tern` from `PATH`.
  *
- * @param appBin - The path of the Tern binary in the app bundle.
  * @returns The path or the name of the Tern binary to run.
  */
-export const ternBin = (appBin: string = TERN_APP_BIN) =>
-  envVar("TERN_BIN") ?? ternExe() ?? (existsSync(appBin) ? appBin : "tern");
+export const ternBin = () =>
+  envVar("TERN_BIN") ??
+  ternExe() ??
+  (existsSync(TERN_APP_BIN) ? TERN_APP_BIN : "tern");
 
 const tern = async (args: string[]) =>
   await must([ternBin(), ...args, "--json"], "tern_failed");
@@ -319,13 +319,14 @@ export const sessionForRepo = async (
   const cwds = [...new Set(placed.map(({ block }) => cwdOf(block)))];
 
   const roots = new Map(
-    await inspectItems(
-      cwds,
-      async (cwd) =>
-        [
-          cwd,
-          cwd === null ? null : await repoRoot(sourceDirOf(checkouts, cwd)),
-        ] as const
+    await Promise.all(
+      cwds.map(
+        async (cwd) =>
+          [
+            cwd,
+            cwd === null ? null : await repoRoot(sourceDirOf(checkouts, cwd)),
+          ] as const
+      )
     )
   );
 

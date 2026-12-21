@@ -1,307 +1,303 @@
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import type { Sandbox } from "@test/sandbox.test-utils.ts";
-import {
-  contract,
-  managedPath,
-  prepareRepos,
-  REPO_DIR,
-  tempDir,
-  tmpRepo,
-  useSandbox,
-} from "@test/sandbox.test-utils.ts";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { useHome } from "@test/harness/repo.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import type { CommandLoader, CommandModule } from "@/cli/cli.ts";
-import { commandLoader, main } from "@/cli/cli.ts";
+import { COMMAND_USAGE } from "@/cli/usage.ts";
+import { TEARDOWNS } from "@/config/config.ts";
 import { CliError } from "@/core/proc/proc.ts";
 
-const noInput = () => "";
-
-const echo: CommandLoader = async () =>
-  await Promise.resolve({ run: (args: string[]) => ({ args }) });
-
-interface Envelope {
-  error: { code: string; message: string };
+interface Thrown {
+  value: unknown;
 }
 
-const envelope = (code: string, message: string) =>
-  `${JSON.stringify({ error: { code, message } })}\n`;
+const thrown = vi.hoisted(() => {
+  const state: Thrown = { value: null };
 
-const parseEnvelope = (stdout: string) =>
-  // SAFETY: main prints the error envelope as one JSON line.
-  JSON.parse(stdout) as Envelope;
+  return state;
+});
 
-const fixtures = commandLoader(
-  async (name) =>
-    // SAFETY: each module in `fixtures/commands/` exports `run(args)`.
-    (await import(`./fixtures/commands/${name}.ts`)) as CommandModule
-);
+vi.mock(import("@/commands/repos/repos.ts"), async (importOriginal) => {
+  const actual = await importOriginal();
 
-const COMMANDS = readdirSync(path.join(REPO_DIR, "src", "commands")).map(
-  (file) => path.basename(file, ".ts")
-);
+  return {
+    run: async (args: string[]) => {
+      if (thrown.value !== null) {
+        // oxlint-disable-next-line typescript/only-throw-error -- a command can throw a value that is not an Error.
+        throw thrown.value;
+      }
 
+      return await actual.run(args);
+    },
+  };
+});
+
+const PACKAGE = path.resolve(import.meta.dirname, "..", "..", "..");
+const read = (file: string) => readFileSync(path.join(PACKAGE, file), "utf-8");
+const COMMANDS = readdirSync(path.join(PACKAGE, "src", "commands"));
+const SYNOPSIS = /^`(?<usage>tern-wt (?<name>[a-z][a-z-]*)(?: [^`]*)?)`/gmu;
 const OVERVIEW_ROW = /^ {2}(?<name>[a-z-]+) {2,}(?<summary>\S.*)$/gmu;
 
-let sandbox: Sandbox;
+const CREATE_HELP =
+  "Make or reuse the worktree of a branch, an issue or a pull request, and open its tab.\n\n  tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]\n  tern-wt create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]\n";
+
+const failed = (code: string, message: string, extra = {}) => {
+  const json = { error: { code, message, ...extra } };
+
+  return {
+    code: 1,
+    stderr: `${message}\n`,
+    stdout: `${JSON.stringify(json)}\n`,
+    json,
+  };
+};
+
+const POLICY_KEY = /^\t(?:\["(?<key>[^"]*)"\]|(?<bare>\w+)) =/gmu;
+const LIST_ITEM = /"(?<key>[^"]*)"/gu;
+
+const luauKeys = (file: string, table: string, key: RegExp) => {
+  const body =
+    new RegExp(`^local ${table} = \\{(?<body>[^}]*)\\}$`, "mu").exec(read(file))
+      ?.groups?.body ?? "";
+
+  return [...body.matchAll(key)].map(
+    ({ groups }) => groups?.key ?? groups?.bare
+  );
+};
 
 describe("cli", () => {
-  beforeAll(prepareRepos);
+  const user = useHome();
 
-  beforeEach(() => {
-    sandbox = useSandbox();
-  });
+  it.each([[[]], [["help"]], [["--help"]], [["-h"]], [["--help", "create"]]])(
+    "prints the overview for %j, also with a bad options file",
+    async (argv) => {
+      user.config({ teardown: "all" });
 
-  describe(commandLoader, () => {
-    it.each([
-      "Resolve",
-      "../cli",
-      "resolve.ts",
-      "nope1",
-      "1nope",
-      "new_repo",
-      "",
-    ])("never imports the name %j", async (name) => {
-      const imported: string[] = [];
+      const { code, stderr, stdout } = await user.cli(...argv);
+      const rows = [...stdout.matchAll(OVERVIEW_ROW)];
 
-      const load = commandLoader(async (moduleName) => {
-        imported.push(moduleName);
-
-        return await fixtures("throw-error");
-      });
-
-      await expect(load(name)).rejects.toThrow(
-        new CliError("bad_args", `unknown command ${name}`)
+      expect([code, stderr]).toStrictEqual([0, ""]);
+      expect(stdout).toMatch(
+        /^tern-wt: git worktrees as Tern tabs\. Each command below prints one JSON object\.\n\nCommands:\n(?: {2}.*\n)+\nRun tern-wt <command> --help for the arguments of a command\.\n$/u
       );
-      expect(imported).toStrictEqual([]);
-    });
-  });
-
-  describe(main, () => {
-    it("prints the result of a command as one JSON line", async () => {
-      const repo = await tmpRepo("demo");
-      await expect(main(["resolve", repo.dir], noInput)).resolves.toStrictEqual(
-        {
-          code: 0,
-          stderr: "",
-          stdout: `${JSON.stringify({ repos: [{ dir: repo.dir, name: "demo", origin: null, owner: null, root: repo.dir }] })}\n`,
-        }
+      expect(new Set(rows.map(({ groups }) => groups?.name))).toStrictEqual(
+        new Set(COMMANDS)
       );
-    });
-
-    it("rejects an unknown command name as bad_args", async () => {
-      await expect(main(["nope"], noInput)).resolves.toStrictEqual({
-        code: 1,
-        stderr: "unknown command nope\n",
-        stdout: envelope("bad_args", "unknown command nope"),
-      });
-    });
-
-    it.each(COMMANDS)(
-      "loads %s and turns an unknown option into bad_args",
-      async (name) => {
-        const result = await main([name, "--nope"], noInput);
-        const { error } = parseEnvelope(result.stdout);
-        expect([result.code, error.code]).toStrictEqual([1, "bad_args"]);
-        expect(error.message).toContain("'--nope'");
-      }
-    );
-
-    it("accepts the argv of each plugin call in the argv contract", async () => {
-      vi.stubEnv("HOME", tempDir("home"));
-
-      const vars = {
-        branch: "x",
-        dir: sandbox.tmp,
-        issue: "https://github.com/me/app/issues/42",
-        nameWithOwner: "me/app",
-        pr: "7",
-        repo: sandbox.tmp,
-        text: "-bad",
-        visibility: "private",
-        worktree: managedPath("x", "app"),
-      };
-
-      // SAFETY: `argv.json` maps the name of each plugin call to its arguments, a list of strings.
-      const calls = Object.entries(
-        contract("argv", vars) as Record<string, string[]>
-      );
-
-      const rejected = await Promise.all(
-        calls.map(async ([name, argv]) => {
-          const { stdout } = await main(argv, noInput);
-          // SAFETY: main prints one JSON line, and on a failure that line is the error envelope.
-          const { error } = JSON.parse(stdout) as Partial<Envelope>;
-
-          return error?.code === "bad_args"
-            ? `${name}: ${error.message}`
-            : null;
-        })
-      );
-
-      expect(rejected.filter((line) => line !== null)).toStrictEqual([]);
-    });
-
-    it("fails every command with config_invalid on an invalid options file", async () => {
-      writeFileSync(
-        path.join(sandbox.pluginData, "config.json"),
-        JSON.stringify({ teardown: "all" })
-      );
-
-      const results = await Promise.all([
-        main(["resolve", "/tmp"], noInput),
-        main(["nope"], noInput),
-      ]);
-
       expect(
-        results.map((result) => [
-          result.code,
-          parseEnvelope(result.stdout).error.code,
-        ])
-      ).toStrictEqual([
-        [1, "config_invalid"],
-        [1, "config_invalid"],
-      ]);
-      expect(parseEnvelope(results[0]?.stdout ?? "").error.message).toContain(
-        "teardown: expected one of"
-      );
-    });
+        new Set(
+          rows.map(
+            ({ 0: row, groups }) => row.length - String(groups?.summary).length
+          )
+        ).size
+      ).toBe(1);
+    }
+  );
 
-    it("gives the command the reader of standard input", async () => {
-      await expect(
-        main(["issue-ref", "--stdin"], () => "#7\n")
-      ).resolves.toStrictEqual({
-        code: 0,
-        stderr: "",
-        stdout: `${JSON.stringify({ ref: { kind: "issue", number: "7", repo: null } })}\n`,
-      });
-    });
-
-    it("reports a command module that fails to load as unknown", async () => {
-      await expect(main(["broken"], noInput, fixtures)).resolves.toStrictEqual({
-        code: 1,
-        stderr: "unknown command broken\n",
-        stdout: envelope("bad_args", "unknown command broken"),
-      });
-    });
-
-    it("puts the extra fields of a CliError into the envelope", async () => {
-      await expect(
-        main(["throw-cli-error"], noInput, fixtures)
-      ).resolves.toStrictEqual({
-        code: 1,
-        stderr: "taken\n",
-        stdout: `${JSON.stringify({ error: { code: "path_conflict", message: "taken", path: "/x" } })}\n`,
-      });
-    });
-
-    it("reports any other error as git_failed", async () => {
-      await expect(
-        main(["throw-error"], noInput, fixtures)
-      ).resolves.toStrictEqual({
-        code: 1,
-        stderr: "boom\n",
-        stdout: envelope("git_failed", "boom"),
-      });
-    });
-
-    it("reports a thrown non-error as git_failed", async () => {
-      await expect(
-        main(["throw-non-error"], noInput, fixtures)
-      ).resolves.toStrictEqual({
-        code: 1,
-        stderr: "plain\n",
-        stdout: envelope("git_failed", "plain"),
-      });
-    });
-
-    it("keeps a TypeError that is not from parseArgs as git_failed", async () => {
-      await expect(
-        main(["throw-type-error"], noInput, fixtures)
-      ).resolves.toStrictEqual({
-        code: 1,
-        stderr: "odd\n",
-        stdout: envelope("git_failed", "odd"),
-      });
+  it.each([
+    [["create", "--help"]],
+    [["create", "--repo", ".", "-h"]],
+    [["help", "create"]],
+  ])("prints the usage of one command for %j", async (argv) => {
+    await expect(user.cli(...argv)).resolves.toMatchObject({
+      code: 0,
+      stderr: "",
+      stdout: CREATE_HELP,
     });
   });
 
-  describe("help", () => {
-    const CREATE_HELP =
-      "Make or reuse the worktree of a branch, an issue or a pull request, and open its tab.\n\n  tern-wt create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]\n  tern-wt create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]\n";
+  it("keeps each usage line and the command order equal to the synopses of SKILL.md", () => {
+    const synopses = new Map<string, string[]>();
 
-    it.each([[[]], [["help"]], [["--help"]], [["-h"]], [["--help", "create"]]])(
-      "prints the overview for %j, also with an invalid options file",
-      async (argv) => {
-        writeFileSync(path.join(sandbox.pluginData, "config.json"), "{");
-        const { code, stderr, stdout } = await main(argv, noInput);
-        expect([code, stderr]).toStrictEqual([0, ""]);
-        expect(
-          stdout.startsWith(
-            "tern-wt: git worktrees as Tern tabs. Each command below prints one JSON object.\n\nCommands:\n"
-          )
-        ).toBeTruthy();
-        expect(
-          stdout.endsWith(
-            "\nRun tern-wt <command> --help for the arguments of a command.\n"
-          )
-        ).toBeTruthy();
+    for (const { groups } of read("skills/tern-worktrees/SKILL.md").matchAll(
+      SYNOPSIS
+    )) {
+      const name = String(groups?.name);
+      synopses.set(name, [
+        ...(synopses.get(name) ?? []),
+        String(groups?.usage),
+      ]);
+    }
 
-        const rows = [...stdout.matchAll(OVERVIEW_ROW)].map(
-          ({ 0: row, groups }) => ({
-            column: row.length - String(groups?.summary).length,
-            name: String(groups?.name),
-          })
-        );
+    expect([...synopses]).toStrictEqual(
+      Object.entries(COMMAND_USAGE).map(([name, { usage }]) => [
+        name,
+        [...usage],
+      ])
+    );
+  });
 
-        expect(rows.map(({ name }) => name).toSorted()).toStrictEqual(
-          COMMANDS.toSorted()
-        );
-        expect(new Set(rows.map(({ column }) => column)).size).toBe(1);
-      }
+  it.each([
+    [["help", "nope"], "nope"],
+    [["help", "toString"], "toString"],
+    [["nope", "--help"], "nope"],
+    [["nope"], "nope"],
+    [["Resolve"], "Resolve"],
+    [["resolve/../resolve"], "resolve/../resolve"],
+    [["new_repo"], "new_repo"],
+  ])("rejects the unknown command %j", async (argv, name) => {
+    await expect(user.cli(...argv)).resolves.toStrictEqual(
+      failed("bad_args", `unknown command ${name}`)
+    );
+  });
+
+  it.each(COMMANDS)(
+    "loads %s and turns an unknown option into bad_args",
+    async (name) => {
+      const { code, json } = await user.cli(name, "--nope");
+
+      expect([code, json]).toMatchObject([1, { error: { code: "bad_args" } }]);
+      expect(JSON.stringify(json)).toContain("'--nope'");
+    }
+  );
+
+  it("gives a --help after -- to the command", async () => {
+    await expect(user.cli("issue-ref", "--", "--help")).resolves.toMatchObject({
+      code: 0,
+      json: { ref: null },
+    });
+  });
+
+  it("fails each command with config_invalid on a bad options file", async () => {
+    user.config({ teardown: "all" });
+    const file = path.join(user.home, "plugin-data", "config.json");
+    const message = `${file}: teardown: expected one of ${TEARDOWNS.join(", ")}`;
+
+    await expect(user.cli("config")).resolves.toStrictEqual(
+      failed("config_invalid", message)
+    );
+    await expect(user.cli("nope")).resolves.toMatchObject({
+      code: 1,
+      stderr: `${message}\n`,
+    });
+  });
+
+  it.each([
+    [
+      new CliError("path_conflict", "taken", { path: "/x" }),
+      "path_conflict",
+      "taken",
+      { path: "/x" },
+    ],
+    [new Error("boom"), "git_failed", "boom", {}],
+    [new TypeError("odd"), "git_failed", "odd", {}],
+    [
+      Object.assign(new Error("gone"), { code: "ENOENT" }),
+      "git_failed",
+      "gone",
+      {},
+    ],
+    [
+      Object.assign(new Error("bad"), { code: "ERR_PARSE_ARGS_X" }),
+      "bad_args",
+      "bad",
+      {},
+    ],
+    ["plain", "git_failed", "plain", {}],
+  ])(
+    "puts the throw %s of a command into the envelope",
+    async (cause, code, message, extra) => {
+      thrown.value = cause;
+
+      const result = await user.cli("repos");
+      thrown.value = null;
+
+      expect(result).toStrictEqual(failed(code, message, extra));
+    }
+  );
+
+  it("accepts the argv of each plugin call", async () => {
+    const vars = new Map([
+      ["branch", "x"],
+      ["dir", user.home],
+      ["issue", "https://github.com/me/app/issues/42"],
+      ["nameWithOwner", "me/app"],
+      ["pr", "7"],
+      ["repo", user.home],
+      ["visibility", "private"],
+      ["worktree", path.join(user.home, "tern-wt", "worktrees", "repo", "x")],
+    ]);
+
+    const filled = read("test/fixtures/contract/argv.json").replaceAll(
+      /\{\{(?<key>\w+)\}\}/gu,
+      (_all, key: string) => vars.get(key) ?? ""
     );
 
-    it.each([
-      [["create", "--help"]],
-      [["create", "--repo", ".", "-h"]],
-      [["help", "create"]],
-    ])("prints the usage of one command for %j", async (argv) => {
-      await expect(main(argv, noInput)).resolves.toStrictEqual({
-        code: 0,
-        stderr: "",
-        stdout: CREATE_HELP,
-      });
-    });
+    // SAFETY: the fixture maps each plugin call to its arguments, a list of strings.
+    const calls = JSON.parse(filled) as Record<string, string[]>;
 
-    it.each([
-      [["help", "nope"], "nope"],
-      [["help", "toString"], "toString"],
-      [["nope", "--help"], "nope"],
-    ])("rejects help for an unknown command %j", async (argv, topic) => {
-      await expect(main(argv, noInput)).resolves.toStrictEqual({
-        code: 1,
-        stderr: `unknown command ${topic}\n`,
-        stdout: envelope("bad_args", `unknown command ${topic}`),
-      });
-    });
+    const runs = await Promise.all(
+      Object.values(calls).map(async (argv) => await user.cli(...argv))
+    );
 
-    it("passes a --help after -- to the command", async () => {
-      await expect(
-        main(["resolve", "--", "--help"], noInput, echo)
-      ).resolves.toStrictEqual({
-        code: 0,
-        stderr: "",
-        stdout: '{"args":["--","--help"]}\n',
-      });
+    expect(
+      runs
+        .map(({ stderr }) => stderr)
+        .filter((text) => /option|argument/iu.test(text))
+    ).toStrictEqual([]);
+  });
+
+  it("prints the options file with each default filled in", async () => {
+    user.config({ teardown: "worktree" });
+    await expect(user.cli("config")).resolves.toMatchObject({
+      code: 0,
+      stdout: `${JSON.stringify({
+        checkout: "auto",
+        cloneRoot: path.join(user.home, "Developer"),
+        hotkeys: { new: ["cmd+shift+w"] },
+        issueBranch: { fixLabels: ["bug", "fix", "regression", "hotfix"] },
+        pool: true,
+        rebuildable: {},
+        setup: {},
+        teardown: "worktree",
+      })}\n`,
     });
   });
+
+  it("keeps the defaults and teardown values of lib/ equal to the options file", async () => {
+    const { json } = await user.cli("config");
+    expect(json).toMatchObject({
+      hotkeys: { new: luauKeys("lib/hotkeys.luau", "DEFAULT_KEYS", LIST_ITEM) },
+    });
+    expect(
+      new Set(luauKeys("lib/teardown.luau", "POLICY", POLICY_KEY))
+    ).toStrictEqual(new Set(TEARDOWNS));
+    expect(
+      new Set(luauKeys("lib/teardown.luau", "CHECKOUT_POLICY", POLICY_KEY))
+    ).toStrictEqual(new Set(TEARDOWNS));
+  });
+
+  it.each([
+    [
+      ["https://github.com/Acme/App/issues/3"],
+      "",
+      { kind: "issue", number: "3", repo: "acme/app" },
+    ],
+    [["--", "-bad"], "", null],
+    [
+      ["--stdin"],
+      " https://github.com/acme/app/issues/3\n",
+      { kind: "issue", number: "3", repo: "acme/app" },
+    ],
+    [["#7"], "#8", { kind: "issue", number: "7", repo: null }],
+  ])(
+    "reads the issue reference of %j with input %j",
+    async (argv, input, ref) => {
+      await expect(
+        user.cliWith(input, "issue-ref", ...argv)
+      ).resolves.toMatchObject({
+        code: 0,
+        json: { ref },
+      });
+    }
+  );
+
+  it.each([[[]], [["one", "two"]], [["--stdin", "one"]]])(
+    "rejects the issue-ref arguments %j",
+    async (argv) => {
+      await expect(user.cli("issue-ref", ...argv)).resolves.toStrictEqual(
+        failed("bad_args", "issue-ref needs one issue reference")
+      );
+    }
+  );
 });

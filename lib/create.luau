@@ -8,31 +8,22 @@ local Ui = require("./ui")
 local Cli = require("./cli")
 local Tab = require("./tab")
 
-local MAX_TOAST_DETAIL = Text.MAX_TOAST_DETAIL
-local NO_BREAK_SPACE = Text.NO_BREAK_SPACE
-local elide_start = Text.elide_start
-local join_or_nil = Text.join_or_nil
-local sentence_case = Text.sentence_case
-local short_path = State.short_path
-local choose = Ui.choose
-local dirty_summary = Ui.dirty_summary
-local list_dirty_files = Ui.list_dirty_files
-local toast_error = Ui.toast_error
-local cli = Cli.cli
-local worktree_opened = Tab.worktree_opened
-
-type CliError = Types.CliError
-type CreateKind = Types.CreateKind
-type CreateResult = Types.CreateResult
+-- The progress toast of each kind of `create`, with the branch name for `%s`.
+local PROGRESS: { [Types.CreateKind]: string } = {
+	relocate = "Relocating worktree %s…",
+	main = "Opening main checkout…",
+	worktree = "Reusing worktree %s…",
+	new = "Creating worktree %s…",
+}
 
 local function create(
 	cx: WindowCx,
 	root: string?,
 	extra: { string },
 	name: string,
-	kind: CreateKind,
+	kind: Types.CreateKind,
 	retry: ((cx: WindowCx) -> ())?,
-	notCloned: ((cx: WindowCx, err: CliError) -> ())?
+	notCloned: ((cx: WindowCx, err: Types.CliError) -> ())?
 )
 	local args = { "create" }
 	if root ~= nil then
@@ -40,20 +31,12 @@ local function create(
 		table.insert(args, root)
 	end
 	table.insert(args, "--no-tab")
-	for _, a in ipairs(extra) do
-		table.insert(args, a)
-	end
+	table.move(extra, 1, #extra, #args + 1, args)
 	if kind == "relocate" then
 		table.insert(args, "--relocate")
-		cx:toast("info", "Relocating worktree " .. name .. "…")
-	elseif kind == "main" then
-		cx:toast("info", "Opening main checkout…")
-	elseif kind == "worktree" then
-		cx:toast("info", "Reusing worktree " .. name .. "…")
-	else
-		cx:toast("info", "Creating worktree " .. name .. "…")
 	end
-	cli(args, function(res: CreateResult, err, cx2)
+	cx:toast("info", string.format(PROGRESS[kind], name))
+	Cli.cli(args, function(res: Types.CreateResult, err, cx2)
 		if err ~= nil then
 			if err.code == "not_cloned" and notCloned ~= nil then
 				notCloned(cx2, err)
@@ -63,12 +46,12 @@ local function create(
 			elseif err.code == "worktree_exists_elsewhere" then
 				local existing = tostring(err.existing)
 				cx2:toast("info", "Worktree of " .. name .. " is outside the worktree root")
-				choose(cx2, {
-					placeholder = "Worktree of this branch is at " .. short_path(existing),
+				Ui.choose(cx2, {
+					placeholder = "Worktree of this branch is at " .. State.short_path(existing),
 					items = {
 						{
 							id = "relocate",
-							label = "Relocate to " .. short_path(tostring(err.target)),
+							label = "Relocate to " .. State.short_path(tostring(err.target)),
 							icon = "folder",
 						},
 					},
@@ -81,15 +64,15 @@ local function create(
 				local title = if kind == "relocate"
 					then "Cannot relocate: uncommitted changes"
 					else "Cannot finish the earlier worktree of " .. name .. ": it has work to lose"
-				cx2:toast("error", title, dirty_summary(list_dirty_files(err)))
+				cx2:toast("error", title, Ui.dirty_summary(Ui.list_dirty_files(err)))
 			else
-				toast_error(cx2, err)
+				Ui.toast_error(cx2, err)
 			end
 			return
 		end
-		worktree_opened(cx2, res, function(cx3)
+		Tab.worktree_opened(cx2, res, function(cx3)
 			local parts: { string } = { res.path }
-			local warnings = join_or_nil(res.warnings, "; ")
+			local warnings = Text.join_or_nil(res.warnings, "; ")
 			if warnings then
 				table.insert(parts, warnings)
 			end
@@ -98,8 +81,8 @@ local function create(
 			end
 			local title = if res.owner == "main"
 				then "Opened main checkout"
-				else sentence_case(tostring(res.status)) .. NO_BREAK_SPACE .. "worktree"
-			cx3:toast("success", title, elide_start(table.concat(parts, " · "), MAX_TOAST_DETAIL))
+				else Text.sentence_case(tostring(res.status)) .. Text.NO_BREAK_SPACE .. "worktree"
+			cx3:toast("success", title, Text.elide_start(table.concat(parts, " · "), Text.MAX_TOAST_DETAIL))
 		end)
 	end)
 end

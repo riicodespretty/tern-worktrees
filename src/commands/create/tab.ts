@@ -1,11 +1,15 @@
+import path from "node:path";
+
 import type {
   CreateStatus,
   CreatedTab,
-  Context,
   Placed,
-} from "@/commands/create/types.ts";
+} from "@/commands/create/plan.ts";
 import { setupCommands } from "@/config/config.ts";
+import type { Config } from "@/config/config.ts";
 import { CliError } from "@/core/proc/proc.ts";
+import type { Origin } from "@/github/github.ts";
+import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 import {
   blocksUnder,
   focus,
@@ -19,6 +23,15 @@ import {
 } from "@/tern/tern.ts";
 
 const SETUP_PROMPT_SECONDS = 30;
+
+/** What the tab and setup steps of `create` read, and the warnings of the run that they add to. */
+interface Context {
+  checkouts: OvnfsCheckout[];
+  config: Config;
+  origin: Origin;
+  root: string;
+  warnings: string[];
+}
 
 const openTab = async (ctx: Context, placed: Placed) => {
   const listing = await ls();
@@ -36,14 +49,16 @@ const openTab = async (ctx: Context, placed: Placed) => {
 
   const session = await sessionForRepo(listing, ctx.root, ctx.checkouts);
 
+  const repoName = path.basename(ctx.root);
+
   const block =
     session === null
-      ? await newSession(ctx.repoName, placed.path)
+      ? await newSession(repoName, placed.path)
       : await newTab(session.name, placed.path);
 
   await rename(block, placed.branch);
 
-  return { block, opened: true, session: session?.name ?? ctx.repoName };
+  return { block, opened: true, session: session?.name ?? repoName };
 };
 
 /**

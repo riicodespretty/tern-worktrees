@@ -1,8 +1,14 @@
 #!/bin/sh
 set -eu
 
-SELF=$(readlink -f "$0")
-DIR=$(cd -P "$(dirname "$SELF")" && pwd)
+SELF=$0
+if [ -L "$SELF" ]; then
+	SELF=$(readlink -f "$SELF")
+fi
+case $SELF in
+*/*) DIR=${SELF%/*} ;;
+*) DIR=. ;;
+esac
 
 if command -v bun >/dev/null 2>&1; then
 	BUN=$(command -v bun)

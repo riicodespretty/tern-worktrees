@@ -1,369 +1,340 @@
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import path from "node:path";
 
-import {
-  logGitCalls,
-  prepareRepos,
-  ternLog,
-  writeTernListing,
-  writeTernLs,
-  writeTernLsRaw,
-} from "@test/sandbox.test-utils.ts";
-import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
-import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+import { contract, useRepo } from "@test/harness/repo.ts";
+import type { Answer } from "@test/harness/tools.ts";
+import { failGit, fakeTool } from "@test/harness/tools.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { run } from "@/commands/remove/remove.ts";
-import {
-  addFeature,
-  agent,
-  expectKept,
-  reported,
-  setUpRemoval,
-  shell,
-  writeProcess,
-} from "@/commands/remove/test/remove.test-utils.ts";
+import { closeTabs, readTabs } from "@/commands/remove/tabs.ts";
 
-let repo: RepoFixture;
-let sandbox: Sandbox;
+interface Proc {
+  name: string;
+  pid: number;
+  cwd?: string;
+}
 
-const writeProcessRaw = (block: number, body: string) => {
-  writeFileSync(path.join(sandbox.ternDir, `process-${block}.json`), body);
-};
-
-const worktreeTab = (id: number, cwds: string[], first: number) => ({
-  id,
-  blocks: cwds.map((cwd, index) => ({
-    cwd,
-    id: first + index,
-    program: "sh",
-    title: "sh",
-  })),
-  name: "worktree",
+const proc = ({ cwd, ...named }: Proc) => ({
+  argv: [named.name],
+  cwd: cwd ?? null,
+  ...named,
 });
 
-describe("remove command", () => {
-  beforeAll(prepareRepos);
+const snapshot = (child: Proc | null, foreground: Proc | null = null) => ({
+  stdout: JSON.stringify({
+    child: child && proc(child),
+    foreground: foreground && proc(foreground),
+  }),
+});
 
-  beforeEach(async () => {
-    ({ repo, sandbox } = await setUpRemoval());
+const zsh = { name: "zsh", pid: 30 };
+const bun = { name: "bun", pid: process.pid };
+const DIR = "/w/repo/b";
+
+const SHELLS = [
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "ksh",
+  "tcsh",
+  "csh",
+  "nu",
+  "pwsh",
+  "powershell",
+  "cmd.exe",
+];
+
+const block = (id: number, program = "zsh", cwd = DIR) => ({
+  cwd,
+  id,
+  program,
+  title: "",
+});
+
+const listing = (parked: boolean) => ({
+  detached: parked ? [block(5), block(6, "zsh", "/w/repo")] : undefined,
+  sessions: [
+    {
+      id: 1,
+      name: "s",
+      tabs: [
+        { blocks: [block(2), block(3, "")], id: 10, name: "feature tab" },
+        { blocks: [block(4, "zsh", `${DIR}/src`)], id: 11, name: null },
+      ],
+    },
+  ],
+});
+
+const useTern = (
+  processes: Record<string, Answer>,
+  { closeFails = "", parked = true } = {}
+) =>
+  fakeTool("tern", (args) => {
+    if (args[0] === "ls") {
+      return { stdout: JSON.stringify(listing(parked)) };
+    }
+
+    if (args[0] === "close") {
+      return args[1] === closeFails
+        ? { status: 1, stderr: "no such block\n" }
+        : {};
+    }
+
+    return processes[args[1]] ?? snapshot(null);
   });
 
-  describe("busy tabs", () => {
-    it("refuses a busy block before it removes the worktree or closes a block", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir, path.join(dir, "src")] });
-      writeProcess(2, agent);
-      const log = await logGitCalls();
-      await expect(cliJson(["remove", dir])).resolves.toMatchObject({
-        error: {
-          blocks: [{ block: 2, process: reported(agent), session: 1, tab: 2 }],
-          code: "busy_tabs",
-        },
-      });
-      await expectKept(dir, log);
-      const calls = ternLog();
-      expect({
-        listing: calls[0],
-        processes: calls.slice(1).toSorted(),
-      }).toStrictEqual({
-        listing: "ls --json",
-        processes: ["process 1 --json", "process 2 --json"],
-      });
+const busy = (id: number, [name, pid]: [string, number], tab = 10) => ({
+  described: `${id} in tab ${tab === 10 ? '"feature tab"' : tab} (${name}, pid ${pid})`,
+  reported: { block: id, process: { name, pid }, session: 1, tab },
+});
+
+const inspectFailed = (cause: string) => ({
+  code: "tern_failed",
+  message: `Cannot inspect block 2: ${cause}`,
+});
+
+describe(readTabs, () => {
+  useRepo("plain");
+
+  it("finds the busy terminal blocks of tabs and parked panes in the folder, and asks pgrep for the jobs of a shell at its prompt", async () => {
+    const tern = useTern({
+      2: snapshot({ cwd: "/w", name: "vim", pid: 20 }),
+      4: snapshot(zsh, { name: "less", pid: 41 }),
+      5: snapshot(null, { name: "top", pid: 50 }),
     });
 
-    it.each<{ name: string | null; place: string }>([
-      { name: "feature tab", place: 'in tab "feature tab"' },
-      { name: null, place: "in tab 7" },
-    ])("names the tab $name in its message", async ({ name, place }) => {
-      const dir = await addFeature();
-      writeTernListing({
-        sessions: [
-          {
-            id: 1,
-            name: "work",
-            tabs: [
-              {
-                blocks: [{ cwd: dir, id: 1, program: "omp", title: "omp" }],
-                id: 7,
-                name,
-              },
-            ],
-          },
-        ],
-      });
-      writeProcess(1, agent);
-      await expect(cliJson(["remove", dir])).resolves.toMatchObject({
-        error: {
-          blocks: [{ block: 1, process: reported(agent), session: 1, tab: 7 }],
-          code: "busy_tabs",
-          message: `Busy blocks: 1 ${place} (19.4.0, pid 42340). Pass --close-busy-tabs to close them after the user agrees`,
-        },
-      });
-      expect(existsSync(dir)).toBeTruthy();
-    });
+    const pgrep = fakeTool("pgrep", () => ({ status: 1 }));
 
-    it("reports each busy block of each session", async () => {
-      const dir = await addFeature();
-      writeTernListing({
-        sessions: [
-          {
-            id: 10,
-            name: "work",
-            tabs: [worktreeTab(20, [dir, path.join(dir, "src")], 1)],
-          },
-          {
-            id: 11,
-            name: "other",
-            tabs: [worktreeTab(21, [dir, repo.dir], 3)],
-          },
-        ],
-      });
-      const command = { ...agent, argv: ["omp", "--model", "gpt-5"] };
-      const other = { ...agent, pid: 42_341 };
-      writeProcess(1, command);
-      writeProcess(3, other);
-      await expect(cliJson(["remove", dir])).resolves.toMatchObject({
-        error: {
-          blocks: [
-            { block: 1, process: reported(command), session: 10, tab: 20 },
-            { block: 3, process: reported(other), session: 11, tab: 21 },
-          ],
-          code: "busy_tabs",
-          message:
-            'Busy blocks: 1 in tab "worktree" (19.4.0, pid 42340), 3 in tab "worktree" (19.4.0, pid 42341). Pass --close-busy-tabs to close them after the user agrees',
-        },
-      });
-      expect(existsSync(dir)).toBeTruthy();
-      expect(ternLog()[0]).toBe("ls --json");
-      expect(ternLog().slice(1).toSorted()).toStrictEqual([
-        "process 1 --json",
-        "process 2 --json",
-        "process 3 --json",
-      ]);
-    });
-
-    it("does not let --force pass a busy tab", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir] });
-      writeProcess(1, agent);
-      writeFileSync(path.join(dir, "draft.txt"), "unfinished work\n");
-      const log = await logGitCalls();
-      await expect(cliJson(["remove", dir, "--force"])).resolves.toMatchObject({
-        error: { code: "busy_tabs" },
-      });
-      expect(existsSync(path.join(dir, "draft.txt"))).toBeTruthy();
-      await expectKept(dir, log);
-      expect(ternLog()).toStrictEqual(["ls --json", "process 1 --json"]);
-    });
-
-    it("removes the worktree and closes the busy blocks with --close-busy-tabs, but does not read or close the block of this tern-wt remove", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir, path.join(dir, "src")] });
-      writeProcess(1, agent, agent);
-      vi.stubEnv("FAKE_TERN_FAIL", "process");
-      vi.stubEnv("FAKE_TERN_GONE_BEFORE_CLOSE", dir);
-      vi.stubEnv("TERN_PANE", "1");
-      await expect(
-        cliJson(["remove", dir, "--close-busy-tabs"])
-      ).resolves.toMatchObject({
-        closedBlocks: [2],
-        removed: dir,
-        warnings: ["block 1 not closed: it runs this tern-wt remove"],
-      });
-      expect(existsSync(dir)).toBeFalsy();
-      expect(ternLog()).toStrictEqual(["ls --json", "close 2 --json"]);
-    });
-
-    it("does not let --close-busy-tabs pass work to lose", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir] });
-      writeProcess(1, agent);
-      writeFileSync(path.join(dir, "draft.txt"), "unfinished work\n");
-      await expect(
-        cliJson(["remove", dir, "--close-busy-tabs"])
-      ).resolves.toMatchObject({ error: { code: "dirty_worktree" } });
-      expect(existsSync(path.join(dir, "draft.txt"))).toBeTruthy();
-      expect(ternLog()).toStrictEqual(["ls --json"]);
-    });
-  });
-
-  describe("the inspection of a block", () => {
-    it("keeps the worktree and its branch when Tern cannot inspect a block", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir] });
-      vi.stubEnv("FAKE_TERN_FAIL", "process");
-      const log = await logGitCalls();
-      await expect(cliJson(["remove", dir])).resolves.toMatchObject({
-        error: {
-          code: "tern_failed",
-          message: "Cannot inspect block 1: fake tern: process failed",
-        },
-      });
-      await expectKept(dir, log);
-      expect(ternLog()).toStrictEqual(["ls --json", "process 1 --json"]);
-    });
-
-    it.each([
-      { body: "{", detail: /JSON/u, name: "invalid JSON" },
-      {
-        body: "1",
-        detail: /Invalid Tern process snapshot$/u,
-        name: "a number",
-      },
-      { body: "null", detail: /Invalid Tern process snapshot$/u, name: "null" },
-      {
-        body: "[]",
-        detail: /Invalid Tern process snapshot$/u,
-        name: "an array",
-      },
-      {
-        body: JSON.stringify({ foreground: agent }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: "a snapshot without child",
-      },
-      {
-        body: JSON.stringify({ child: shell }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: "a snapshot without foreground",
-      },
-      {
-        body: JSON.stringify({ child: shell, foreground: 1 }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: "a number as foreground",
-      },
-      {
-        body: JSON.stringify({ child: 1, foreground: agent }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: "a number as child",
-      },
-      {
-        body: JSON.stringify({ child: shell, foreground: [] }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: "an array as foreground",
-      },
-      ...[
-        { foreground: { argv: ["omp"], cwd: "/tmp", pid: 1 }, name: "no name" },
-        { foreground: { ...agent, name: 1 }, name: "a number as name" },
-        { foreground: { ...agent, argv: "omp" }, name: "a string as argv" },
-        { foreground: { ...agent, argv: [1] }, name: "a number in argv" },
-        { foreground: { argv: ["omp"], name: "omp", pid: 1 }, name: "no cwd" },
-        { foreground: { ...agent, cwd: 1 }, name: "a number as cwd" },
-        { foreground: { cwd: "/tmp", name: "omp", pid: 1 }, name: "no argv" },
+    await expect(readTabs(DIR, false, false)).resolves.toStrictEqual({
+      busy: [
+        busy(2, ["vim", 20]),
+        busy(4, ["less", 41], 11),
         {
-          foreground: { argv: ["omp"], cwd: "/tmp", name: "omp" },
-          name: "no pid",
+          described: "5 parked (top, pid 50)",
+          reported: {
+            block: 5,
+            process: { name: "top", pid: 50 },
+            session: null,
+            tab: null,
+          },
         },
-        { foreground: { ...agent, pid: "42340" }, name: "a string as pid" },
-        { foreground: { ...agent, pid: 1.5 }, name: "a fraction as pid" },
-      ].map(({ foreground, name }) => ({
-        body: JSON.stringify({ child: shell, foreground }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: `a foreground with ${name}`,
-      })),
-      {
-        body: JSON.stringify({
-          child: { argv: [], cwd: "/tmp", name: "zsh" },
-          foreground: agent,
-        }),
-        detail: /Invalid Tern process snapshot$/u,
-        name: "a child with no pid",
-      },
-    ])(
-      "gives tern_failed and removes nothing for $name",
-      async ({ body, detail }) => {
-        const dir = await addFeature();
-        writeTernLs({ work: [dir] });
-        writeProcessRaw(1, body);
-        const log = await logGitCalls();
-        const result = await cliJson(["remove", dir]);
-        expect(result).toMatchObject({ error: { code: "tern_failed" } });
-        expect(result).toHaveProperty(
-          "error.message",
-          expect.stringMatching(
-            new RegExp(
-              `^Cannot inspect block 1: .*${detail.source}`,
-              detail.flags
-            )
-          )
-        );
-        await expectKept(dir, log);
-        expect(ternLog()).toStrictEqual(["ls --json", "process 1 --json"]);
-      }
+      ],
+      others: [2, 3, 4, 5],
+      own: [],
+      warnings: [],
+    });
+    expect({
+      inspected: tern.calls.filter(([verb]) => verb === "process").length,
+      pgrep: pgrep.calls,
+    }).toStrictEqual({ inspected: 3, pgrep: [] });
+  });
+
+  it.each([
+    [
+      "the job of a shell",
+      snapshot(zsh),
+      "77 npm run dev\n",
+      [busy(2, ["npm run dev", 77])],
+    ],
+    ["a shell with no job", snapshot(zsh), null, []],
+    ["a shell that holds its terminal", snapshot(zsh, zsh), null, []],
+    [
+      "a shell that runs this remove",
+      snapshot(zsh, bun),
+      `${process.pid} bun\n`,
+      [],
+    ],
+  ])("reads %s", async (_name, answer, jobs, expected) => {
+    useTern({ 2: answer });
+
+    const pgrep = fakeTool("pgrep", () =>
+      jobs === null ? { status: 1 } : { stdout: jobs }
     );
 
-    it("accepts a process with a null cwd", async () => {
-      const dir = await addFeature();
-      const child = { ...shell, cwd: null };
-      writeTernLs({ work: [dir] });
-      writeProcess(1, child, child);
-      await expect(cliJson(["remove", dir])).resolves.toMatchObject({
-        closedBlocks: [1],
-        removed: dir,
-        warnings: [],
-      });
+    const tabs = await readTabs(DIR, false, false);
+
+    expect({ busy: tabs.busy, pgrep: pgrep.calls[0] }).toStrictEqual({
+      busy: expected,
+      pgrep: ["-l", "-P", "30"],
     });
   });
 
-  describe("tabs", () => {
-    it("leaves the tabs alone and inspects no block under --keep-tab", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir] });
-      writeProcess(1, agent);
-      vi.stubEnv("FAKE_TERN_FAIL", "process");
-      await expect(run([dir, "--keep-tab"])).resolves.toMatchObject({
-        closedBlocks: [],
-        warnings: [],
-      });
-      expect(ternLog()).toStrictEqual([]);
-      expect(existsSync(dir)).toBeFalsy();
-    });
+  it.each([
+    [
+      "a failed pgrep",
+      snapshot(zsh),
+      inspectFailed("pgrep exited 2: pgrep: bad"),
+    ],
+    [
+      "a process snapshot of a different shape",
+      { stdout: '{"child":3}' },
+      inspectFailed("Invalid Tern process snapshot"),
+    ],
+  ])("fails with tern_failed for %s", async (_name, answer, error) => {
+    useTern({ 2: answer });
+    fakeTool("pgrep", () => ({ status: 2, stderr: "pgrep: bad\n" }));
+    await expect(readTabs(DIR, false, false)).rejects.toMatchObject(error);
+  });
 
-    it("removes the worktree when Tern cannot list the blocks", async () => {
-      const dir = await addFeature();
-      vi.stubEnv("FAKE_TERN_FAIL", "ls");
-      await expect(run([dir])).resolves.toMatchObject({
-        closedBlocks: [],
-        warnings: ["tabs not closed: fake tern: ls failed"],
-      });
-      expect(existsSync(dir)).toBeFalsy();
-    });
-
-    it("warns for each block that Tern cannot close", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [dir] });
-      vi.stubEnv("FAKE_TERN_FAIL", "close");
-      await expect(run([dir])).resolves.toMatchObject({
-        closedBlocks: [],
-        warnings: ["block 1 not closed: fake tern: close failed"],
-      });
-    });
-
-    it("passes on other errors before it removes anything", async () => {
-      const dir = await addFeature();
-      writeTernLsRaw("{");
-      await expect(run([dir])).rejects.toBeInstanceOf(SyntaxError);
-      expect(existsSync(dir)).toBeTruthy();
-    });
-
-    it.each<{ flags: string[] }>([{ flags: [] }, { flags: ["--force"] }])(
-      "closes each tab after the worktree is gone, with $flags",
-      async ({ flags }) => {
-        const dir = await addFeature();
-        writeTernLs({ work: [dir] });
-        vi.stubEnv("FAKE_TERN_GONE_BEFORE_CLOSE", dir);
-        await expect(run([dir, ...flags])).resolves.toMatchObject({
-          closedBlocks: [1],
-          warnings: [],
-        });
-      }
+  it("takes each known shell at its prompt with no job as idle", async () => {
+    fakeTool("tern", (args) =>
+      args[0] === "ls"
+        ? {
+            stdout: JSON.stringify({
+              sessions: [
+                {
+                  id: 1,
+                  name: "s",
+                  tabs: [
+                    {
+                      blocks: SHELLS.map((_name, index) => block(index + 20)),
+                      id: 10,
+                      name: "t",
+                    },
+                  ],
+                },
+              ],
+            }),
+          }
+        : snapshot({ name: SHELLS[Number(args[1]) - 20], pid: 30 })
     );
+    fakeTool("pgrep", () => ({ status: 1 }));
+    const tabs = await readTabs(DIR, false, false);
+
+    expect(tabs.busy).toStrictEqual([]);
+  });
+
+  it("inspects no block with closeBusy, keeps the pane of this remove apart, and reads a listing with no parked pane", async () => {
+    vi.stubEnv("TERN_PANE", "4");
+
+    const tern = useTern(
+      { 2: snapshot({ name: "vim", pid: 20 }) },
+      { parked: false }
+    );
+
+    await expect(readTabs(DIR, false, true)).resolves.toStrictEqual({
+      busy: [],
+      others: [2, 3],
+      own: [4],
+      warnings: [],
+    });
+    expect(tern.calls).toStrictEqual([["ls", "--json"]]);
+  });
+
+  it("gives no block and a warning when Tern cannot list the blocks, and starts no Tern with keepTab", async () => {
+    const tern = fakeTool("tern", () => ({ status: 1, stderr: "no daemon\n" }));
+    const empty = { busy: [], others: [], own: [] };
+
+    await expect(readTabs(DIR, false, false)).resolves.toStrictEqual({
+      ...empty,
+      warnings: ["tabs not closed: no daemon"],
+    });
+    tern.calls.length = 0;
+    await expect(readTabs(DIR, true, false)).resolves.toStrictEqual({
+      ...empty,
+      warnings: [],
+    });
+    expect(tern.calls).toStrictEqual([]);
+  });
+});
+
+describe(closeTabs, () => {
+  useRepo("plain");
+
+  it("closes the other blocks, keeps the pane of this remove open, and warns for each block that it does not close", async () => {
+    const tern = useTern({}, { closeFails: "4" });
+    const warnings: string[] = [];
+
+    await expect(
+      closeTabs({ others: [2, 3, 4], own: [5] }, warnings)
+    ).resolves.toStrictEqual([2, 3]);
+    expect({
+      closed: tern.calls,
+      warnings,
+    }).toStrictEqual({
+      closed: [2, 3, 4].map((id) => ["close", String(id), "--json"]),
+      warnings: [
+        "block 5 not closed: it runs this tern-wt remove",
+        "block 4 not closed: no such block",
+      ],
+    });
+  });
+});
+
+describe("remove: tabs", () => {
+  const repo = useRepo("origin");
+
+  const worktree = () =>
+    path.join(repo.home, "tern-wt", "worktrees", "repo", "feature-x");
+
+  const useTab = (busyWith: Proc | null = null) => {
+    const tab = {
+      blocks: [block(2, "zsh", worktree()), block(3, "zsh", worktree())],
+      id: 10,
+      name: "t",
+    };
+
+    fakeTool("tern", (args) => {
+      if (args[0] === "ls") {
+        return {
+          stdout: JSON.stringify({
+            sessions: [{ id: 1, name: "s", tabs: [tab] }],
+          }),
+        };
+      }
+
+      return args[0] === "close" ? {} : snapshot(busyWith ?? zsh);
+    });
+    fakeTool("pgrep", () => ({ status: 1 }));
+  };
+
+  it("gives the contract fixture remove-deleted for two idle blocks in the worktree", async () => {
+    await repo.git("worktree", "add", "-q", "-b", "feature/x", worktree());
+    useTab();
+    const { json } = await repo.cli("remove", worktree());
+
+    expect(json).toStrictEqual(
+      contract("remove-deleted", { repo: repo.root, worktree: worktree() })
+    );
+  });
+
+  it("refuses a busy block without --close-busy-tabs, and keeps the worktree", async () => {
+    await repo.git("worktree", "add", "-q", "-b", "b", worktree());
+    useTab({ name: "vim", pid: 20 });
+    const { json } = await repo.cli("remove", worktree());
+
+    expect({ json, kept: existsSync(worktree()) }).toMatchObject({
+      json: { error: { code: "busy_tabs" } },
+      kept: true,
+    });
+  });
+
+  it("closes a busy block with --close-busy-tabs, and puts the warnings of the network merge check after the warnings of the tab close", async () => {
+    vi.stubEnv("TERN_PANE", "3");
+    useTab({ name: "vim", pid: 20 });
+    await repo.git("worktree", "add", "-q", "-b", "b", worktree());
+    await repo.git(
+      "-C",
+      worktree(),
+      "commit",
+      "-q",
+      "--allow-empty",
+      "-m",
+      "b"
+    );
+    failGit((args) => args.includes("fetch"), "fatal: offline\n");
+
+    const { json } = await repo.cli("remove", worktree(), "--close-busy-tabs");
+
+    expect(json).toMatchObject({
+      closedBlocks: [2],
+      warnings: [
+        "kept local branch b: not merged",
+        "block 3 not closed: it runs this tern-wt remove",
+        "fetch failed: fatal: offline",
+      ],
+    });
   });
 });

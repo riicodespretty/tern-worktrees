@@ -1,7 +1,9 @@
-import { warnOnCliError } from "@/commands/remove/context.ts";
-import type { Options, Context } from "@/commands/remove/context.ts";
 import { envVar } from "@/config/paths/paths.ts";
-import { CliError, run as runProcess } from "@/core/proc/proc.ts";
+import {
+  CliError,
+  run as runProcess,
+  warnOnCliError,
+} from "@/core/proc/proc.ts";
 import { close, ls, placedUnder, processOf } from "@/tern/tern.ts";
 import type {
   BusyBlock,
@@ -10,46 +12,19 @@ import type {
   TernTab,
 } from "@/tern/tern.ts";
 
-/** The blocks of the worktree to close: `own`, the block of this `tern-wt remove`, which stays open, and `others`. */
-interface Tabs {
-  own: number[];
-  others: number[];
+/** A busy block: its text in the `busy_tabs` message, and its entry in the `blocks` field of the error. */
+export interface Busy {
+  described: string;
+  reported: BusyBlock;
 }
 
-const closeBlocks = async (ctx: Context, blocks: number[]) => {
-  const closed = await Promise.all(
-    blocks.map(
-      async (block) =>
-        await warnOnCliError(
-          ctx,
-          `block ${block} not closed`,
-          null,
-          async () => {
-            await close(block);
-
-            return block;
-          }
-        )
-    )
-  );
-
-  return closed.filter((block) => block !== null);
-};
-
-const SHELLS = new Set([
-  "sh",
-  "bash",
-  "zsh",
-  "fish",
-  "dash",
-  "ksh",
-  "tcsh",
-  "csh",
-  "nu",
-  "pwsh",
-  "powershell",
-  "cmd.exe",
-]);
+/** The blocks of the worktree: `own`, the block of this `tern-wt remove`, which stays open, `others`, the busy ones, and the warnings of the read. */
+export interface Tabs {
+  own: number[];
+  others: number[];
+  busy: Busy[];
+  warnings: string[];
+}
 
 const jobOf = async (block: number, pid: number) => {
   const listed = await runProcess(["pgrep", "-l", "-P", String(pid)]);
@@ -82,9 +57,24 @@ const busyProcess = async (
   block: number,
   { child, foreground }: TernProcessSnapshot
 ) => {
+  const shells = [
+    "sh",
+    "bash",
+    "zsh",
+    "fish",
+    "dash",
+    "ksh",
+    "tcsh",
+    "csh",
+    "nu",
+    "pwsh",
+    "powershell",
+    "cmd.exe",
+  ];
+
   const atPrompt =
     child !== null &&
-    SHELLS.has(child.name) &&
+    shells.includes(child.name) &&
     [undefined, child.pid, process.pid].includes(foreground?.pid);
 
   return atPrompt ? await jobOf(block, child.pid) : (foreground ?? child);
@@ -98,94 +88,96 @@ const placeOf = (tab: TernTab | null) => {
   return `in tab ${tab.name === null ? tab.id : JSON.stringify(tab.name)}`;
 };
 
-const guardBusyTabs = async (blocks: PlacedBlock[]) => {
+const busyIn = async (blocks: PlacedBlock[]) => {
   const terminals = blocks.filter(({ block }) => block.program !== "");
 
   const found = await Promise.all(
-    terminals.map(async (entry) => {
-      const busyWith = await busyProcess(
-        entry.block.id,
-        await processOf(entry.block.id)
-      );
+    terminals.map(async ({ block, session, tab }) => {
+      const busyWith = await busyProcess(block.id, await processOf(block.id));
 
-      return busyWith === null ? [] : [{ ...entry, process: busyWith }];
+      if (busyWith === null) {
+        return [];
+      }
+
+      const { name, pid } = busyWith;
+
+      const busy: Busy = {
+        described: `${block.id} ${placeOf(tab)} (${name}, pid ${pid})`,
+        reported: {
+          block: block.id,
+          process: { name, pid },
+          session: session?.id ?? null,
+          tab: tab?.id ?? null,
+        },
+      };
+
+      return [busy];
     })
   );
 
-  const busy = found.flat();
-
-  if (busy.length === 0) {
-    return;
-  }
-
-  const described = busy.map(
-    ({ block, process, tab }) =>
-      `${block.id} ${placeOf(tab)} (${process.name}, pid ${process.pid})`
-  );
-
-  const reported: BusyBlock[] = busy.map(
-    ({ block, process: { name, pid }, session, tab }) => ({
-      block: block.id,
-      process: { name, pid },
-      session: session?.id ?? null,
-      tab: tab?.id ?? null,
-    })
-  );
-
-  throw new CliError(
-    "busy_tabs",
-    `Busy blocks: ${described.join(", ")}. Pass --close-busy-tabs to close them after the user agrees`,
-    { blocks: reported }
-  );
+  return found.flat();
 };
 
 /**
- * Reads the blocks of the worktree, none with `--keep-tab`, and throws `busy_tabs` for a busy block unless `--close-busy-tabs`.
+ * Reads the blocks of the worktree at `target`, none with `keepTab`, and the busy ones unless `closeBusy`. A failed `tern ls` gives no blocks
+ * and the warning `tabs not closed: <message>`.
  *
  * The busy check reads only the terminal blocks. A block is idle when it runs no program, or when it runs a shell at its prompt that runs no
  * job. A shell is at its prompt when it has no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it. Its
  * job is the first process other than this `tern-wt remove` that the shell started, for example a job in the background, and a failed `pgrep`
  * is `tern_failed`. A program other than a shell is busy also with no foreground process.
- *
- * @param ctx - The state of the removal, with the target folder and the warnings.
- * @param options - The parsed flags and the target of `remove`.
- * @returns The block of this `tern-wt remove` and the other blocks of the worktree.
  */
-export const readTabs = async (ctx: Context, options: Options) => {
-  const blocks = options["keep-tab"]
+export const readTabs = async (
+  target: string,
+  keepTab: boolean,
+  closeBusy: boolean
+) => {
+  const warnings: string[] = [];
+
+  const blocks = keepTab
     ? []
-    : await warnOnCliError(ctx, "tabs not closed", [], async () =>
-        placedUnder(await ls(), ctx.target)
+    : await warnOnCliError(warnings, "tabs not closed", [], async () =>
+        placedUnder(await ls(), target)
       );
 
   const ownPane = envVar("TERN_PANE");
+  const ids = blocks.map(({ block }) => block.id);
+  const own = ids.filter((id) => String(id) === ownPane);
+  const others = ids.filter((id) => !own.includes(id));
+  const busy = closeBusy ? [] : await busyIn(blocks);
 
-  const own = blocks
-    .filter(({ block }) => String(block.id) === ownPane)
-    .map(({ block }) => block.id);
-
-  const others = blocks
-    .filter(({ block }) => !own.includes(block.id))
-    .map(({ block }) => block.id);
-
-  await guardBusyTabs(options["close-busy-tabs"] ? [] : blocks);
-
-  return { others, own };
+  return { busy, others, own, warnings } satisfies Tabs;
 };
 
 /**
- * Closes the `others` blocks of the worktree. Each block of `own` stays open with a warning, and each block that Tern does not close adds a warning.
- *
- * @param ctx - The state of the removal that collects the warnings.
- * @param tabs - The blocks that {@link readTabs} found.
- * @returns The ids of the closed blocks.
+ * Closes the `others` blocks of the worktree. Each block of `own` stays open with a warning, and each block that Tern does not close adds a
+ * warning to `warnings`.
  */
-export const closeTabs = async (ctx: Context, { others, own }: Tabs) => {
-  ctx.warnings.push(
+export const closeTabs = async (
+  { others, own }: Pick<Tabs, "others" | "own">,
+  warnings: string[]
+) => {
+  warnings.push(
     ...own.map(
       (block) => `block ${block} not closed: it runs this tern-wt remove`
     )
   );
 
-  return await closeBlocks(ctx, others);
+  const closed = await Promise.all(
+    others.map(
+      async (block) =>
+        await warnOnCliError(
+          warnings,
+          `block ${block} not closed`,
+          null,
+          async () => {
+            await close(block);
+
+            return block;
+          }
+        )
+    )
+  );
+
+  return closed.filter((block) => block !== null);
 };

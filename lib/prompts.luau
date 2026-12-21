@@ -8,20 +8,6 @@ local Cli = require("./cli")
 local Sessions = require("./sessions")
 local Create = require("./create")
 
-local localRepos = State.localRepos
-local short_path = State.short_path
-local choose = Ui.choose
-local prompt_text = Ui.prompt_text
-local toast_error = Ui.toast_error
-local cli_or_else = Cli.cli_or_else
-local cli_or_toast = Cli.cli_or_toast
-local resolve_sessions = Sessions.resolve_sessions
-local create = Create.create
-
-type CliError = Types.CliError
-type Repo = Types.Repo
-type RootResult = Types.RootResult
-
 type IssueRef = { repo: string?, number: string, kind: "issue" | "pr" }
 type SuggestedIssue = { branch: string, repo: string }
 
@@ -29,27 +15,24 @@ type SuggestedIssue = { branch: string, repo: string }
 -- reference, or nil for a text that is not one, and `on_error` when `issue-ref` fails.
 local function issue_ref(
 	text: string,
-	on_error: (cx: WindowCx, err: CliError) -> (),
+	on_error: (cx: WindowCx, err: Types.CliError) -> (),
 	cb: (ref: IssueRef?, cx: WindowCx) -> ()
 )
-	cli_or_else({ "issue-ref", "--stdin" }, on_error, function(res: { ref: IssueRef? }, cx)
+	Cli.cli_or_else({ "issue-ref", "--stdin" }, on_error, function(res: { ref: IssueRef? }, cx)
 		cb(res.ref, cx)
 	end, text)
 end
 
 local function issue_branch(cx: WindowCx, root: string, issue: string, branch: string, typedName: string?)
-	prompt_text(
+	Ui.prompt_text(
 		cx,
 		{ value = typedName or branch, placeholder = "Branch for " .. issue, icon = "branch", action = "create" },
-		function(text, cx2, err)
-			if err ~= nil or text == nil or text == "" then
-				return
-			end
+		function(text, cx2)
 			local extra = { "--issue", issue }
 			if text ~= branch then
 				table.insert(extra, "--branch=" .. text)
 			end
-			create(cx2, root, extra, text, "new", function(cx3)
+			Create.create(cx2, root, extra, text, "new", function(cx3)
 				issue_branch(cx3, root, issue, branch, text)
 			end)
 		end
@@ -58,7 +41,7 @@ end
 
 -- The repository of an issue of `nameWithOwner` among `repos`: `root` when its `origin` is `nameWithOwner`, else the
 -- first repository with that `origin`, else `root`.
-local function issue_root(repos: { Repo }, root: string?, nameWithOwner: string?): string?
+local function issue_root(repos: { Types.Repo }, root: string?, nameWithOwner: string?): string?
 	local first: string? = nil
 	for _, repo in ipairs(repos) do
 		if nameWithOwner ~= nil and repo.origin == nameWithOwner then
@@ -76,34 +59,34 @@ end
 -- `--suggest` gives the branch, and the branch prompt opens with it. When the repository of `ref` is not cloned, it
 -- offers to clone it and starts again from the clone. Each other error shows a toast.
 local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: IssueRef?)
-	resolve_sessions(cx, function(cx2)
+	Sessions.resolve_sessions(cx, function(cx2)
 		local nameWithOwner = if ref ~= nil then ref.repo else nil
-		local selected = issue_root(localRepos, root, nameWithOwner)
-		local function on_issue_error(cx3: WindowCx, err: CliError)
+		local selected = issue_root(State.localRepos, root, nameWithOwner)
+		local function on_issue_error(cx3: WindowCx, err: Types.CliError)
 			if err.code ~= "not_cloned" or nameWithOwner == nil then
-				toast_error(cx3, err)
+				Ui.toast_error(cx3, err)
 				return
 			end
-			choose(cx3, {
+			Ui.choose(cx3, {
 				placeholder = "Repository is not cloned",
 				items = {
 					{
 						id = "clone",
 						label = "Clone " .. nameWithOwner,
-						detail = short_path(tostring(err.path)),
+						detail = State.short_path(tostring(err.path)),
 						icon = "globe",
 					},
 				},
 			}, function(id, _cx4)
 				if id == "clone" then
-					cli_or_toast({ "clone", nameWithOwner }, function(clone: RootResult, cx5)
+					Cli.cli_or_toast({ "clone", nameWithOwner }, function(clone: Types.RootResult, cx5)
 						suggest_issue(cx5, clone.root, issue, ref)
 					end)
 				end
 			end)
 		end
 		if ref ~= nil and ref.kind == "pr" then
-			create(cx2, selected, { "--issue", issue }, "#" .. ref.number, "new", nil, on_issue_error)
+			Create.create(cx2, selected, { "--issue", issue }, "#" .. ref.number, "new", nil, on_issue_error)
 			return
 		end
 		local argv = { "create", "--issue", issue, "--no-tab", "--suggest" }
@@ -111,7 +94,7 @@ local function suggest_issue(cx: WindowCx, root: string?, issue: string, ref: Is
 			table.insert(argv, "--repo")
 			table.insert(argv, selected)
 		end
-		cli_or_else(argv, on_issue_error, function(res: SuggestedIssue, cx3)
+		Cli.cli_or_else(argv, on_issue_error, function(res: SuggestedIssue, cx3)
 			issue_branch(cx3, res.repo, issue, res.branch)
 		end)
 	end)
@@ -125,15 +108,13 @@ local MAX_ISSUE_TEXT = 200
 -- one that `issue-ref` fails to parse, opens the prompt with no value.
 local function from_issue(_cx: WindowCx, root: string?)
 	local function ask(cx2: WindowCx, value: string?)
-		prompt_text(
+		Ui.prompt_text(
 			cx2,
 			{ value = value, placeholder = "GitHub issue URL or #number", icon = "branch", action = "continue" },
-			function(issue, _cx3, err)
-				if err == nil and issue ~= nil and issue ~= "" then
-					issue_ref(issue, toast_error, function(parsed, cx4)
-						suggest_issue(cx4, root, issue, parsed)
-					end)
-				end
+			function(issue)
+				issue_ref(issue, Ui.toast_error, function(parsed, cx4)
+					suggest_issue(cx4, root, issue, parsed)
+				end)
 			end
 		)
 	end
@@ -155,16 +136,13 @@ local function from_issue(_cx: WindowCx, root: string?)
 end
 
 local function new_branch(cx: WindowCx, root: string, repoName: string, defaultBranch: string, typedName: string?)
-	prompt_text(cx, {
+	Ui.prompt_text(cx, {
 		value = typedName,
 		placeholder = "New branch from " .. defaultBranch .. " in " .. repoName,
 		icon = "branch",
 		action = "create",
-	}, function(text, cx2, err)
-		if err ~= nil or text == nil or text == "" then
-			return
-		end
-		create(cx2, root, { "--branch=" .. text, "--new" }, text, "new", function(cx3)
+	}, function(text, cx2)
+		Create.create(cx2, root, { "--branch=" .. text, "--new" }, text, "new", function(cx3)
 			new_branch(cx3, root, repoName, defaultBranch, text)
 		end)
 	end)

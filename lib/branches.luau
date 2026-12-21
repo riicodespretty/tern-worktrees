@@ -11,70 +11,48 @@ local Create = require("./create")
 local Targets = require("./targets")
 local Prompts = require("./prompts")
 
-local basename = Text.basename
-local fnv1a = Text.fnv1a
-local cwdOfPane = State.cwdOfPane
-local known_cwd = State.known_cwd
-local resolving = State.resolving
-local rootOfDir = State.rootOfDir
-local choose = Ui.choose
-local toast_error = Ui.toast_error
-local cli = Cli.cli
-local in_flight = Cli.in_flight
-local learn_roots = Sessions.learn_roots
-local create = Create.create
-local branch_picker_items = Targets.branch_picker_items
-local branch_targets = Targets.branch_targets
-local same_branch_picker_items = Targets.same_branch_picker_items
-local from_issue = Prompts.from_issue
-local new_branch = Prompts.new_branch
-
-type BranchesResult = Types.BranchesResult
-type CliError = Types.CliError
-type ResolveResult = Types.ResolveResult
-
 local function remember_cwd(pane: number, cwd: string?)
-	cwdOfPane[pane] = known_cwd(cwd)
+	State.cwdOfPane[pane] = State.known_cwd(cwd)
 end
 
 local function refresh_dir(cx: WindowCx, cwd: string?)
-	local dir = known_cwd(cwd)
+	local dir = State.known_cwd(cwd)
 	if dir == nil then
 		return
 	end
-	local root = rootOfDir[dir]
+	local root = State.rootOfDir[dir]
 	if root ~= nil then
 		if type(root) == "string" then
 			State.hooks.refresh_branches(cx, root)
 		end
 		return
 	end
-	if resolving[dir] then
+	if State.resolving[dir] then
 		return
 	end
-	resolving[dir] = true
-	cli({ "resolve", dir }, function(res: ResolveResult, err, cx2)
-		resolving[dir] = nil
+	State.resolving[dir] = true
+	Cli.cli({ "resolve", dir }, function(res: Types.ResolveResult, err, cx2)
+		State.resolving[dir] = nil
 		if err ~= nil then
 			return
 		end
-		learn_roots(res)
-		local found = rootOfDir[dir]
+		Sessions.learn_roots(res)
+		local found = State.rootOfDir[dir]
 		if type(found) == "string" then
 			State.hooks.refresh_branches(cx2, found)
 		end
 	end)
 end
 
-local refresh_branch_picker: (cx: WindowCx, root: string, shown: BranchesResult) -> ()
+local refresh_branch_picker: (cx: WindowCx, root: string, shown: Types.BranchesResult) -> ()
 
 -- Opens the picker of the branches, pull requests and worktrees of `root` in `res`.
-local function show_branch_picker(cx: WindowCx, root: string, res: BranchesResult)
+local function show_branch_picker(cx: WindowCx, root: string, res: Types.BranchesResult)
 	local repoName = tostring(res.name)
 	local defaultBranch = tostring(res.default)
-	local targets = branch_targets(res)
-	local items = branch_picker_items(defaultBranch, targets)
-	choose(
+	local targets = Targets.branch_targets(res)
+	local items = Targets.branch_picker_items(defaultBranch, targets)
+	Ui.choose(
 		cx,
 		{ placeholder = "Search branches in " .. repoName, icon = "branch", action = "open", items = items },
 		function(id, cx2)
@@ -82,17 +60,17 @@ local function show_branch_picker(cx: WindowCx, root: string, res: BranchesResul
 				return
 			end
 			if id == "new" then
-				new_branch(cx2, root, repoName, defaultBranch)
+				Prompts.new_branch(cx2, root, repoName, defaultBranch)
 			elseif id == "from-issue" then
-				from_issue(cx2, root)
+				Prompts.from_issue(cx2, root)
 			elseif id == "other" then
 				State.hooks.repo_picker(cx2)
 			elseif id == "refresh" then
 				refresh_branch_picker(cx2, root, res)
 			else
 				for _, target in ipairs(targets) do
-					if target.pickId == id then
-						create(cx2, root, target.createArgs, target.branch, target.checkout)
+					if target.item.id == id then
+						Create.create(cx2, root, target.createArgs, target.branch, target.checkout)
 						break
 					end
 				end
@@ -109,7 +87,7 @@ type BranchesRun = { startedAt: number, online: boolean, notify: boolean }
 -- `run` is the run in flight, and a lost run stays there until a request replaces it. `queued` is the one run after
 -- `run`. `openFor` is the press that waits for an online answer: a first open with no online answer, or `Refresh list`.
 type BranchesStore = {
-	answer: BranchesResult?,
+	answer: Types.BranchesResult?,
 	online: boolean,
 	networkAt: number?,
 	run: BranchesRun?,
@@ -122,7 +100,11 @@ local liveRowsOfRoot: { [string]: { [string]: true } } = {}
 
 -- The answer to keep after `res`: an offline answer keeps the pull requests and the default branch of `before`, and an
 -- online answer with `prsFailed` keeps the pull requests of `before`.
-local function keep_last_prs(before: BranchesResult?, res: BranchesResult, online: boolean): BranchesResult
+local function keep_last_prs(
+	before: Types.BranchesResult?,
+	res: Types.BranchesResult,
+	online: boolean
+): Types.BranchesResult
 	if before ~= nil and not online then
 		res.prs = before.prs
 		res.default = before.default
@@ -133,23 +115,19 @@ local function keep_last_prs(before: BranchesResult?, res: BranchesResult, onlin
 end
 
 local function store_of(root: string): BranchesStore
-	local existing = storeOfRoot[root]
-	if existing ~= nil then
-		return existing
-	end
-	local created: BranchesStore = { online = false }
-	storeOfRoot[root] = created
-	return created
+	local store: BranchesStore = storeOfRoot[root] or { online = false }
+	storeOfRoot[root] = store
+	return store
 end
 
 -- Registers the worktree rows of `root` from `res`: one for each pull request and each branch. A row of `root` that is
 -- not in `res` stops to show.
-local function register_rows(root: string, res: BranchesResult)
-	local name: string = if type(res.name) == "string" then res.name else basename(root)
-	local prefix = "wt-" .. fnv1a(root) .. "-"
+local function register_rows(root: string, res: Types.BranchesResult)
+	local name: string = if type(res.name) == "string" then res.name else Text.basename(root)
+	local prefix = "wt-" .. Text.fnv1a(root) .. "-"
 	local live: { [string]: true } = {}
-	for _, target in ipairs(branch_targets(res)) do
-		local id = prefix .. fnv1a(target.rowKey)
+	for _, target in ipairs(Targets.branch_targets(res)) do
+		local id = prefix .. Text.fnv1a(target.rowKey)
 		live[id] = true
 		tern.command({
 			id = id,
@@ -162,11 +140,11 @@ local function register_rows(root: string, res: BranchesResult)
 					return false
 				end
 				local focused = cx.session:focused()
-				local cwd = if focused ~= nil then cwdOfPane[focused] else nil
-				return cwd ~= nil and rootOfDir[cwd] == root
+				local cwd = if focused ~= nil then State.cwdOfPane[focused] else nil
+				return cwd ~= nil and State.rootOfDir[cwd] == root
 			end,
 			run = function(cx: WindowCx)
-				create(cx, root, target.createArgs, target.branch, target.checkout)
+				Create.create(cx, root, target.createArgs, target.branch, target.checkout)
 			end,
 		})
 	end
@@ -193,7 +171,13 @@ end
 
 -- Keeps the answer `res` of `run` in `store`, registers the worktree rows of `root` from it, opens the branch picker
 -- of the press that waits for an online answer when `run` has toasts, and shows the toasts of `run`.
-local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, run: BranchesRun, res: BranchesResult)
+local function apply_branches(
+	cx: WindowCx,
+	root: string,
+	store: BranchesStore,
+	run: BranchesRun,
+	res: Types.BranchesResult
+)
 	local hadOnline = store.online
 	local before = store.answer
 	local answer = keep_last_prs(before, res, run.online)
@@ -213,7 +197,7 @@ local function apply_branches(cx: WindowCx, root: string, store: BranchesStore, 
 	end
 	if before == nil or not hadOnline then
 		cx:toast("info", "Branches loaded")
-	elseif same_branch_picker_items(before, answer) then
+	elseif Targets.same_branch_picker_items(before, answer) then
 		cx:toast("info", "Branches refreshed: no changes")
 	else
 		cx:toast("info", if reopen then "Branches refreshed" else "Branches changed: select Refresh list")
@@ -222,7 +206,7 @@ end
 
 -- Shows the toasts of the failed `run`, and stops the wait of the press. After `Refresh list`, the picker opens again
 -- with the store answer.
-local function fail_branches(cx: WindowCx, root: string, store: BranchesStore, run: BranchesRun, err: CliError)
+local function fail_branches(cx: WindowCx, root: string, store: BranchesStore, run: BranchesRun, err: Types.CliError)
 	if not run.notify then
 		return
 	end
@@ -235,7 +219,7 @@ local function fail_branches(cx: WindowCx, root: string, store: BranchesStore, r
 			show_branch_picker(cx, root, answer)
 		end
 	else
-		toast_error(cx, err)
+		Ui.toast_error(cx, err)
 	end
 end
 
@@ -268,7 +252,7 @@ local function start_branches(cx: WindowCx, root: string, store: BranchesStore, 
 	if not run.online then
 		table.insert(args, "--offline")
 	end
-	cli(args, function(res: BranchesResult, err, cx2)
+	Cli.cli(args, function(res: Types.BranchesResult, err, cx2)
 		if store.run ~= run then
 			return
 		end
@@ -308,7 +292,7 @@ end
 local function request_branches(cx: WindowCx, root: string, online: boolean, notify: boolean)
 	local store = store_of(root)
 	local run = store.run
-	if run == nil or not in_flight(run.startedAt) then
+	if run == nil or not Cli.in_flight(run.startedAt) then
 		start_branches(cx, root, store, online, notify)
 	elseif notify and run.online and store.openFor == State.startCount then
 		if not run.notify then
@@ -332,10 +316,10 @@ end
 -- `Refresh list` in the branch picker of `root` that showed `shown`, the store answer then. When the store answer has
 -- other picker items now, the picker opens again with it and requests nothing. Else the press waits for the next
 -- online answer, and requests an online run with toasts.
-refresh_branch_picker = function(cx: WindowCx, root: string, shown: BranchesResult)
+refresh_branch_picker = function(cx: WindowCx, root: string, shown: Types.BranchesResult)
 	local store = store_of(root)
-	local latest = store.answer :: BranchesResult
-	if not same_branch_picker_items(shown, latest) then
+	local latest = store.answer :: Types.BranchesResult
+	if not Targets.same_branch_picker_items(shown, latest) then
 		show_branch_picker(cx, root, latest)
 		return
 	end
@@ -345,8 +329,10 @@ end
 
 -- Opens the branch picker of `root`. With an online answer in the store it shows that answer at once. Else the press
 -- waits for the next online answer, which opens the picker when this press is the latest press. Then it requests an
--- online `branches` with toasts, for this open or the next one.
+-- online `branches` with toasts, for this open or the next one. It also starts a `warm` of `root`, so that a `create`
+-- finds a ready worktree, and ignores its answer.
 local function branch_picker(cx: WindowCx, root: string)
+	Cli.cli({ "warm", "--repo", root }, function() end)
 	local store = store_of(root)
 	local answer = store.answer
 	if store.online and answer ~= nil then

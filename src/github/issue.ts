@@ -6,9 +6,9 @@ import {
   repoKey,
 } from "@/core/repo-ref/repo-ref.ts";
 import type { GithubRepoRef } from "@/core/repo-ref/repo-ref.ts";
-import { gitMust, gitRun, requireBranchName } from "@/git/git.ts";
+import { gitAt, requireBranchName } from "@/git/git.ts";
 import { requireRepoRoot } from "@/git/layout/layout.ts";
-import { clonePath, ghMust, readOrigin } from "@/github/github.ts";
+import { clonePath, gh, readOrigin } from "@/github/github.ts";
 import { checkoutsByBranch, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
@@ -72,17 +72,7 @@ export type IssueStart =
       warnings: string[];
     };
 
-const STOP_WORDS = new Set([
-  "a",
-  "an",
-  "and",
-  "for",
-  "in",
-  "of",
-  "on",
-  "the",
-  "to",
-]);
+const STOP_WORDS = new Set("a an and for in of on the to".split(" "));
 
 /**
  * The branch name of an issue: `fix/<number>-<words>` when the issue type is `Bug` or a label is in `fixLabels`, else `feat/<number>-<words>`.
@@ -190,15 +180,15 @@ const resolveIssue = async (
 };
 
 const readIssue = async (input: IssueInput) => {
-  const json = await ghMust(
+  const json = await gh.must([
     "issue",
     "view",
     input.number,
     "--repo",
     nameWithOwner(input.repo),
     "--json",
-    "number,title,labels,issueType,state"
-  );
+    "number,title,labels,issueType,state",
+  ]);
 
   // SAFETY: `gh issue view --json` prints the fields that its `--json` flag names.
   const view = JSON.parse(json) as IssueView;
@@ -217,13 +207,12 @@ const issueBranches = async (
   root: string,
   checkouts: readonly OvnfsCheckout[]
 ) => {
-  const output = await gitMust(
-    root,
+  const output = await gitAt(root).must([
     "for-each-ref",
     "--format=%(refname)",
     "refs/heads",
-    "refs/remotes/origin"
-  );
+    "refs/remotes/origin",
+  ]);
 
   const refs = output
     .split("\n")
@@ -253,12 +242,11 @@ const namesIssue = (ternIssue: string, input: IssueInput) => {
 };
 
 const ternIssueOf = async (dir: string, branch: string) => {
-  const result = await gitRun(
-    dir,
+  const result = await gitAt(dir).run([
     "config",
     "--get",
-    `branch.${branch}.ternIssue`
-  );
+    `branch.${branch}.ternIssue`,
+  ]);
 
   if (result.status === 1) {
     return null;
@@ -339,19 +327,12 @@ export const chooseIssueBranch = async (
     config.issueBranch.fixLabels
   );
 
-  const suffixed = Array.from(
-    { length: folders.size },
-    (_, index) => `${base}-${index + 2}`
-  );
-
   let branch = base;
+  let suffix = 1;
 
-  for (const next of suffixed) {
-    if (!folders.has(branch)) {
-      break;
-    }
-
-    branch = next;
+  while (folders.has(branch)) {
+    suffix += 1;
+    branch = `${base}-${suffix}`;
   }
 
   return { branch, isNew: true };
@@ -371,7 +352,7 @@ export const recordIssue = async (
   branch: string
 ) => {
   const { created } = source.issue;
-  await gitMust(dir, "config", `branch.${branch}.ternIssue`, created.url);
+  await gitAt(dir).must(["config", `branch.${branch}.ternIssue`, created.url]);
 
   return { issue: created };
 };

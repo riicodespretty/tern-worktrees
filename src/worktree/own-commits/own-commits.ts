@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { allDone } from "@/core/proc/proc.ts";
 import {
   commitsOffRemotes,
   heldCommits,
@@ -15,24 +16,28 @@ import {
 import { filesAt } from "@/worktree/own-commits/same-file.ts";
 
 /**
- * The files in each submodule folder of `dir` that is not initialized. A submodule entry of the index of `dir`, or of an initialized
+ * The files in each submodule folder of `dir` that is not initialized. A submodule entry of the index of `dir` (`links`), or of an initialized
  * submodule, names such a folder.
  *
  * @param dir - The folder of the worktree.
  * @param subs - The initialized submodules of `dir`, relative to `dir`.
+ * @param links - The submodule entries of the index of `dir`.
  * @returns The files, relative to `dir`.
  */
-export const uninitializedFiles = async (dir: string, subs: string[]) => {
+export const uninitializedFiles = async (
+  dir: string,
+  subs: string[],
+  links: string[]
+) => {
   const linksIn = async (sub: string) => {
-    const links = await gitlinks(path.join(dir, sub));
+    const found = await gitlinks(path.join(dir, sub));
 
-    return links.map((link) => path.posix.join(sub, link));
+    return found.map((link) => path.posix.join(sub, link));
   };
 
-  const links = await Promise.all(["", ...subs].map(linksIn));
+  const nested = await Promise.all(subs.map(linksIn));
 
-  return links
-    .flat()
+  return [...links, ...nested.flat()]
     .filter((link) => !subs.includes(link))
     .flatMap((link) => filesAt(dir, link));
 };
@@ -86,31 +91,27 @@ export const retainedCommits = (subs: string[], main: string) => {
   return retained;
 };
 
-/** The `unpushed <commit>` and `stash <commit>` entries of a checkout alone, and `fetched`, false when the fetch of `origin` failed. */
-export interface OwnCommits {
-  entries: string[];
-  fetched: boolean;
-}
-
 /**
- * Fetches `origin` in the checkout at `dir` with `--prune`, then gives the commits and stash entries that only the checkout holds.
- * A commit that `main` holds does not count.
- *
- * @param dir - The folder of the checkout.
- * @param main - The folder of the main checkout of `dir`.
- * @returns The entries of the checkout alone, and if the fetch did not fail.
+ * Fetches `origin` in the checkout at `dir` with `--prune` when `online`, then gives the commits and stash entries that only the checkout
+ * holds, and the `fetch failed:` warning of the fetch, else null. A commit that `main` holds does not count. A commit that only a remote branch
+ * held before the fetch counts when `origin` no longer holds it. The reads before the fetch start before `main` is known. The fetch waits for it.
  */
-export const ownCommitsIn = async (dir: string, main: string) => {
-  const tips = await remoteTips(dir);
-  const fetchWarning = await fetchOrigin(dir, true);
-
-  const [commits, stashes] = await Promise.all([
-    commitsOffRemotes(dir, tips),
+export const ownCommitsIn = async (
+  dir: string,
+  main: string | Promise<string>,
+  online = true
+) => {
+  const [tips, stashes, root] = await allDone([
+    remoteTips(dir),
     stashCommits(dir),
+    main,
   ]);
 
+  const fetchWarning = online ? await fetchOrigin(dir, true) : null;
+  const commits = await commitsOffRemotes(dir, tips);
+
   const held = await heldCommits(
-    main,
+    root,
     [...commits, ...stashes].map((commit) => commit.hash)
   );
 
@@ -128,6 +129,6 @@ export const ownCommitsIn = async (dir: string, main: string) => {
 
   return {
     entries: [...own("unpushed", commits), ...own("stash", stashes)],
-    fetched: fetchWarning === null,
+    fetchWarning,
   };
 };

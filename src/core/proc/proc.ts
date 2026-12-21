@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { accessSync, constants, readlinkSync, statSync } from "node:fs";
+import path from "node:path";
 import { finished } from "node:stream/promises";
 
 /** The error codes the CLI reports in its error envelope. */
@@ -19,21 +21,15 @@ export type ErrorCode =
   | "ovnfs_failed"
   | "tern_failed";
 
-/** The added fields of the error envelope: a text, for example the conflicting path, a list of texts, for example the changed files, or a list of records, for example the busy blocks. */
-export type ErrorExtra = Record<string, string | string[] | readonly object[]>;
+/** The added fields of the error envelope: a text, a list of texts, or a list of records. */
+type ErrorExtra = Record<string, string | string[] | readonly object[]>;
 
 /** A failure that the CLI reports with a code, a message and added fields. */
 export class CliError extends Error {
   readonly code: ErrorCode;
   readonly extra: ErrorExtra;
 
-  /**
-   * Makes a failure with a code, a message and added fields.
-   *
-   * @param code - The error code of the envelope.
-   * @param message - The text that tells what failed.
-   * @param extra - The added fields of the envelope.
-   */
+  /** Makes a failure with a code, a message and added fields. */
   constructor(code: ErrorCode, message: string, extra: ErrorExtra = {}) {
     super(message);
     this.name = "CliError";
@@ -42,13 +38,157 @@ export class CliError extends Error {
   }
 }
 
-/**
- * A {@link CliError} with the code `bad_args` and `message`.
- *
- * @param message - The text that tells the problem with the arguments.
- * @returns A `CliError` with the code `bad_args` and the given message.
- */
+/** A {@link CliError} with the code `bad_args`. */
 export const badArgs = (message: string) => new CliError("bad_args", message);
+
+/** The value of `action`, or `fallback` with the warning `<label>: <message>` in `warnings` when it throws a {@link CliError}. */
+export const warnOnCliError = async <T>(
+  warnings: string[],
+  label: string,
+  fallback: T,
+  action: () => Promise<T>
+) => {
+  try {
+    return await action();
+  } catch (error) {
+    if (!(error instanceof CliError)) {
+      throw error;
+    }
+
+    warnings.push(`${label}: ${error.message}`);
+
+    return fallback;
+  }
+};
+
+/**
+ * The values of `promises`, like `Promise.all`, but it waits for each promise to settle before it throws the first rejection in list
+ * order, so that no process that one of them started outlives the call.
+ */
+export const allDone = async <const T extends readonly unknown[] | []>(
+  promises: T
+) => {
+  await Promise.allSettled(promises);
+
+  const values: { -readonly [K in keyof T]: Awaited<T[K]> } =
+    await Promise.all(promises);
+
+  return values;
+};
+
+/** Tells if `value` is a string. */
+export const isString = (value: unknown): value is string =>
+  typeof value === "string";
+
+/** Tells if `value` is an array of strings. */
+export const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(isString);
+
+/** Tells if `value` is a JSON object: not null and not an array. */
+export const isJsonObject = (value: unknown): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Tells if `file` is a regular file, or a link to one, that the user can run. */
+export const isExecutableFile = (file: string) => {
+  try {
+    accessSync(file, constants.X_OK);
+
+    return statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** What {@link gitProgram} reads on the disk: if a file is an executable file, and the target of a symbolic link or null. */
+export interface DiskReader {
+  isExecutable: (file: string) => boolean;
+  readLink: (file: string) => string | null;
+}
+
+const XCRUN_GIT = "/usr/bin/git";
+const XCODE_SELECT_LINK = "/var/db/xcode_select_link";
+
+const DEFAULT_DEVELOPER_DIRS = [
+  "/Applications/Xcode.app/Contents/Developer",
+  "/Library/Developer/CommandLineTools",
+];
+
+const gitOnPath = (pathVar: string | undefined, disk: DiskReader) => {
+  if (pathVar === undefined) {
+    return null;
+  }
+
+  for (const dir of pathVar.split(path.delimiter)) {
+    if (!path.isAbsolute(dir)) {
+      return null;
+    }
+
+    const file = path.join(dir, "git");
+
+    if (disk.isExecutable(file)) {
+      return file;
+    }
+  }
+
+  return null;
+};
+
+const developerDirs = (env: NodeJS.ProcessEnv, disk: DiskReader) => {
+  if (env.DEVELOPER_DIR !== undefined && env.DEVELOPER_DIR !== "") {
+    return [env.DEVELOPER_DIR];
+  }
+
+  const selected = disk.readLink(XCODE_SELECT_LINK);
+
+  return selected === null
+    ? DEFAULT_DEVELOPER_DIRS
+    : [path.resolve(path.dirname(XCODE_SELECT_LINK), selected)];
+};
+
+/**
+ * The git to start. On macOS, when `PATH` gives the shim `/usr/bin/git` with no relative folder before it, it is the git of the
+ * developer folder that the shim runs, which starts 3 times faster. The folder is the one `xcode-select` uses: `$DEVELOPER_DIR` alone,
+ * else the target of `/var/db/xcode_select_link` alone, else the first of {@link DEFAULT_DEVELOPER_DIRS} with a git. Else, or when that
+ * folder has no git, it is `git`, which the shim then runs or fails as before.
+ */
+export const gitProgram = (
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  disk: DiskReader
+) => {
+  if (gitOnPath(env.PATH, disk) !== XCRUN_GIT || platform !== "darwin") {
+    return "git";
+  }
+
+  return (
+    developerDirs(env, disk)
+      .map((dir) => path.join(dir, "usr", "bin", "git"))
+      .find(disk.isExecutable) ?? "git"
+  );
+};
+
+const DISK: DiskReader = {
+  isExecutable: isExecutableFile,
+  readLink: (file) => {
+    try {
+      return readlinkSync(file);
+    } catch {
+      return null;
+    }
+  },
+};
+
+let chosenGit: { key: string; program: string } | undefined;
+
+const gitFor = (env: NodeJS.ProcessEnv) => {
+  const key = `${env.PATH}\0${env.DEVELOPER_DIR}`;
+
+  if (chosenGit?.key !== key) {
+    chosenGit = { key, program: gitProgram(process.platform, env, DISK) };
+  }
+
+  return chosenGit.program;
+};
 
 /** The exit status and output of a completed process. */
 export interface RunResult {
@@ -64,21 +204,50 @@ export interface RunOptions {
   input?: string;
 }
 
-/**
- * Runs `argv`, waits for it to exit, and returns its output. The process reads `opts.input` on its standard input, then end of file. A process that exits
- * before it reads all of `opts.input` gives its exit status, not the error of the write.
- * A command that fails to start gives status 127 with the spawn error in `stderr`. A command that a signal stops gives status 1.
- *
- * @param argv - The command and its arguments.
- * @param opts - The folder where the process runs, the added env vars, and the text for its standard input.
- * @returns The exit status, standard output and standard error of the process.
- */
-export const run = async (argv: string[], opts: RunOptions = {}) => {
-  const [command, ...args] = argv;
+let ending: AbortSignal | undefined;
 
-  const child = spawn(command, args, {
+/**
+ * Makes each process that {@link run} starts after this call end with SIGTERM when `signal` aborts, so a long-lived caller can end the
+ * processes that it waits for. A {@link detach} process does not end.
+ */
+export const endWhen = (signal: AbortSignal) => {
+  ending = signal;
+};
+
+const MAX_PROCESSES = 8;
+const waiting: EventTarget[] = [];
+let running = 0;
+
+const acquire = async () => {
+  if (running < MAX_PROCESSES) {
+    running += 1;
+
+    return;
+  }
+
+  const slot = new EventTarget();
+  waiting.push(slot);
+  await once(slot, "free");
+};
+
+const release = () => {
+  const slot = waiting.shift();
+
+  if (slot) {
+    slot.dispatchEvent(new Event("free"));
+  } else {
+    running -= 1;
+  }
+};
+
+const collect = async (argv: string[], opts: RunOptions) => {
+  const [command, ...args] = argv;
+  const env = { ...process.env, ...opts.env };
+
+  const child = spawn(command === "git" ? gitFor(env) : command, args, {
     cwd: opts.cwd,
-    env: { ...process.env, ...opts.env },
+    signal: ending,
+    env,
   });
 
   const stdout: Buffer[] = [];
@@ -89,7 +258,7 @@ export const run = async (argv: string[], opts: RunOptions = {}) => {
   child.stderr.on("data", (chunk: Buffer) => {
     stderr.push(chunk);
   });
-  // oxlint-disable-next-line no-empty-function -- The exit status of the process tells the result, not a write to a process that exited.
+  // oxlint-disable-next-line no-empty-function -- the exit status tells the result, not a write to a process that exited.
   const stdinDone = finished(child.stdin).catch(() => {});
   child.stdin.end(opts.input);
 
@@ -107,13 +276,21 @@ export const run = async (argv: string[], opts: RunOptions = {}) => {
 };
 
 /**
- * Runs `argv` and returns its `stdout`, or throws a `CliError` with `code` when it exits with a status other than 0.
- *
- * @param argv - The command and its arguments.
- * @param code - The error code of the `CliError` when the command fails.
- * @param opts - The folder where the process runs, the added env vars, and the text for its standard input.
- * @returns The standard output of the command.
+ * Runs `argv` when fewer than 8 processes of this module run, and gives its output. A start failure, or an end through {@link endWhen},
+ * is status 127, and a signal is status 1.
+ * The program `git` runs as {@link gitProgram} gives it.
  */
+export const run = async (argv: string[], opts: RunOptions = {}) => {
+  await acquire();
+
+  try {
+    return await collect(argv, opts);
+  } finally {
+    release();
+  }
+};
+
+/** Runs `argv` and gives its `stdout`, or throws `code` with its `stderr` without the end spaces when it exits with a status other than 0. */
 export const must = async (
   argv: string[],
   code: ErrorCode,
@@ -129,4 +306,23 @@ export const must = async (
   }
 
   return result.stdout;
+};
+
+/** The {@link run}, {@link must} and success test of `program`, whose failure is `code`. */
+export const tool = (program: string, code: ErrorCode) => ({
+  must: async (args: string[], opts?: RunOptions) =>
+    await must([program, ...args], code, opts),
+  ok: async (args: string[], opts?: RunOptions) => {
+    const result = await run([program, ...args], opts);
+
+    return result.status === 0;
+  },
+  run: async (args: string[], opts?: RunOptions) =>
+    await run([program, ...args], opts),
+});
+
+/** Starts `argv` in its own process group with no standard streams, and does not wait for it. */
+export const detach = (argv: string[]) => {
+  const [command, ...args] = argv;
+  spawn(command, args, { detached: true, stdio: "ignore" }).unref();
 };

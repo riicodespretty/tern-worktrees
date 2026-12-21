@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { makeTernWtHome } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
-import { gitMust, gitRun } from "@/git/git.ts";
+import { gitAt } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
 import type { Worktree } from "@/git/worktrees/worktrees.ts";
 import { guardWorkToLose } from "@/worktree/work-to-lose.ts";
@@ -19,12 +19,6 @@ export interface RelocateSite {
 export interface RelocateTarget {
   branch: string;
   path: string;
-}
-
-/** What a relocation gives: the hard-to-rebuild files that a rebuild copied into the worktree, and the warnings of the relocation. */
-export interface Relocated {
-  carried: string[];
-  warnings: string[];
 }
 
 interface Carry {
@@ -99,13 +93,12 @@ const moveOrClear = async (
   target: RelocateTarget,
   existing: Worktree
 ) => {
-  const moved = await gitRun(
-    site.root,
+  const moved = await gitAt(site.root).run([
     "worktree",
     "move",
     existing.path,
-    target.path
-  );
+    target.path,
+  ]);
 
   if (moved.status === 0) {
     return null;
@@ -113,7 +106,6 @@ const moveOrClear = async (
 
   const files = await guardWorkToLose(
     existing.path,
-    "recreating",
     site.root,
     site.rebuildable
   );
@@ -125,38 +117,18 @@ const moveOrClear = async (
 
   await afterStaging(carry, async () => {
     copyAll(existing.path, carry.staging, carry.files);
-    await gitMust(
-      site.root,
+    await gitAt(site.root).must([
       "worktree",
       "remove",
       "--force",
       "--force",
-      existing.path
-    );
+      existing.path,
+    ]);
   });
   const [refusal] = moved.stderr.split("\n");
 
   return { carry, refusal };
 };
-
-const rebuild = async (
-  site: RelocateSite,
-  target: RelocateTarget,
-  cleared: Cleared,
-  addAgain: () => Promise<void>
-) =>
-  await afterStaging(cleared.carry, async () => {
-    await addAgain();
-
-    const warnings = [
-      `recreated: git worktree move refused (${cleared.refusal})`,
-      ...(await updateSubmodules(site.root, target.path)),
-    ];
-
-    const carried = unstage(cleared.carry, target.path, warnings);
-
-    return { carried, warnings };
-  });
 
 /**
  * Moves the worktree `existing` to the path of `target`, or rebuilds it there when git refuses the move: it stages the hard-to-rebuild files,
@@ -184,7 +156,7 @@ export const relocate = async (
   const lockReason = existing.locked;
 
   if (lockReason !== null) {
-    await gitMust(site.root, "worktree", "unlock", existing.path);
+    await gitAt(site.root).must(["worktree", "unlock", existing.path]);
   }
 
   let cleared: Cleared | null;
@@ -193,14 +165,13 @@ export const relocate = async (
     cleared = await moveOrClear(site, target, existing);
   } catch (error) {
     if (lockReason !== null) {
-      await gitMust(
-        site.root,
+      await gitAt(site.root).must([
         "worktree",
         "lock",
         "--reason",
         lockReason,
-        existing.path
-      );
+        existing.path,
+      ]);
     }
 
     throw error;
@@ -213,5 +184,18 @@ export const relocate = async (
     };
   }
 
-  return await rebuild(site, target, cleared, addAgain);
+  const { carry, refusal } = cleared;
+
+  return await afterStaging(carry, async () => {
+    await addAgain();
+
+    const warnings = [
+      `recreated: git worktree move refused (${refusal})`,
+      ...(await updateSubmodules(site.root, target.path)),
+    ];
+
+    const carried = unstage(carry, target.path, warnings);
+
+    return { carried, warnings };
+  });
 };

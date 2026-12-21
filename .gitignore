@@ -5,3 +5,7 @@ node_modules
 .stryker-tmp/
 .vite-hooks/_
 .vitest/
+/types/
+/styles/*
+!/styles/Simplify/
+!/styles/config/

@@ -1,404 +1,489 @@
-import { existsSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
+import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
 import {
-  contract,
-  ghDefaultBranchFixture,
-  ghFixture,
-  git,
-  logGitCalls,
-  managedPath,
-  prepareRepos,
-  readLog,
-  tempDir,
-  ternLog,
-  useGithubOrigin,
-  writeTernLs,
-} from "@test/sandbox.test-utils.ts";
-import type { RepoFixture, Sandbox } from "@test/sandbox.test-utils.ts";
+  background,
+  failGit,
+  fakeTool,
+  settle,
+  spawned,
+} from "@test/harness/tools.ts";
+import { describe, expect, it, vi } from "vite-plus/test";
+
 import {
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vite-plus/test";
+  BRANCH,
+  failed,
+  gitCalls,
+  gitVerbs,
+  notMerged,
+  useWorktrees,
+} from "@/commands/remove/test/linked.fixture.ts";
+import type { Override } from "@/commands/remove/test/linked.fixture.ts";
 
-import { cliJson } from "@/cli/test/cli.test-utils.ts";
-import { run } from "@/commands/remove/remove.ts";
-import {
-  addFeature,
-  addManaged,
-  setTeardown,
-  setUpRemoval,
-} from "@/commands/remove/test/remove.test-utils.ts";
-import { gitSucceeds } from "@/git/git.ts";
+const leave = async () => await Promise.resolve("");
 
-let sandbox: Sandbox;
-let repo: RepoFixture;
+describe("remove of a linked worktree", () => {
+  const repo = useRepo("origin");
 
-const hasBranch = async (branch: string) =>
-  await gitSucceeds(
-    repo.dir,
-    "rev-parse",
-    "--verify",
-    "--quiet",
-    `refs/heads/${branch}`
-  );
+  const { add, commitIn, hasBranch, listed, removed, root, trash, wt } =
+    useWorktrees(repo);
 
-const addUnmerged = async () => {
-  const dir = await addFeature();
-  await git(dir, "commit", "--quiet", "--allow-empty", "-m", "wip");
+  const remove = async (...args: string[]) => {
+    const run = await repo.cli("remove", ...args, "--keep-tab");
 
-  return dir;
-};
+    return run.json;
+  };
 
-const fakeMergedPrs = (headRefOids: string[]) => {
-  ghFixture(
-    [
-      "pr",
-      "list",
-      "--repo",
-      "virtusize/aoyama",
-      "--head=feature/x",
-      "--state",
-      "merged",
-      "--json",
-      "headRefOid",
-    ],
-    JSON.stringify(headRefOids.map((headRefOid) => ({ headRefOid })))
-  );
-};
+  it("moves a merged worktree to the trash with no network, deletes its branch, and leaves the folder to the background", async () => {
+    const dir = await add();
+    const removal = await remove(dir);
+    const [entry] = readdirSync(trash());
+    const worktrees = await listed();
 
-describe("remove command", () => {
-  beforeAll(prepareRepos);
-
-  beforeEach(async () => {
-    ({ repo, sandbox } = await setUpRemoval());
-  });
-
-  describe("arguments", () => {
-    it.each([[[]], [["a", "b"]]])("rejects %j", async (args) => {
-      await expect(run(args)).rejects.toMatchObject({
-        code: "bad_args",
-        message: "remove needs one <path>",
-      });
-    });
-
-    it("rejects unknown options", async () => {
-      await expect(run(["--nope", "x"])).rejects.toMatchObject({
-        code: "ERR_PARSE_ARGS_UNKNOWN_OPTION",
-      });
-      await expect(run(["--nope", "x"])).rejects.toThrow(/'--nope'/u);
-    });
-
-    it("rejects a path outside the worktree root", async () => {
-      const outside = path.join(tempDir("outside"), "x");
-      await expect(run([outside])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${outside} is not under ${path.join(sandbox.wtHome, "worktrees")}`,
-      });
-    });
-
-    it("rejects a dir under the root that is not in a repo", async () => {
-      const plain = managedPath("plain");
-      mkdirSync(plain, { recursive: true });
-      await expect(run([plain])).rejects.toMatchObject({
-        code: "not_a_repo",
-        message: `${plain} is not in a git repository`,
-      });
-    });
-
-    it("rejects a path under the root that does not exist", async () => {
-      const missing = managedPath("missing");
-      await expect(run([missing])).rejects.toMatchObject({
-        code: "not_a_repo",
-        message: `${missing} is not in a git repository`,
-      });
-    });
-
-    it("rejects a dir inside a worktree", async () => {
-      const dir = await addFeature();
-      const inner = path.join(dir, "src");
-      mkdirSync(inner);
-      await expect(run([inner, "--force"])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${inner} is not the top directory of a linked worktree of ${repo.dir}`,
-      });
-      expect(existsSync(inner)).toBeTruthy();
-    });
-
-    it("rejects a main checkout under the root", async () => {
-      const clone = managedPath("clone");
-      await git(repo.dir, "clone", "--quiet", repo.origin, clone);
-      await expect(run([clone, "--force"])).rejects.toMatchObject({
-        code: "not_managed",
-        message: `${clone} is not the top directory of a linked worktree of ${clone}`,
-      });
-      expect(existsSync(clone)).toBeTruthy();
-    });
-
-    it("fails on an invalid options file before it removes anything", async () => {
-      const dir = await addFeature();
-      setTeardown("all");
-      await expect(run([dir])).rejects.toMatchObject({
-        code: "config_invalid",
-      });
-      expect(existsSync(dir)).toBeTruthy();
-    });
-  });
-
-  describe("teardown policy", () => {
-    it("deletes a branch that origin/main holds, and closes the tabs in the worktree", async () => {
-      const dir = await addFeature();
-      writeTernLs({ work: [repo.dir, dir, path.join(dir, "src")] });
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-deleted", { repo: repo.dir, worktree: dir })
-      );
-      expect(existsSync(dir)).toBeFalsy();
-      await expect(hasBranch("feature/x")).resolves.toBeFalsy();
-      expect(ternLog().toSorted()).toStrictEqual([
-        "close 2 --json",
-        "close 3 --json",
-        "ls --json",
-        "process 2 --json",
-        "process 3 --json",
-      ]);
-    });
-
-    it("keeps an unmerged branch", async () => {
-      const dir = await addUnmerged();
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: ["kept local branch feature/x: not merged"],
-      });
-      expect(existsSync(dir)).toBeFalsy();
-      await expect(hasBranch("feature/x")).resolves.toBeTruthy();
-    });
-
-    it("warns when the fetch fails and still checks origin/main", async () => {
-      const dir = await addFeature();
-      await git(
-        repo.dir,
+    expect({
+      entry: existsSync(path.join(trash(), entry, "README.md")),
+      gone: existsSync(dir),
+      listed: worktrees.length,
+      result: removal,
+      sweeps: background().flat().join(" ").split("--git-dir").length - 1,
+      verbs: gitVerbs(),
+    }).toStrictEqual({
+      entry: true,
+      gone: false,
+      listed: 2,
+      result: removed(),
+      sweeps: 1,
+      verbs: [
+        "branch",
+        "ls-files",
+        "ls-files",
+        "ls-files",
+        "merge-base",
         "remote",
-        "set-url",
-        "origin",
-        path.join(tempDir("gone"), "missing.git")
-      );
-      const result = await run([dir]);
-      expect(result.branchDeleted).toBeTruthy();
-      expect(result.branchKept).toBeNull();
-      expect(result.warnings).toHaveLength(1);
-      expect(result.warnings[0]).toMatch(
-        /^fetch failed: fatal: .*missing\.git.*\S$/su
-      );
-    });
-
-    it("fetches without pruning the tracking branches that origin deleted", async () => {
-      const dir = await addFeature();
-      await repo.pushBranch("gone");
-      await git(repo.dir, "fetch", "--quiet", "origin");
-      await git(repo.origin, "branch", "--quiet", "-D", "gone");
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: true,
-        branchKept: null,
-        warnings: [],
-      });
-      await expect(
-        git(
-          repo.dir,
-          "for-each-ref",
-          "--format=%(refname)",
-          "refs/remotes/origin/gone"
-        )
-      ).resolves.toBe("refs/remotes/origin/gone\n");
-    });
-
-    it("deletes a squash-merged branch whose tip a merged pull request holds", async () => {
-      await useGithubOrigin();
-      const dir = await addUnmerged();
-      const tip = await git(dir, "rev-parse", "HEAD");
-      fakeMergedPrs(["0000000000000000000000000000000000000000", tip.trim()]);
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: true,
-        branchKept: null,
-        warnings: [],
-      });
-      await expect(hasBranch("feature/x")).resolves.toBeFalsy();
-    });
-
-    it("keeps a branch with commits after its merged pull request", async () => {
-      await useGithubOrigin();
-      const dir = await addUnmerged();
-      const merged = await git(dir, "rev-parse", "HEAD");
-      fakeMergedPrs([merged.trim()]);
-      await git(
-        dir,
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "follow-up after the merge"
-      );
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: ["kept local branch feature/x: not merged"],
-      });
-      await expect(hasBranch("feature/x")).resolves.toBeTruthy();
-    });
-
-    it("keeps a branch without a merged pull request", async () => {
-      await useGithubOrigin();
-      fakeMergedPrs([]);
-      const dir = await addUnmerged();
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: ["kept local branch feature/x: not merged"],
-      });
-    });
-
-    it("deletes a branch that shares its name with a tag", async () => {
-      setTeardown("worktree+branch");
-      await git(repo.dir, "tag", "v1", "main");
-      const dir = managedPath("v1");
-      await git(
-        repo.dir,
+        "rev-parse",
+        "rev-parse",
+        "status",
+        "status",
+        "symbolic-ref",
+        "update-ref",
         "worktree",
-        "add",
-        "--quiet",
-        "-b",
-        "v1",
-        dir,
-        "main"
-      );
-      await expect(run([dir])).resolves.toMatchObject({
-        branch: "v1",
-        branchDeleted: true,
-        branchKept: null,
-        warnings: [],
-      });
-      await expect(hasBranch("v1")).resolves.toBeFalsy();
+      ],
     });
 
-    it("keeps the branch when gh fails, and gives the kept branch first", async () => {
-      await useGithubOrigin();
-      const dir = await addUnmerged();
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: [
-          "kept local branch feature/x: not merged",
-          "merged PR check failed: fake gh: no fixture",
+    await settle();
+
+    expect({
+      listed: await listed(),
+      trash: readdirSync(trash()),
+    }).toStrictEqual({
+      listed: [`worktree ${repo.root}`],
+      trash: [],
+    });
+  });
+
+  it("keeps a branch that is not merged after one fetch, and deletes one that the fetch shows merged", async () => {
+    const dir = await add();
+    const tip = await commitIn(dir);
+    const old = await repo.git("rev-parse", "origin/main");
+    await repo.git("push", "-q", "origin", `${tip}:refs/heads/main`);
+    await repo.git("update-ref", "refs/remotes/origin/main", old.trim());
+    await repo.git("update-ref", "refs/remotes/origin/stale", old.trim());
+    await expect(remove(dir)).resolves.toMatchObject(removed());
+    expect(gitCalls("fetch")).toHaveLength(1);
+
+    await repo.git("worktree", "add", "-q", "-b", BRANCH, wt());
+    await commitIn(wt(), "more");
+    await expect(remove(wt())).resolves.toMatchObject(removed(notMerged()));
+    await expect(hasBranch()).resolves.toBeTruthy();
+    await expect(
+      repo.git("rev-parse", "--verify", "-q", "refs/remotes/origin/stale")
+    ).resolves.toBe(`${old.trim()}\n`);
+  });
+
+  it("keeps the local merge check when the fetch fails, with its warning", async () => {
+    const dir = await add();
+    await commitIn(dir);
+    failGit((args) => args.includes("fetch"), "fatal: offline\n");
+    await expect(remove(dir)).resolves.toStrictEqual(
+      removed(notMerged("fetch failed: fatal: offline"))
+    );
+    expect(gitCalls("merge-base")).toHaveLength(1);
+  });
+
+  it("moves a worktree with a detached HEAD to the trash, and keeps every branch", async () => {
+    await repo.git("worktree", "add", "-q", "--detach", wt());
+    const result = await remove(wt());
+
+    expect({ result, trash: readdirSync(trash()).length }).toStrictEqual({
+      result: contract("remove-detached", { repo: repo.root, worktree: wt() }),
+      trash: 1,
+    });
+  });
+
+  it("removes the real worktree for a symbolic link to it", async () => {
+    const dir = await add();
+    symlinkSync(dir, wt("alias"));
+    await expect(remove(wt("alias"))).resolves.toStrictEqual(removed());
+    expect(existsSync(dir)).toBeFalsy();
+  });
+
+  it.each([
+    [
+      "a merged pull request holds the tip",
+      (tip: string) => ({ stdout: JSON.stringify([{ headRefOid: tip }]) }),
+      {},
+    ],
+    ["no merged pull request holds it", () => ({ stdout: "[]" }), notMerged()],
+    [
+      "gh fails",
+      () => ({ status: 1, stderr: "gh down\n" }),
+      notMerged("merged PR check failed: gh down"),
+    ],
+  ])(
+    "asks gh and the fetch at the same time when %s",
+    async (_name, answer, over) => {
+      await useGithubOrigin(repo);
+      const dir = await add();
+      const tip = await commitIn(dir);
+      const gh = fakeTool("gh", () => answer(tip));
+      await expect(remove(dir)).resolves.toStrictEqual(removed(over));
+      expect(gh.calls).toStrictEqual([
+        [
+          "pr",
+          "list",
+          "--repo",
+          "me/repo",
+          `--head=${BRANCH}`,
+          "--state",
+          "merged",
+          "--json",
+          "headRefOid",
         ],
-      });
-    });
+      ]);
+    }
+  );
 
-    it("keeps the branch when the default branch is unknown", async () => {
-      await useGithubOrigin();
-      await git(repo.dir, "remote", "set-head", "origin", "--delete");
-      await git(repo.dir, "config", "remote.origin.followRemoteHEAD", "never");
-      const dir = await addFeature();
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-kept-not-merged", { repo: repo.dir, worktree: dir })
+  it("keeps the branch with each warning when the fetch fails and the default branch is unknown", async () => {
+    await useGithubOrigin(repo);
+    await repo.git("remote", "set-head", "origin", "-d");
+    const dir = await add();
+    failGit((args) => args.includes("fetch"), "fatal: offline\n");
+    fakeTool("gh", () => ({ status: 1, stderr: "gh down\n" }));
+
+    await expect(remove(dir)).resolves.toStrictEqual(
+      removed(
+        notMerged("fetch failed: fatal: offline", "merge check failed: gh down")
+      )
+    );
+  });
+
+  it.each([
+    ["worktree", "remove-kept-policy", true, []],
+    ["worktree+branch", null, false, ["--verify"]],
+  ])(
+    "applies the policy %s with no merge check, and reads the branch tip only to delete it",
+    async (teardown, fixture, kept, reads) => {
+      repo.config({ teardown });
+      const dir = await add();
+      await commitIn(dir);
+      await expect(remove(dir)).resolves.toStrictEqual(
+        fixture === null
+          ? removed()
+          : contract(fixture, { repo: repo.root, worktree: dir })
       );
-      await expect(hasBranch("feature/x")).resolves.toBeTruthy();
-    });
+      await expect(hasBranch()).resolves.toBe(kept);
+      expect(
+        ["merge-base", "symbolic-ref", "--verify"].filter(
+          (word) => gitCalls(word).length > 0
+        )
+      ).toStrictEqual(reads);
+    }
+  );
 
-    it("keeps the branch under the worktree policy", async () => {
-      setTeardown("worktree");
-      const dir = await addFeature();
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-kept-policy", { repo: repo.dir, worktree: dir })
+  const moveRemoteHead = async () => {
+    const url = await repo.git("remote", "get-url", "origin");
+    await repo.git("-C", url.trim(), "symbolic-ref", "HEAD", "refs/heads/dev");
+    await repo.git("config", "remote.origin.followRemoteHEAD", "always");
+  };
+
+  const dropOriginHead = async () => {
+    await repo.git("remote", "set-head", "origin", "-d");
+    await repo.git("switch", "-q", "-c", "dev");
+  };
+
+  it.for([
+    ["into main, with no origin/HEAD, on dev", dropOriginHead, "main", {}],
+    [
+      "into dev, with no origin/HEAD, on dev",
+      dropOriginHead,
+      "dev",
+      notMerged(),
+    ],
+    ["into dev, where the fetch moves origin/HEAD", moveRemoteHead, "dev", {}],
+  ] satisfies [string, () => Promise<void>, string, Override][])(
+    "reads the default branch after the fetch for a branch merged %s, as git 2.48 or later sets origin/HEAD",
+    async ([, arrange, into, over], { skip }) => {
+      const version = await repo.git("version");
+      const [major, minor] = (version.match(/\d+/gu) ?? []).map(Number);
+      skip(
+        major * 100 + minor < 248,
+        "git sets origin/HEAD on fetch from 2.48"
       );
-      await expect(hasBranch("feature/x")).resolves.toBeTruthy();
-    });
+      await arrange();
+      const tip = await commitIn(await add());
+      await repo.git("push", "-q", "origin", `${tip}:refs/heads/${into}`);
+      await repo.git("update-ref", `refs/remotes/origin/${into}`, tip);
+      await expect(remove(wt())).resolves.toStrictEqual(removed(over));
+    }
+  );
 
-    it("deletes an unmerged branch under the worktree+branch policy", async () => {
-      setTeardown("worktree+branch");
-      const dir = await addUnmerged();
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: true,
-        branchKept: null,
-        warnings: [],
-      });
-      await expect(hasBranch("feature/x")).resolves.toBeFalsy();
-    });
+  it("removes a worktree on an unborn branch with git worktree remove, and gives its branch as not merged", async () => {
+    await repo.git("worktree", "add", "-q", "--orphan", "-b", BRANCH, wt());
+    const result = await remove(wt());
 
-    it("warns when git refuses to delete the branch", async () => {
-      setTeardown("worktree+branch");
-      const dir = await addFeature();
-      await git(
-        repo.dir,
-        "worktree",
-        "add",
-        "--quiet",
-        "--force",
-        path.join(tempDir("other"), "wt"),
-        "feature/x"
-      );
-      const result = await run([dir]);
-      expect(result).toMatchObject({
+    expect({
+      exists: existsSync(wt()),
+      mergeChecks: gitCalls("merge-base").length,
+      result,
+    }).toStrictEqual({
+      exists: false,
+      mergeChecks: 1,
+      result: removed(notMerged()),
+    });
+  });
+
+  it("gives not_deleted with the reason of git when git refuses to delete the branch", async () => {
+    const dir = await add();
+    failGit((args) => args.includes("-D"), "error: refused\n");
+    await expect(remove(dir)).resolves.toStrictEqual(
+      removed({
         branchDeleted: false,
         branchKept: "not_deleted",
-        removed: dir,
+        warnings: [`branch ${BRANCH} not deleted: error: refused`],
+      })
+    );
+  });
+
+  it("refuses work to lose, leaves the worktree as it is, and also refuses it in a dry run", async () => {
+    const dir = await add();
+    mkdirSync(path.join(repo.root, ".git", "info"), { recursive: true });
+    writeFileSync(path.join(repo.root, ".git", "info", "exclude"), ".env\n");
+    writeFileSync(path.join(dir, "junk.txt"), "x");
+    writeFileSync(path.join(dir, ".env"), "SECRET=1\n");
+
+    const refusal = contract("remove-dirty", { worktree: dir });
+
+    await expect(remove(dir)).resolves.toStrictEqual(refusal);
+    await expect(remove(dir, "--dry-run")).resolves.toStrictEqual(refusal);
+    const worktrees = await listed();
+
+    expect({
+      trash: existsSync(trash()),
+      worktrees: worktrees.length,
+    }).toStrictEqual({ trash: false, worktrees: 2 });
+    await expect(hasBranch()).resolves.toBeTruthy();
+  });
+
+  it("removes build output, copies of files of the main checkout and the segments of the options file without --force", async () => {
+    await useGithubOrigin(repo);
+    repo.config({ rebuildable: { "Me/Repo": ["cache"] } });
+    const dir = await add();
+    mkdirSync(path.join(repo.root, ".git", "info"), { recursive: true });
+    writeFileSync(
+      path.join(repo.root, ".git", "info", "exclude"),
+      "*.tsbuildinfo\n"
+    );
+
+    for (const [file, text] of [
+      ["node_modules/a.log", "x"],
+      ["cache/b.log", "x"],
+      ["app.tsbuildinfo", "x"],
+      ["copy.log", "same"],
+    ]) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), text);
+    }
+
+    writeFileSync(path.join(repo.root, "copy.log"), "same");
+    await expect(remove(dir)).resolves.toMatchObject({ removed: dir });
+  });
+
+  const lock = async (dir: string) => await repo.git("worktree", "lock", dir);
+
+  it.each([
+    ["git removes it", leave, "--no-such-flag", 1, 0],
+    ["git removes a locked one", lock, "--no-such-flag", 1, 0],
+    ["git fails", leave, "--force", 1, 1],
+    ["git leaves the folder", leave, "--force", 0, 1],
+  ])(
+    "--force removes work to lose and leaves no folder and no record when %s",
+    async (_name, arrange, failing, status, prunes) => {
+      const dir = await add();
+      writeFileSync(path.join(dir, "junk.txt"), "x");
+      await arrange(dir);
+      failGit((args) => args.includes(failing), "error: busy\n", status);
+      await expect(remove(dir, "--force")).resolves.toStrictEqual(removed());
+      expect({
+        gone: existsSync(dir),
+        listed: await listed(),
+        prunes: gitCalls("prune").length,
+      }).toStrictEqual({
+        gone: false,
+        listed: [`worktree ${repo.root}`],
+        prunes,
       });
-      expect(result.warnings).toHaveLength(1);
-      expect(result.warnings[0]).toMatch(
-        /^branch feature\/x not deleted: error: .*feature\/x.*\S$/su
-      );
-    });
+    }
+  );
 
-    it("gives the not-deleted warning before an earlier warning", async () => {
-      setTeardown("worktree+branch");
-      const dir = await addFeature();
-      await git(
-        repo.dir,
-        "worktree",
-        "add",
-        "--quiet",
-        "--force",
-        path.join(tempDir("other"), "wt"),
-        "feature/x"
-      );
-      vi.stubEnv("FAKE_TERN_FAIL", "ls");
-      const result = await run([dir]);
-      expect(result.branchKept).toBe("not_deleted");
-      expect(result.warnings).toHaveLength(2);
-      expect(result.warnings[0]).toMatch(/^branch feature\/x not deleted: /u);
-      expect(result.warnings[1]).toBe("tabs not closed: fake tern: ls failed");
+  it("gives git_failed with the text of git for a locked worktree, and changes nothing", async () => {
+    const dir = await add();
+    await repo.git("worktree", "lock", "--reason", "kept", dir);
+    const result = await repo.cli("remove", dir);
+    expect(result).toMatchObject({
+      code: 1,
+      json: { error: { code: "git_failed" } },
     });
+    expect(result.stderr).toMatch(
+      /cannot remove a locked working tree, lock reason: kept/u
+    );
+    const head = await repo.git("-C", dir, "symbolic-ref", "HEAD");
 
-    it("leaves the branches alone for a detached worktree", async () => {
-      setTeardown("worktree+branch");
-      const dir = await addManaged(["--detach"]);
-      await expect(cliJson(["remove", dir])).resolves.toStrictEqual(
-        contract("remove-detached", { repo: repo.dir, worktree: dir })
-      );
-      expect(existsSync(dir)).toBeFalsy();
+    expect({
+      head: head.trim(),
+      trash: existsSync(trash()),
+    }).toStrictEqual({
+      head: `refs/heads/${BRANCH}`,
+      trash: false,
     });
   });
 
-  describe("origin", () => {
-    it("reads the origin once to check a branch that is not merged", async () => {
-      await git(repo.dir, "remote", "set-head", "origin", "--delete");
-      await git(repo.dir, "config", "remote.origin.followRemoteHEAD", "never");
-      ghDefaultBranchFixture("virtusize/aoyama", "main");
-      fakeMergedPrs([]);
-      const dir = await addUnmerged();
-      await useGithubOrigin();
-      const log = await logGitCalls();
-      await expect(run([dir])).resolves.toMatchObject({
-        branchDeleted: false,
-        branchKept: "not_merged",
-        warnings: ["kept local branch feature/x: not merged"],
-      });
-      expect(
-        readLog(log).filter((line) => line.includes("remote get-url origin"))
-      ).toHaveLength(1);
+  it("puts HEAD back and falls back to git worktree remove when git refuses the move", async () => {
+    const dir = await add();
+    failGit((args) => args.includes("move"), "fatal: different file system\n");
+    await expect(remove(dir)).resolves.toStrictEqual(removed());
+    await expect(listed()).resolves.toStrictEqual([`worktree ${repo.root}`]);
+
+    await repo.git("worktree", "add", "-q", "-b", BRANCH, wt());
+    failGit((args) => args.includes("remove"), "fatal: refused\n");
+    await expect(remove(wt())).resolves.toMatchObject(
+      failed("git_failed", "fatal: refused")
+    );
+    await expect(repo.git("-C", wt(), "symbolic-ref", "HEAD")).resolves.toBe(
+      `refs/heads/${BRANCH}\n`
+    );
+  });
+
+  it("gives the result of a dry run with no write, no network and no merge check", async () => {
+    const dir = await add();
+    await commitIn(dir);
+    const before = await listed();
+
+    await expect(remove(dir, "--dry-run")).resolves.toStrictEqual(
+      removed({ branchDeleted: false, dryRun: true })
+    );
+    expect(
+      spawned().filter(([, ...args]) =>
+        ["fetch", "move", "update-ref", "-D", "remove", "merge-base"].some(
+          (word) => args.includes(word)
+        )
+      )
+    ).toStrictEqual([]);
+    expect({ background: background(), listed: await listed() }).toStrictEqual({
+      background: [],
+      listed: before,
     });
+  });
+
+  it.each([
+    [[], "bad_args", () => "remove needs one <path>"],
+    [["a", "b"], "bad_args", () => "remove needs one <path>"],
+  ])("refuses the arguments %j", async (args, code, message) => {
+    await expect(remove(...args)).resolves.toMatchObject(
+      failed(code, message())
+    );
+  });
+
+  it("refuses each path that is not a managed linked worktree, also with --force", async () => {
+    const dir = await add();
+    mkdirSync(path.join(dir, "sub"));
+    const main = path.join(root(), "main");
+    await repo.git("init", "-q", main);
+    const deep = path.join(root(), "other", "x", "y");
+    await repo.git("worktree", "add", "-q", "--detach", deep);
+    const outside = path.dirname(repo.root);
+    const missing = path.join(root(), "repo", "gone");
+
+    const results = await Promise.all(
+      [path.join(dir, "sub"), main, deep, outside, missing].map(
+        async (target) => await remove(target, "--force")
+      )
+    );
+
+    expect(results).toStrictEqual([
+      failed(
+        "not_managed",
+        `${path.join(dir, "sub")} is not the top directory of a linked worktree of ${repo.root}`
+      ),
+      failed(
+        "not_managed",
+        `${main} is not the top directory of a linked worktree of ${main}`
+      ),
+      failed(
+        "not_managed",
+        `${deep} is not ${path.join(root(), "repo", "<slug>")}`
+      ),
+      failed("not_managed", `${outside} is not under ${root()}`),
+      failed("not_a_repo", `${missing} is not in a git repository`),
+    ]);
+  });
+
+  it("refuses an omp-owned worktree in the omp worktree root", async () => {
+    const ompRoot = path.join(repo.home, "omp-wt");
+    vi.stubEnv("TERN_WT_HOME", "");
+    fakeTool("omp", () => ({
+      stdout: JSON.stringify({ "worktree.base": { value: ompRoot } }),
+    }));
+    const dir = path.join(ompRoot, "repo", "abc", "x");
+    await repo.git("worktree", "add", "-q", "--detach", dir);
+    await expect(remove(dir)).resolves.toMatchObject(
+      failed(
+        "not_managed",
+        `${dir} is an omp-owned worktree, not ${path.join(ompRoot, "repo", "<slug>")}`
+      )
+    );
+  });
+
+  it("reads the options file before anything else", async () => {
+    const dir = await add();
+    writeFileSync(path.join(repo.home, "plugin-data", "config.json"), "{");
+    await expect(remove(dir)).resolves.toMatchObject({
+      error: { code: "config_invalid" },
+    });
+    rmSync(path.join(repo.home, "plugin-data", "config.json"));
+    expect(existsSync(dir)).toBeTruthy();
+  });
+});
+
+describe("remove of a linked worktree with a submodule", () => {
+  const repo = useRepo("submodule");
+  const { add, removed } = useWorktrees(repo);
+
+  it("removes it with git worktree remove and its --force retry, with no trash", async () => {
+    const dir = await add();
+    await repo.git("-C", dir, "submodule", "-q", "update", "--init");
+    await expect(
+      repo.cli("remove", dir, "--keep-tab").then((run) => run.json)
+    ).resolves.toStrictEqual(
+      removed(notMerged(expect.stringMatching(/^fetch failed: /u)))
+    );
+    expect(gitCalls("move")).toStrictEqual([]);
   });
 });
