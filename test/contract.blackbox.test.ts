@@ -1,16 +1,13 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
-import { promisify } from "node:util";
 
+import { mustExec } from "@test/harness/global-setup.ts";
 import { copyTemplate } from "@test/harness/repo.ts";
 import type { TemplateCopy as Copy, Json } from "@test/harness/repo.ts";
 import { describe, expect, it } from "vite-plus/test";
-
-// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile.
-const execFileAsync = promisify(execFile);
 
 const BIN = path.resolve(import.meta.dirname, "..", "bin", "tern-wt");
 
@@ -65,7 +62,7 @@ const config = (copy: Copy, value: Record<string, Json>) => {
 };
 
 const git = async (copy: Copy, ...args: string[]) => {
-  await execFileAsync("git", args, {
+  await mustExec("git", args, {
     cwd: copy.root,
     env: { ...process.env, ...copy.env },
   });

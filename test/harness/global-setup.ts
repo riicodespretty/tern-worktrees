@@ -1,4 +1,6 @@
 import { execFile, spawn } from "node:child_process";
+import type { ExecFileOptionsWithStringEncoding } from "node:child_process";
+import { once } from "node:events";
 import { constants, lstatSync } from "node:fs";
 import {
   chmod,
@@ -14,13 +16,11 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 
 import type { TestProject } from "vite-plus/test/node";
 
 declare module "vitest" {
-  // oxlint-disable-next-line jsdoc-js/require-jsdoc -- The interface of vitest that inject() reads. Its fields are the docs.
-  export interface ProvidedContext {
+  interface ProvidedContext {
     templates: string;
   }
 }
@@ -45,8 +45,46 @@ export type Git = (cwd: string, ...args: string[]) => Promise<string>;
 /** The env vars that can point git or omp away from the folders of a test, for example `GIT_DIR` in a git hook. Builds and tests run without them. */
 export const LEAKY_ENV = /^(?:GIT_|OMP_|PI_|XDG_DATA_HOME$|XDG_CONFIG_HOME$)/u;
 
-// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile. The spawn of a test is mocked.
-const execFileAsync = promisify(execFile);
+/**
+ * Runs `file` with `execFile`, which the spawn mock of a white-box test does not change, and returns its exit status and two outputs. It
+ * rejects only when the process does not start or ends on a signal.
+ */
+export const exec = async (
+  file: string,
+  args: readonly string[],
+  options: ExecFileOptionsWithStringEncoding = {}
+) => {
+  const child = execFile(file, args, options);
+  const output = { stderr: "", stdout: "" };
+  child.stdout?.on("data", (chunk: string) => {
+    output.stdout += chunk;
+  });
+  child.stderr?.on("data", (chunk: string) => {
+    output.stderr += chunk;
+  });
+  await once(child, "close");
+
+  if (child.exitCode === null) {
+    throw new Error(`${file} ended on ${child.signalCode}`);
+  }
+
+  return { ...output, status: child.exitCode };
+};
+
+/** Runs {@link exec} and returns the standard output. A status other than 0 rejects with the standard error in the message. */
+export const mustExec = async (
+  file: string,
+  args: readonly string[],
+  options?: ExecFileOptionsWithStringEncoding
+) => {
+  const { status, stderr, stdout } = await exec(file, args, options);
+
+  if (status !== 0) {
+    throw new Error(`${file} ${args.join(" ")} exited ${status}: ${stderr}`);
+  }
+
+  return stdout;
+};
 
 /**
  * Makes a {@link Git} that runs `bin` with the env that `env` returns at each call. A failed git rejects with its standard error in the message.
@@ -57,13 +95,8 @@ const execFileAsync = promisify(execFile);
  */
 export const gitRunner =
   (bin: string, env: () => NodeJS.ProcessEnv) =>
-  async (cwd: string, ...args: string[]) => {
-    const { stdout } = await execFileAsync(bin, ["-C", cwd, ...args], {
-      env: env(),
-    });
-
-    return stdout;
-  };
+  async (cwd: string, ...args: string[]) =>
+    await mustExec(bin, ["-C", cwd, ...args], { env: env() });
 
 const GIT_CONFIG =
   '[user]\nname = Test\nemail = test@example.com\n[init]\ndefaultBranch = main\n[maintenance]\nauto = false\n[gc]\nauto = 0\n[protocol "file"]\nallow = always\n[protocol "https"]\nallow = never\n[protocol "http"]\nallow = never\n[protocol "git"]\nallow = never\n';

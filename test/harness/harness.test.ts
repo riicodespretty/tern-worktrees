@@ -1,12 +1,12 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { text } from "node:stream/consumers";
-import { promisify } from "node:util";
 
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
+import { mustExec } from "./global-setup.ts";
 import { copyTemplate, useHome, useRepo } from "./repo.ts";
 import {
   background,
@@ -16,9 +16,6 @@ import {
   settle,
   spawned,
 } from "./tools.ts";
-
-// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile.
-const execFileAsync = promisify(execFile);
 
 const NEW_ARGS = ["--name", "repo-x", "--rev", "HEAD"];
 
@@ -173,7 +170,7 @@ describe(copyTemplate, () => {
     async () => {
       const copy = await copyTemplate("origin");
       const env = { ...process.env, ...copy.env };
-      const { stdout } = await execFileAsync("tern-wt", ["help"], { env });
+      const stdout = await mustExec("tern-wt", ["help"], { env });
 
       expect(stdout).toContain("create");
       expect(env.HOME).toBe(copy.home);

@@ -2,7 +2,13 @@ import { utimesSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { useGithubOrigin, useRepo } from "@test/harness/repo.ts";
-import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
+import {
+  failGit,
+  fakeOvnfs,
+  fakeTool,
+  inOrder,
+  spawned,
+} from "@test/harness/tools.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 const URL = "https://github.com/me/repo/issues/42";
@@ -171,12 +177,11 @@ describe("create --issue", () => {
     await useGithubOrigin(repo);
     fakeIssue(view);
 
-    for (const [name, ternIssue] of Object.entries(branches)) {
-      // oxlint-disable-next-line no-await-in-loop -- git writes one config file, so the branches go in one at a time.
+    await inOrder(Object.entries(branches), async ([name, ternIssue]) => {
       await (ternIssue === null
         ? repo.git("branch", name)
         : tagged(name, ternIssue));
-    }
+    });
 
     await expect(suggest("42")).resolves.toMatchObject({ json: { branch } });
   });

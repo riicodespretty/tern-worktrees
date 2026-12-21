@@ -1,4 +1,3 @@
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
@@ -11,8 +10,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 
+import { exec } from "@test/harness/global-setup.ts";
 import { afterAll, describe, expect, it } from "vite-plus/test";
 
 const SCRIPT = path.resolve(import.meta.dirname, "../../scripts/check-luau.sh");
@@ -23,9 +22,6 @@ const COMMIT_URL =
   /^https:\/\/raw\.githubusercontent\.com\/stencil-hq\/tern\/[0-9a-f]{40}\/app\/tern-plugins\/types\/tern\.d\.luau$/u;
 
 const root = mkdtempSync(path.join(realpathSync(tmpdir()), "check-luau-"));
-
-// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile.
-const execFileAsync = promisify(execFile);
 
 const CURL = [
   "#!/bin/sh",
@@ -48,24 +44,19 @@ const getTypes = async (name: string, body: string, old?: string) => {
     writeFileSync(path.join(dir, "types", "tern.d.luau"), old);
   }
 
-  try {
-    await execFileAsync("/bin/sh", [SCRIPT, "--types"], {
-      cwd: dir,
-      env: { BODY: body, PATH: `${path.join(dir, "bin")}:${process.env.PATH}` },
-    });
-  } catch (error) {
-    // SAFETY: the promise rejects with the exit code and the error output when the script exits with a status other than 0.
-    const { code, stderr } = error as { code: number; stderr: string };
+  const { status, stderr } = await exec("/bin/sh", [SCRIPT, "--types"], {
+    cwd: dir,
+    env: { BODY: body, PATH: `${path.join(dir, "bin")}:${process.env.PATH}` },
+  });
 
-    return {
-      code,
-      stderr,
-      types: readdirSync(path.join(dir, "types")),
-      urls: readFileSync(path.join(dir, "curl.log"), "utf-8").split("\n"),
-    };
-  }
-
-  return { code: 0 };
+  return status === 0
+    ? { code: 0 }
+    : {
+        stderr,
+        code: status,
+        types: readdirSync(path.join(dir, "types")),
+        urls: readFileSync(path.join(dir, "curl.log"), "utf-8").split("\n"),
+      };
 };
 
 describe("scripts/check-luau.sh --types", () => {

@@ -1,5 +1,6 @@
 import path from "node:path";
 
+import { inOrder } from "@/core/in-order.ts";
 import { detach, tool } from "@/core/proc/proc.ts";
 import type { ErrorCode } from "@/core/proc/proc.ts";
 import { findExecutable } from "@/omp/omp.ts";
@@ -55,26 +56,25 @@ const runStep = async (step: Step) => {
   }
 };
 
-const undoSteps = async (done: Step[]) => {
-  for (const { undo } of done.toReversed()) {
-    if (undo) {
-      const program = tool(PROGRAMS[undo.tool](), undo.code);
-      // oxlint-disable-next-line no-await-in-loop -- An undo reverses the steps one at a time, last step first.
-      await program.run(undo.args, { cwd: undo.cwd });
-    }
+const undoStep = async ({ undo }: Step) => {
+  if (undo) {
+    await tool(PROGRAMS[undo.tool](), undo.code).run(undo.args, {
+      cwd: undo.cwd,
+    });
   }
 };
 
 const runSteps = async (steps: Step[]) => {
-  for (const [index, step] of steps.entries()) {
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- Each step needs the one before it.
+  let ran = 0;
+
+  try {
+    await inOrder(steps, async (step) => {
       await runStep(step);
-    } catch (error) {
-      // oxlint-disable-next-line no-await-in-loop -- The undo runs before the error goes on.
-      await undoSteps(steps.slice(0, index));
-      throw error;
-    }
+      ran += 1;
+    });
+  } catch (error) {
+    await inOrder(steps.slice(0, ran).toReversed(), undoStep);
+    throw error;
   }
 };
 

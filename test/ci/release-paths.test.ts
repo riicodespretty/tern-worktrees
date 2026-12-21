@@ -1,9 +1,9 @@
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 
+import { exec } from "@test/harness/global-setup.ts";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 const SCRIPT = path.resolve(
@@ -61,29 +61,11 @@ const GIT = execFileSync("/bin/sh", ["-c", "command -v git"], {
   encoding: "utf-8",
 }).trim();
 
-// oxlint-disable-next-line typescript/strict-void-return -- promisify takes the callback API of execFile.
-const execFileAsync = promisify(execFile);
-
-const run = async (args: readonly string[]) => {
-  try {
-    const { stderr, stdout } = await execFileAsync(
-      "/bin/sh",
-      [SCRIPT, ...args],
-      { cwd: root, env: { PATH: process.env.PATH } }
-    );
-
-    return { status: 0, stderr, stdout };
-  } catch (error) {
-    // SAFETY: the promise rejects with the exit code and the two outputs when the script exits with a status other than 0.
-    const { code, stderr, stdout } = error as {
-      code: number;
-      stderr: string;
-      stdout: string;
-    };
-
-    return { status: code, stderr, stdout };
-  }
-};
+const run = async (args: readonly string[]) =>
+  await exec("/bin/sh", [SCRIPT, ...args], {
+    cwd: root,
+    env: { PATH: process.env.PATH },
+  });
 
 const change = (spec: string) => {
   const [from, to] = spec.split(">");

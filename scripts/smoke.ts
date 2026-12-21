@@ -61,19 +61,17 @@ const cli = async (...args: string[]) => {
 
 const waitFor = async (
   ready: () => boolean | Promise<boolean>,
-  what: string
+  what: string,
+  attempt = 0
 ) => {
-  for (let attempt = 0; attempt < 300; attempt += 1) {
-    // oxlint-disable-next-line no-await-in-loop -- Each poll waits for the one before it.
-    if (await ready()) {
-      return;
-    }
-
-    // oxlint-disable-next-line no-await-in-loop -- A poll of the live Tern daemon.
-    await sleep(100);
+  if (attempt === 300) {
+    throw new Error(`${what} after 30 s`);
   }
 
-  throw new Error(`${what} after 30 s`);
+  if (!(await ready())) {
+    await sleep(100);
+    await waitFor(ready, what, attempt + 1);
+  }
 };
 
 const makeClone = async () => {

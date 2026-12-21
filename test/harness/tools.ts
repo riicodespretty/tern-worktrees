@@ -9,6 +9,8 @@ import type * as TimersModule from "node:timers/promises";
 
 import { afterAll, afterEach, vi } from "vite-plus/test";
 
+import { inOrder } from "@/core/in-order.ts";
+
 import { FAKES, gitRunner, ovnfsNew, removeDetached } from "./global-setup.ts";
 import type { FakeName } from "./global-setup.ts";
 
@@ -214,12 +216,17 @@ afterEach(() => {
  */
 export const background = () => harnessState.background;
 
+/** Runs a function on each item in order, for the setup of a test whose git calls cannot overlap. */
+export { inOrder } from "@/core/in-order.ts";
+
 /** Runs each detached process of the test for real with the env of the test, one at a time, and waits for each to exit. */
 export const settle = async () => {
-  for (const [command, ...args] of harnessState.background.splice(0)) {
-    // oxlint-disable-next-line no-await-in-loop -- A background run can depend on the one before it, as in production.
-    await once(spawn(command, args, { stdio: "ignore" }), "close");
-  }
+  await inOrder(
+    harnessState.background.splice(0),
+    async ([command, ...args]) => {
+      await once(spawn(command, args, { stdio: "ignore" }), "close");
+    }
+  );
 };
 
 /**
