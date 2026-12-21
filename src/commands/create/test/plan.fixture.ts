@@ -148,14 +148,20 @@ const summary = (plan: CreatePlan) => {
   }
 };
 
-/** The plan of `row` as one line for each step and value, or the error that `planCreate` throws. */
-export const outcome = ({
-  relocate = false,
-  poolOn = true,
+/** The facts of `row`: {@link BASE} with the facts and the target fields that the row gives. */
+export const factsOf = ({
   target,
   ...over
-}: Row) => {
-  const facts = { ...BASE, ...over, target: { ...BASE.target, ...target } };
+}: Omit<Row, "poolOn" | "relocate">) =>
+  ({
+    ...BASE,
+    ...over,
+    target: { ...BASE.target, ...target },
+  }) satisfies CreateFacts;
+
+/** The plan of `row` as one line for each step and value, or the error that `planCreate` throws. */
+export const outcome = ({ relocate = false, poolOn = true, ...row }: Row) => {
+  const facts = factsOf(row);
 
   try {
     return summary(

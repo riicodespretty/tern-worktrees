@@ -174,15 +174,25 @@ export const branchStep = (target: Target, spec: AddSpec, dir: string) => {
   return gitStep(dir, ["switch", ...branchFlags, spec.start]);
 };
 
-const startPoint = (facts: CreateFacts) => {
+const defaultName = (facts: CreateFacts) => {
   const name = facts.defaultBranch;
 
   if (name instanceof CliError) {
     throw name;
   }
 
+  return name;
+};
+
+const startPoint = (facts: CreateFacts) => {
+  const name = defaultName(facts);
+
   return facts.origin.present ? `origin/${name}` : name;
 };
+
+/** The base branch of a pull request of the new branch: the default branch for a new branch of a repository with an `origin`, else null. */
+export const pullRequestBase = (facts: CreateFacts) =>
+  facts.target.isNew && facts.origin.present ? defaultName(facts) : null;
 
 /**
  * The start point and the branch flags for a new worktree of the target. Throws when the branch is not local, not on `origin` and not new.

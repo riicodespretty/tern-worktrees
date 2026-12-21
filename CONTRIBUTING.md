@@ -88,7 +88,7 @@ Tern loads a linked plugin again on each change of a file in its folder, also in
 
 ## Releases
 
-The repository uses [git-flow-next](https://git-flow.sh/) with the settings of `.gitflow`. `main` holds the released code and is the default branch, so `tern plugin install` gets it. `develop` holds the next release. A release branch starts from `develop` and changes only `*.md` files and `plugin.toml`. A fix goes into `develop` first, then into the release branch. The tag is the bare version, for example `0.5.0`.
+The repository uses [git-flow-next](https://git-flow.sh/) with the settings of `.gitflow`. `main` holds the released code and is the default branch, so `tern plugin install` gets it. After you clone the repository, run `git remote set-head origin develop`. `tern-wt` then starts each new branch at `origin/develop`, and `gh pr create` in the worktree uses `develop` as the base. `develop` holds the next release. A release branch starts from `develop` and changes only `*.md` files and `plugin.toml`. A fix goes into `develop` first, then into the release branch. The tag is the bare version, for example `0.5.0`.
 
 1. `git flow release start 0.5.0`, then set `version` in `plugin.toml` and add `## [0.5.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.5.0 "<date>")` at the top of `CHANGELOG.md`.
 2. Commit `chore(release): 🔖 0.5.0`, push with `git push -u origin release/0.5.0`, and open the pull request with `gh pr create --base main --head release/0.5.0 --fill`.
