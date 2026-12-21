@@ -106,8 +106,9 @@ const outcome = ({
         ? [
             `check ${check.entry} ${check.headFile} tip ${check.tip}`,
             ...check.advance.map((step) => `advance ${line(step)}`),
-            ...check.back.map((step) => `back ${line(step)}`),
             `lock ${line(check.lock)}`,
+            `back ${line(check.back)}`,
+            ...check.restore.map((step) => `restore ${line(step)}`),
             ...check.refuse.map((step) => `refuse ${line(step)}`),
           ]
         : []),
@@ -134,12 +135,17 @@ const sweep = (entry: string) =>
 const LOCK =
   "lock git -C /r worktree lock --reason tern-wt remove could not move it back to /w/r/b /w/.trash/n";
 
+const BACK = "back git -C /r worktree move --force --force /w/.trash/n /w/r/b";
+
+const UNLOCK = "restore git -C /r worktree unlock /w/r/b";
+
 const CHECK = [
   "check /w/.trash/n /r/.git/worktrees/b/HEAD tip c1",
   "advance git -C /w/.trash/n update-ref refs/heads/b HEAD c1",
-  "back git -C /r worktree move /w/.trash/n /w/r/b",
-  "back git -C /w/r/b symbolic-ref HEAD refs/heads/b",
   LOCK,
+  BACK,
+  UNLOCK,
+  "restore git -C /w/r/b symbolic-ref HEAD refs/heads/b",
   `refuse ${REMOVE}`,
 ];
 
@@ -275,8 +281,9 @@ const ROWS: [string, Row, unknown][] = [
       MOVE,
       `fallback ${REMOVE}`,
       "check /w/.trash/n /r/.git/worktrees/b/HEAD tip null",
-      "back git -C /r worktree move /w/.trash/n /w/r/b",
       LOCK,
+      BACK,
+      UNLOCK,
       `refuse ${REMOVE}`,
       sweep("/w/.trash/n"),
       "branch keep null",

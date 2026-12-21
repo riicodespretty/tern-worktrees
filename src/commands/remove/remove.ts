@@ -165,6 +165,17 @@ const planOf = (steps: Step[], background: BackgroundStep[] = []) => ({
   result: null,
 });
 
+const failureOf = async (step: Step) => {
+  try {
+    await runPlan(planOf([step]));
+
+    return null;
+  } catch (error) {
+    // SAFETY: a failed step of a plan throws its `CliError`.
+    return (error as CliError).message;
+  }
+};
+
 const confirmClean = async (
   { located, target }: RemoveFacts,
   {
@@ -174,6 +185,7 @@ const confirmClean = async (
     headFile,
     lock,
     refuse,
+    restore,
     tip,
   }: NonNullable<RemovePlan["check"]>,
   rebuildable: readonly string[]
@@ -195,17 +207,20 @@ const confirmClean = async (
   }
 
   await runPlan(planOf(moved ? advance : []));
+  await runPlan(planOf([lock]));
 
-  if (lstatSync(target, { throwIfNoEntry: false })) {
-    await runPlan(planOf([lock]));
+  const stuck = lstatSync(target, { throwIfNoEntry: false })
+    ? "the path exists"
+    : await failureOf(back);
 
+  if (stuck !== null) {
     throw new CliError(
       "git_failed",
-      `cannot move ${entry} back to ${target}: the path exists. The worktree stays at ${entry}, locked`
+      `cannot move ${entry} back to ${target}: ${stuck}. The worktree stays at ${entry}, locked`
     );
   }
 
-  await runPlan(planOf(back));
+  await runPlan(planOf(restore));
 
   if (lost) {
     throw lost;

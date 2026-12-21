@@ -46,9 +46,10 @@ export type Planned = Pick<
  * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal.
  * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry` and its `HEAD`
  * (the file `headFile`). When `HEAD` is no longer `tip` (null for a detached worktree), a commit was made on the detached `HEAD`: it first
- * runs `advance`, which moves the branch from `tip` to that commit. When it finds work or that commit, it runs `back` (the move back and the
- * branch back on `HEAD`), or `lock` when a file or folder is at the path of the worktree again, so that no sweep removes the entry.
- * Then it refuses the work, or runs `refuse` (the fallback, `git worktree remove`), which removes a worktree that has only the new commit.
+ * runs `advance`, which moves the branch from `tip` to that commit. When it finds work or that commit, it runs `lock`, so that no sweep
+ * removes the entry, then `back`, the move of the locked entry back to the path of the worktree. When a file or folder is at that path or the
+ * move fails, the entry stays locked. After the move it runs `restore` (the unlock and the branch back on `HEAD`). Then it refuses the work,
+ * or runs `refuse` (the fallback, `git worktree remove`), which removes a worktree that has only the new commit.
  * `sweep` removes the folders of the trash folder in the background once the removal is done.
  */
 export interface RemovePlan {
@@ -59,8 +60,9 @@ export interface RemovePlan {
     headFile: string;
     tip: string | null;
     advance: Step[];
-    back: Step[];
+    back: Step;
     lock: Step;
+    restore: Step[];
     refuse: Step[];
   } | null;
   sweep: BackgroundStep[];
@@ -228,13 +230,20 @@ const stepsOf = (facts: RemoveFacts) => {
     return { ...none, fallback: null, steps: [remove], sweep };
   }
 
-  const moveBack = git(["-C", root, "worktree", "move", trash.next, target]);
-
   return {
     background: [],
     check: {
       advance: advance(trash.next),
-      back: [moveBack, ...attach],
+      back: git([
+        "-C",
+        root,
+        "worktree",
+        "move",
+        "--force",
+        "--force",
+        trash.next,
+        target,
+      ]),
       entry: trash.next,
       headFile: path.join(located.gitDir, "HEAD"),
       lock: git([
@@ -247,6 +256,7 @@ const stepsOf = (facts: RemoveFacts) => {
         trash.next,
       ]),
       refuse: [remove],
+      restore: [git(["-C", root, "worktree", "unlock", target]), ...attach],
       tip: head,
     },
     fallback: [remove],

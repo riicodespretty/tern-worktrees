@@ -67,11 +67,13 @@ describe("remove: the trash folder", () => {
 
   const state = async (dir: string) => {
     const head = await repo.git("-C", dir, "symbolic-ref", "-q", "HEAD");
+    const worktrees = await repo.git("worktree", "list", "--porcelain");
 
     return {
       background: background(),
       branch: await hasBranch(),
       head: head.trim(),
+      locked: worktrees.includes("\nlocked"),
       trash: readdirSync(trash()),
     };
   };
@@ -86,6 +88,7 @@ describe("remove: the trash folder", () => {
     background: [],
     branch: true,
     head: `refs/heads/${BRANCH}`,
+    locked: false,
     trash: [],
   };
 
@@ -119,30 +122,49 @@ describe("remove: the trash folder", () => {
     }
   );
 
+  const taking = (take: (dir: string) => void) => (dir: string) => {
+    before(
+      (args) => args[0] === "-C" && args[1].startsWith(trash()),
+      () => {
+        take(dir);
+      }
+    );
+  };
+
   it.each([
     [
-      "a folder",
-      (dir: string) => {
+      "a folder takes its path",
+      taking((dir) => {
         mkdirSync(path.join(dir, "mine"), { recursive: true });
-      },
+      }),
+      "the path exists",
+      ["feature-x"],
     ],
     [
-      "a file",
-      (dir: string) => {
+      "a file takes its path",
+      taking((dir) => {
         writeFileSync(dir, "mine");
+      }),
+      "the path exists",
+      ["feature-x"],
+    ],
+    [
+      "the move back fails",
+      () => {
+        failGit(
+          (args) => args.includes("move") && args.includes("--force"),
+          "fatal: cannot move\n"
+        );
       },
+      "fatal: cannot move",
+      [],
     ],
   ])(
-    "keeps a commit of the detached HEAD on the branch and the moved worktree locked in the trash folder when %s takes its path",
-    async (_name, take) => {
+    "keeps a commit of the detached HEAD on the branch and the moved worktree locked in the trash folder, also after a sweep, when %s",
+    async (_name, arrange, stuck, taken) => {
       const dir = await add();
       before(has("move"), lateCommit(dir));
-      before(
-        (args) => args[0] === "-C" && args[1].startsWith(trash()),
-        () => {
-          take(dir);
-        }
-      );
+      arrange(dir);
       vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
       const run = await remove(dir);
 
@@ -164,9 +186,9 @@ describe("remove: the trash folder", () => {
         log: "late",
         run: failed(
           "git_failed",
-          `cannot move ${entry} back to ${dir}: the path exists. The worktree stays at ${entry}, locked`
+          `cannot move ${entry} back to ${dir}: ${stuck}. The worktree stays at ${entry}, locked`
         ),
-        taken: ["feature-x"],
+        taken,
       });
       expect(worktrees).toContain(
         `worktree ${entry}\nHEAD ${await repo.git("rev-parse", BRANCH).then((hash) => hash.trim())}\ndetached\nlocked tern-wt remove could not move it back to ${dir}\n`
