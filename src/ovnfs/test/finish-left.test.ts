@@ -246,10 +246,17 @@ describe(finishLeft, () => {
     ]);
   });
 
-  it("names the exit status of a failed removal that prints nothing", async () => {
+  it.each([
+    [
+      "its trimmed standard error",
+      { status: 1, stderr: " rm broke\n" },
+      "rm broke",
+    ],
+    ["its exit status when it prints nothing", { status: 3 }, "ovnfs exited 3"],
+  ])("names %s when a removal fails", async (_name, answer, why) => {
     const { handler } = fakeOvnfs(repo);
     fakeTool("ovnfs", async (args, cwd, stdin) =>
-      args[0] === "rm" ? { status: 3 } : await handler(args, cwd, stdin)
+      args[0] === "rm" ? answer : await handler(args, cwd, stdin)
     );
     const dir = path.join(path.dirname(repo.root), "ovnfs", "mount", "repo-z");
 
@@ -258,7 +265,7 @@ describe(finishLeft, () => {
     ).rejects.toStrictEqual(
       new CliError(
         "gh_failed",
-        `no pr; checkout repo-z not removed: ovnfs exited 3; run create again to finish it, or remove ${dir}`
+        `no pr; checkout repo-z not removed: ${why}; run create again to finish it, or remove ${dir}`
       )
     );
   });
