@@ -45,10 +45,10 @@ export type Planned = Pick<
 /**
  * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal.
  * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry` and its `HEAD`
- * (the file `headFile`).
- * When it finds work, it runs `back` (the move back and the branch back on `HEAD`). When `HEAD` is no longer `tip` (null for a detached
- * worktree), a commit was made on the detached `HEAD`: it runs `adopt`, not `back`, which also moves the branch from `tip` to that commit.
- * Then it runs `refuse` (the fallback, `git worktree remove`): git refuses changes, and removes a worktree that has only the new commit.
+ * (the file `headFile`). When `HEAD` is no longer `tip` (null for a detached worktree), a commit was made on the detached `HEAD`: it first
+ * runs `advance`, which moves the branch from `tip` to that commit. When it finds work or that commit, it runs `back` (the move back and the
+ * branch back on `HEAD`), or `lock` when a file or folder is at the path of the worktree again, so that no sweep removes the entry.
+ * Then it refuses the work, or runs `refuse` (the fallback, `git worktree remove`), which removes a worktree that has only the new commit.
  * `sweep` removes the folders of the trash folder in the background once the removal is done.
  */
 export interface RemovePlan {
@@ -58,12 +58,16 @@ export interface RemovePlan {
     entry: string;
     headFile: string;
     tip: string | null;
+    advance: Step[];
     back: Step[];
-    adopt: Step[];
+    lock: Step;
     refuse: Step[];
   } | null;
   sweep: BackgroundStep[];
 }
+
+/** The milliseconds after its move during which no other run sweeps a trash entry: the run that moved it can still be checking it. */
+export const TRASH_GRACE_MS = 60_000;
 
 const SUBMODULE_REFUSAL =
   "working trees containing submodules cannot be moved or removed";
@@ -129,7 +133,7 @@ const branchSteps = (
   on: { branch: string; tip: string } | null
 ) => {
   if (on === null) {
-    return { advance: [], attach: [], detach: [], head: null };
+    return { advance: () => [], attach: [], detach: [], head: null };
   }
 
   const { branch, tip } = on;
@@ -142,7 +146,9 @@ const branchSteps = (
   };
 
   return {
-    advance: [git(["-C", target, "update-ref", ref, "HEAD", tip])],
+    advance: (entry: string) => [
+      git(["-C", entry, "update-ref", ref, "HEAD", tip]),
+    ],
     attach: [attach],
     detach: [detach],
     head: tip,
@@ -192,9 +198,14 @@ const stepsOf = (facts: RemoveFacts) => {
 
   const { advance, attach, detach, head } = branchSteps(target, on);
 
-  const entries = trashable
-    ? [...trash.entries, trash.next]
-    : (trash?.entries ?? []);
+  const stale =
+    trash === null
+      ? []
+      : trash.entries
+          .filter((entry) => entry.age >= TRASH_GRACE_MS)
+          .map((entry) => entry.path);
+
+  const entries = trashable ? [...stale, trash.next] : stale;
 
   const sweep = entries.map(
     (entry) =>
@@ -222,10 +233,19 @@ const stepsOf = (facts: RemoveFacts) => {
   return {
     background: [],
     check: {
-      adopt: [moveBack, ...advance, ...attach],
+      advance: advance(trash.next),
       back: [moveBack, ...attach],
       entry: trash.next,
       headFile: path.join(located.gitDir, "HEAD"),
+      lock: git([
+        "-C",
+        root,
+        "worktree",
+        "lock",
+        "--reason",
+        `tern-wt remove could not move it back to ${target}`,
+        trash.next,
+      ]),
       refuse: [remove],
       tip: head,
     },
@@ -243,8 +263,9 @@ const stepsOf = (facts: RemoveFacts) => {
  * work to lose (not with `--force`), then, in a dry run without `--force`, `git_failed` for a locked worktree, which git refuses to remove.
  *
  * A linked worktree goes to `<worktree root>/.trash/<uuid>` with `git worktree move`, after its `HEAD` is detached at its tip so that its
- * branch can be deleted. The sweep then runs `git worktree remove` without `--force` on each folder of the trash folder, which also clears
- * what a stopped run left: git keeps a folder with changes. A locked worktree, a worktree with submodule entries, an unborn branch, and a
+ * branch can be deleted. The sweep then runs `git worktree remove` without `--force` on that folder and on each folder of the trash folder
+ * moved there {@link TRASH_GRACE_MS} or more before, which also clears what a stopped run left: git keeps a folder with changes and a
+ * locked one. A locked worktree, a worktree with submodule entries, an unborn branch, and a
  * trash folder that is not a plain folder skip the trash. A refused move (for example to a different file system) puts `HEAD` back and
  * falls back to `git worktree remove`, as does each of them. A checkout runs `ovnfs rm --force <name>`.
  *

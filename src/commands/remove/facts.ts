@@ -56,7 +56,7 @@ export type Located =
 /**
  * What `remove` reads before it changes anything. `tip` is the commit of `HEAD` of the target, and `mainTip` the commit that the branch
  * step deletes: the tip for a linked worktree, and the local branch of the same name in the main checkout for a checkout. `held` tells if
- * `HEAD` holds `mainTip`, always for a linked worktree. `base` is the default branch when local data gives it, and `merged` tells if
+ * `HEAD` holds `mainTip`, always for a linked worktree. `base` is the default branch when `origin/HEAD` gives it, and `merged` tells if
  * `origin/<base>` holds the tip when `held`, for a checkout after the `fetch` of its own commits. A dry run does not read it.
  * `work` is null with `--force`. `locked` is the lock text of a locked linked worktree, else null.
  */
@@ -78,10 +78,15 @@ export interface RemoveFacts {
 }
 
 /**
- * The trash folder `<worktree root>/.trash`, its folders with a random UUID name, and the name of the next one. It is null when the trash
- * folder is a symbolic link, is not a folder, or cannot be read: `remove` then does not move a worktree there and does not clear it.
+ * The trash folder `<worktree root>/.trash`, its folders with a random UUID name with the milliseconds since their last status change (a
+ * move there changes it), and the name of the next one. It is null when the trash folder is a symbolic link, is not a folder, or cannot be
+ * read: `remove` then does not move a worktree there and does not clear it.
  */
-export type Trash = { dir: string; entries: string[]; next: string } | null;
+export type Trash = {
+  dir: string;
+  entries: { path: string; age: number }[];
+  next: string;
+} | null;
 
 const locateLinked = async (wtRoot: WorktreeRoot, target: string) => {
   const linked = linkedOf(target);
@@ -188,45 +193,41 @@ const locate = async (config: Config, wtRoot: WorktreeRoot, target: string) => {
   return managed;
 };
 
-const localBase = async (root: Promise<string>, origin: Promise<Origin>) => {
-  const main = await root;
-
-  const head = await gitAt(main).run([
+const localBase = async (root: Promise<string>) => {
+  const head = await gitAt(await root).run([
     "symbolic-ref",
     "--short",
     "refs/remotes/origin/HEAD",
   ]);
 
-  if (head.status === 0) {
-    return head.stdout.trim().slice("origin/".length);
-  }
-
-  const { github } = await origin;
-
-  const current =
-    github === null && (await gitAt(main).must(["branch", "--show-current"]));
-
-  return current === false ? null : current.trim();
+  return head.status === 0 ? head.stdout.trim().slice("origin/".length) : null;
 };
 
 const trashOf = (wtRoot: WorktreeRoot) => {
   const dir = path.join(realpathOfExistingPart(wtRoot.dir), ".trash");
   const stat = lstatSync(dir, { throwIfNoEntry: false });
-  const trash: Trash = { dir, entries: [], next: path.join(dir, randomUUID()) };
-
-  if (!stat) {
-    return trash;
-  }
+  const now = Date.now();
 
   try {
-    trash.entries = readdirSync(dir, { withFileTypes: true })
+    const listed =
+      stat?.isDirectory() === true
+        ? readdirSync(dir, { withFileTypes: true })
+        : [];
+
+    const entries = listed
       .filter((entry) => entry.isDirectory() && isTrashName(entry.name))
-      .map((entry) => path.join(dir, entry.name));
+      .map((entry) => {
+        const at = path.join(dir, entry.name);
+
+        return { age: now - lstatSync(at).ctimeMs, path: at };
+      });
+
+    const trash: Trash = { dir, entries, next: path.join(dir, randomUUID()) };
+
+    return stat && !stat.isDirectory() ? null : trash;
   } catch {
     return null;
   }
-
-  return stat.isDirectory() ? trash : null;
 };
 
 const lockOf = (gitDir: string) => {
@@ -267,9 +268,7 @@ export const gatherRemove = async (args: RemoveArgs, config: Config) => {
   const fetched = kind === "checkout" && work !== null && online;
 
   const base =
-    config.teardown === "worktree+merged-branch"
-      ? localBase(root, origin)
-      : null;
+    config.teardown === "worktree+merged-branch" ? localBase(root) : null;
 
   const mainTip =
     kind === "linked"

@@ -486,27 +486,4 @@ describe("remove of a linked worktree with a submodule", () => {
     );
     expect(gitCalls("move")).toStrictEqual([]);
   });
-
-  it("refuses a changed file and a commit that only the submodule holds", async () => {
-    const dir = await add();
-    await repo.git("-C", dir, "submodule", "-q", "update", "--init");
-    const sub = path.join(dir, "sub");
-    writeFileSync(path.join(sub, "new.txt"), "new");
-    await repo.git("-C", sub, "commit", "-q", "--allow-empty", "-m", "mine");
-
-    const head = await repo.git("-C", sub, "rev-parse", "--short", "HEAD");
-    const short = head.trim();
-
-    const run = await repo.cli("remove", dir, "--keep-tab");
-    const changes = [" M sub", "sub: ?? new.txt", `sub: unpushed ${short}`];
-
-    expect(run.json).toStrictEqual(
-      failed("dirty_worktree", `${dir} has work that removing it would lose`, {
-        changes,
-        existing: dir,
-        files: changes,
-        hardToRebuild: [],
-      })
-    );
-  });
 });

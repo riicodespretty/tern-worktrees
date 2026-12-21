@@ -181,7 +181,7 @@ describe("remove: the trash folder", () => {
       path.join(trash(), name)
     );
 
-    await remove(await other("second"));
+    await remove(await addNamed("second"));
 
     const sweeps = () =>
       background().filter((call) => call.join(" ").includes(`${entry}/.git`))
@@ -189,7 +189,7 @@ describe("remove: the trash folder", () => {
 
     expect(sweeps()).toBe(1);
     vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
-    await remove(await other("third"));
+    await remove(await addNamed("third"));
     vi.useRealTimers();
     expect(sweeps()).toBe(2);
   });

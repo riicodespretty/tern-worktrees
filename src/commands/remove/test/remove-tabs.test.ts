@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
@@ -297,6 +298,17 @@ describe("remove: tabs", () => {
     expect(json).toStrictEqual(
       contract("remove-deleted", { repo: repo.root, worktree: worktree() })
     );
+  });
+
+  it("refuses a busy block without --close-busy-tabs, and keeps the worktree", async () => {
+    await repo.git("worktree", "add", "-q", "-b", "b", worktree());
+    useTab({ name: "vim", pid: 20 });
+    const { json } = await repo.cli("remove", worktree());
+
+    expect({ json, kept: existsSync(worktree()) }).toMatchObject({
+      json: { error: { code: "busy_tabs" } },
+      kept: true,
+    });
   });
 
   it("closes a busy block with --close-busy-tabs, and puts the warnings of the network merge check after the warnings of the tab close", async () => {

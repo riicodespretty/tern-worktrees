@@ -1,5 +1,6 @@
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   realpathSync,
@@ -61,7 +62,16 @@ const forceRemove = async (root: string, target: string) => {
   }
 };
 
-const mergedRemotely = async (facts: RemoveFacts, commit: string) => {
+interface Settled {
+  step: Exclude<BranchStep, { kind: "ask-remote" }>;
+  lead: string[];
+  warnings: string[];
+}
+
+const settle = async (
+  facts: RemoveFacts,
+  { at, test: commit }: Extract<BranchStep, { kind: "ask-remote" }>
+) => {
   const { branch, fetch, located, origin } = facts;
   const site = located.kind === "linked" ? located.root : facts.target;
 
@@ -87,38 +97,25 @@ const mergedRemotely = async (facts: RemoveFacts, commit: string) => {
       (await isAncestor(
         site,
         commit,
-        `origin/${facts.base ?? (await defaultBranch(located.root, origin.github))}`
+        `origin/${await defaultBranch(located.root, origin.github)}`
       ))
   );
 
-  if (byRef !== false || pulls === null) {
-    return { merged: byRef === true, warnings };
-  }
+  const asked = byRef === false && pulls !== null;
 
-  if (pulls.error !== null) {
+  if (asked && pulls.error !== null) {
     warnings.push(`merged PR check failed: ${pulls.error}`);
   }
 
-  const held = await Promise.all(
-    pulls.prs.map(async (pr) => await isAncestor(site, commit, pr.headRefOid))
-  );
+  const held = asked
+    ? await Promise.all(
+        pulls.prs.map(
+          async (pr) => await isAncestor(site, commit, pr.headRefOid)
+        )
+      )
+    : [byRef === true];
 
-  return { merged: held.includes(true), warnings };
-};
-
-interface Settled {
-  step: Exclude<BranchStep, { kind: "ask-remote" }>;
-  lead: string[];
-  warnings: string[];
-}
-
-const settle = async (
-  facts: RemoveFacts,
-  { at, test }: Extract<BranchStep, { kind: "ask-remote" }>
-) => {
-  const { merged, warnings } = await mergedRemotely(facts, test);
-
-  return merged
+  return held.includes(true)
     ? ({ lead: [], step: deleteAt(at), warnings } satisfies Settled)
     : ({
         lead: [`kept local branch ${facts.branch}: not merged`],
@@ -171,10 +168,11 @@ const planOf = (steps: Step[], background: BackgroundStep[] = []) => ({
 const confirmClean = async (
   { located, target }: RemoveFacts,
   {
-    adopt,
+    advance,
     back,
     entry,
     headFile,
+    lock,
     refuse,
     tip,
   }: NonNullable<RemovePlan["check"]>,
@@ -196,9 +194,20 @@ const confirmClean = async (
     return null;
   }
 
-  await runPlan(planOf(moved ? adopt : back));
+  await runPlan(planOf(moved ? advance : []));
 
-  if (lost && work.changes.length === 0) {
+  if (lstatSync(target, { throwIfNoEntry: false })) {
+    await runPlan(planOf([lock]));
+
+    throw new CliError(
+      "git_failed",
+      `cannot move ${entry} back to ${target}: the path exists. The worktree stays at ${entry}, locked`
+    );
+  }
+
+  await runPlan(planOf(back));
+
+  if (lost) {
     throw lost;
   }
 
@@ -301,10 +310,11 @@ const tearDown = async (
  *
  * A linked worktree moves to the trash folder of the worktree root, and a background `git worktree remove` deletes it, or
  * `git worktree remove` runs at once (see {@link planRemove}). After the move, `remove` reads the work to lose of the moved folder again:
- * work written after the first read moves the folder back with its branch on `HEAD`, and gives the refusal of `git worktree remove` for
- * changes, or `dirty_worktree` for a hard-to-rebuild ignored file. A commit made on the detached `HEAD` before the move also moves the
- * folder back: the branch moves to it, `git worktree remove` removes the folder, and the branch stays as `not_deleted`, as for a branch
- * that moved during the teardown. Nothing starts in the background before that check passes. `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
+ * work written after the first read moves the folder back with its branch on `HEAD`, and gives the `dirty_worktree` refusal of the first
+ * read. A commit made on the detached `HEAD` before the move first moves the branch to it in the moved folder, then moves the folder back:
+ * `git worktree remove` removes it, and the branch stays as `not_deleted`, as for a branch that moved during the teardown. When a file or
+ * folder is at the path of the worktree again, the moved folder stays in the trash folder, locked, and `remove` gives `git_failed` with its path. Nothing
+ * starts in the background before that check passes. `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
  * record when git fails or keeps it. A checkout asks the network about its branch before `ovnfs rm --force <name>`, because the merge check
  * reads the checkout. Then `remove` closes the tabs, asks the network about the branch of a linked worktree, and deletes the branch when it
  * still points at the tip that the check tested.

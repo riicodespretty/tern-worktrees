@@ -9,7 +9,7 @@ export interface Override {
   branchDeleted?: boolean;
   branchKept?: string | null;
   dryRun?: boolean;
-  warnings?: string[];
+  warnings?: unknown[];
 }
 
 /** The branch of the linked worktree of a test. */
@@ -17,6 +17,13 @@ export const BRANCH = "feature/x";
 
 /** The warning of a branch that the merge check finds not merged. */
 export const NOT_MERGED = `kept local branch ${BRANCH}: not merged`;
+
+/** The fields of a result that keeps the branch as not merged, with the warning of that and then `warnings`. */
+export const notMerged = (...warnings: unknown[]) => ({
+  branchDeleted: false,
+  branchKept: "not_merged",
+  warnings: [NOT_MERGED, ...warnings],
+});
 
 /** The error envelope of `code` and `message`, with `extra` fields. */
 export const failed = (code: string, message: string, extra = {}) => ({

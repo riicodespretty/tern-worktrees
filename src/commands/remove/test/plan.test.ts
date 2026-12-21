@@ -22,6 +22,8 @@ const WORK = {
 
 const TRASH = { dir: "/w/.trash", entries: [], next: "/w/.trash/n" };
 
+const OLD = { age: 61_000, path: "/w/.trash/o" };
+
 const BASE: RemoveFacts = {
   base: "main",
   branch: "b",
@@ -103,8 +105,9 @@ const outcome = ({
       ...(check
         ? [
             `check ${check.entry} ${check.headFile} tip ${check.tip}`,
+            ...check.advance.map((step) => `advance ${line(step)}`),
             ...check.back.map((step) => `back ${line(step)}`),
-            ...check.adopt.map((step) => `adopt ${line(step)}`),
+            `lock ${line(check.lock)}`,
             ...check.refuse.map((step) => `refuse ${line(step)}`),
           ]
         : []),
@@ -128,13 +131,15 @@ const MOVE = "step git -C /r worktree move /w/r/b /w/.trash/n";
 const sweep = (entry: string) =>
   `sweep (/w/.trash) git --git-dir ${entry}/.git -c status.showUntrackedFiles=all worktree remove ${entry}`;
 
+const LOCK =
+  "lock git -C /r worktree lock --reason tern-wt remove could not move it back to /w/r/b /w/.trash/n";
+
 const CHECK = [
   "check /w/.trash/n /r/.git/worktrees/b/HEAD tip c1",
+  "advance git -C /w/.trash/n update-ref refs/heads/b HEAD c1",
   "back git -C /r worktree move /w/.trash/n /w/r/b",
   "back git -C /w/r/b symbolic-ref HEAD refs/heads/b",
-  "adopt git -C /r worktree move /w/.trash/n /w/r/b",
-  "adopt git -C /w/r/b update-ref refs/heads/b HEAD c1",
-  "adopt git -C /w/r/b symbolic-ref HEAD refs/heads/b",
+  LOCK,
   `refuse ${REMOVE}`,
 ];
 
@@ -196,8 +201,16 @@ const ROWS: [string, Row, unknown][] = [
     [...TRASHED, "branch ask-remote c1 test c1", RESULT],
   ],
   [
-    "a trash folder with entries",
-    { trash: { ...TRASH, entries: ["/w/.trash/o"] } },
+    "a trash folder with an entry moved there 60 s ago, and one that a different run may still check",
+    {
+      trash: {
+        ...TRASH,
+        entries: [
+          { age: 60_000, path: "/w/.trash/o" },
+          { age: 59_999, path: "/w/.trash/y" },
+        ],
+      },
+    },
     [
       DETACH,
       MOVE,
@@ -211,7 +224,7 @@ const ROWS: [string, Row, unknown][] = [
   ],
   [
     "a locked worktree, which git refuses",
-    { locked: "", trash: { ...TRASH, entries: ["/w/.trash/o"] } },
+    { locked: "", trash: { ...TRASH, entries: [OLD] } },
     [
       `step ${REMOVE}`,
       sweep("/w/.trash/o"),
@@ -263,7 +276,7 @@ const ROWS: [string, Row, unknown][] = [
       `fallback ${REMOVE}`,
       "check /w/.trash/n /r/.git/worktrees/b/HEAD tip null",
       "back git -C /r worktree move /w/.trash/n /w/r/b",
-      "adopt git -C /r worktree move /w/.trash/n /w/r/b",
+      LOCK,
       `refuse ${REMOVE}`,
       sweep("/w/.trash/n"),
       "branch keep null",

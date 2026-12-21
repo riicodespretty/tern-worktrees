@@ -51,6 +51,20 @@ describe("work to lose in a worktree with a submodule", () => {
     });
   });
 
+  it("counts a changed file and a commit that only the submodule holds, and the moved submodule", async () => {
+    writeFileSync(path.join(sub(), "new.txt"), "new");
+    await repo.git("-C", sub(), "commit", "-q", "--allow-empty", "-m", "mine");
+    const own = await repo.git("-C", sub(), "rev-parse", "--short", "HEAD");
+
+    await expect(
+      readWork(repo.root, "linked", repo.root, [])
+    ).resolves.toStrictEqual({
+      ...clean,
+      changes: [" M sub", "sub: ?? new.txt", `sub: unpushed ${own.trim()}`],
+      links: ["sub"],
+    });
+  });
+
   it("reads no submodule with the top scope", async () => {
     await expect(
       readWork(repo.root, "linked", repo.root, [], "top")
