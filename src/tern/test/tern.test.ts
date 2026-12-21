@@ -7,6 +7,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import {
   focus,
+  placedUnder,
+  processOf,
   sessionForRepo,
   TERN_APP_BIN,
   ternBin,
@@ -90,6 +92,85 @@ describe(sessionForRepo, () => {
   });
 });
 
+const zsh = { argv: ["zsh"], cwd: null, name: "zsh", pid: 30 };
+
+interface MalformedProcess {
+  argv?: unknown;
+  cwd?: unknown;
+  name?: unknown;
+  pid?: unknown;
+}
+
+const ofChild = (child: MalformedProcess) => ({
+  child,
+  foreground: null,
+});
+
+describe(processOf, () => {
+  useRepo("plain");
+
+  it("reads the child and the foreground process of a block", async () => {
+    const top = { ...zsh, cwd: "/w", name: "top", pid: 31 };
+
+    const tern = fakeTool("tern", () => ({
+      stdout: JSON.stringify({ child: zsh, foreground: top }),
+    }));
+
+    await expect(processOf(7)).resolves.toStrictEqual({
+      child: zsh,
+      foreground: top,
+    });
+    expect(tern.calls).toStrictEqual([["process", "7", "--json"]]);
+  });
+
+  it.each([
+    ["a null snapshot", null],
+    ["a child that is an empty object", ofChild({})],
+    ["a child with no pid", ofChild({ argv: ["zsh"], cwd: null, name: "zsh" })],
+    ["a child with a pid that is no integer", ofChild({ ...zsh, pid: 1.5 })],
+    ["a child with a name that is no string", ofChild({ ...zsh, name: 5 })],
+    ["a child with an argv that is no list", ofChild({ ...zsh, argv: "zsh" })],
+    ["a child with a cwd that is no string", ofChild({ ...zsh, cwd: 5 })],
+    ["a foreground that is no process", { child: zsh, foreground: {} }],
+    ["a foreground that is missing", { child: null }],
+  ])("fails with tern_failed for %s", async (_name, snapshot) => {
+    fakeTool("tern", () => ({ stdout: JSON.stringify(snapshot) }));
+    await expect(processOf(7)).rejects.toMatchObject({
+      code: "tern_failed",
+      message: "Cannot inspect block 7: Invalid Tern process snapshot",
+    });
+  });
+});
+
+const block = (id: number, cwd: string | null) => ({
+  cwd,
+  id,
+  program: "zsh",
+  title: "",
+});
+
+describe(placedUnder, () => {
+  it("finds the blocks in a folder, and none with no folder or an empty folder", () => {
+    const dir = process.cwd();
+    const inside = block(3, path.join(dir, "src"));
+
+    const tab = {
+      blocks: [block(1, ""), block(2, null), inside],
+      id: 10,
+      name: null,
+    };
+
+    const listing = {
+      detached: [block(4, ""), block(5, null), block(6, dir)],
+      sessions: [{ id: 1, name: "s", tabs: [tab] }],
+    };
+
+    expect(
+      placedUnder(listing, dir).map(({ block: { id } }) => id)
+    ).toStrictEqual([3, 6]);
+  });
+});
+
 describe("tern calls", () => {
   useRepo("plain");
 
@@ -119,8 +200,12 @@ describe("tern calls", () => {
     ]);
   });
 
-  it("gives the code tern_failed when typing fails", async () => {
+  it("gives the code tern_failed when focusing or typing fails", async () => {
     fakeTool("tern", () => ({ status: 1, stderr: "no block" }));
+    await expect(focus(4)).rejects.toMatchObject({
+      code: "tern_failed",
+      message: "no block",
+    });
     await expect(typeInto(4, "x")).rejects.toMatchObject({
       code: "tern_failed",
     });

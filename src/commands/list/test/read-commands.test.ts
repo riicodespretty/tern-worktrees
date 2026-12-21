@@ -1,4 +1,10 @@
-import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 
 import { gitRunner, ovnfsNew } from "@test/harness/global-setup.ts";
@@ -275,8 +281,14 @@ describe("branches and list with ovnfs checkouts", () => {
       },
     });
     expect(
-      gitCalls().filter((call) => call.includes(path.join(base, "third")))
-    ).toStrictEqual([]);
+      gitCalls()
+        .map((call) => call[call.indexOf("-C") + 1])
+        .toSorted()
+    ).toStrictEqual(
+      [repo.root, path.join(base, "other"), other, first, detached, checkout()]
+        .map((dir) => realpathSync(dir))
+        .toSorted()
+    );
     await expect(repo.cli("list", "--repo", repo.root)).resolves.toMatchObject({
       json: {
         worktrees: [{ path: first }, { path: detached }, { path: checkout() }],
