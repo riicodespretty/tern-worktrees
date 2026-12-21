@@ -2,7 +2,7 @@
 
 The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases) hold the notes of each version before 0.4.3.
 
-## Unreleased
+## [0.5.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.5.0 "2026-12-21")
 
 ### Feature
 
