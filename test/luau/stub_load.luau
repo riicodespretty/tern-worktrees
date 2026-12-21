@@ -21,14 +21,16 @@ export type Run = {
 }
 export type Timer = { at: number, fn: (cx: any) -> (), cancelled: boolean }
 -- A fake `tern.process.spawn` child of `tern-wt serve`. Each request line that `write` gets becomes a Run, whose
--- `respond` writes the answer line. `say` writes a line of its own. `exit` ends it. `killed` holds the signal of `kill`.
+-- `respond` writes the answer line. `say` writes a line of its own. `exit` ends it. `closed` tells whether
+-- `close_stdin` ran. `write` raises once stdin is closed or the child ended, as in Tern; `close_stdin` raises once the
+-- child ended, which the Tern types do not rule out.
 export type Child = {
 	argv: { string },
 	lines: { string },
 	ended: boolean,
-	killed: string?,
+	closed: boolean,
 	write: (self: Child, data: string) -> (),
-	kill: (self: Child, signal: string?) -> (),
+	close_stdin: (self: Child) -> (),
 	say: (self: Child, line: string, cx: any?) -> (),
 	exit: (self: Child, cx: any?) -> (),
 }
@@ -313,9 +315,9 @@ function StubLoad.load(opts: Options, defaultResolved: string): Harness
 					argv = argv,
 					lines = {},
 					ended = false,
-					killed = nil,
+					closed = false,
 					write = function(self: Child, data: string)
-						assert(not self.ended and not loaded.spawnRaises, "write: the child ended")
+						assert(not self.ended and not self.closed and not loaded.spawnRaises, "write: stdin closed")
 						table.insert(self.lines, data)
 						local request = serde.decode("json", data)
 						local function answer(result: any, cx: any)
@@ -327,8 +329,9 @@ function StubLoad.load(opts: Options, defaultResolved: string): Harness
 						local run = { argv = runArgv, opts = { stdin = request.input }, cb = answer, respond = respond }
 						table.insert(loaded.runs, run)
 					end,
-					kill = function(self: Child, signal: string?)
-						self.killed = signal or "terminate"
+					close_stdin = function(self: Child)
+						assert(not self.ended, "close_stdin: the child ended")
+						self.closed = true
 					end,
 					say = function(_self: Child, line: string, cx: any?)
 						spawnOpts.stdout(line, cx or defaultCx or StubCx.last())

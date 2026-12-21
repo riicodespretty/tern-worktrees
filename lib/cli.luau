@@ -81,9 +81,21 @@ local function on_exit(child: number)
 	end
 end
 
+-- Closes the standard input of the current `serve` child, when there is one, so that the next call starts a new child:
+-- the old one answers its waiting calls and then ends. The child can have ended before its `exit` callback came, so a
+-- failed close is ignored.
+local function retire()
+	local child = server
+	server = nil
+	if child ~= nil then
+		pcall(child.close_stdin, child)
+	end
+end
+
 -- Runs `tern-wt` with `args`, and with `stdin`, when set, on its standard input. It sends the run to the `serve`
 -- child, which it starts on first use. When the child cannot start or take the request, the run goes as one process.
--- A run with no answer after TIMEOUT_MS fails as a killed process does.
+-- A run with no answer after TIMEOUT_MS fails as a killed process does, and retires its child when that child is the
+-- current one: a stuck run holds one of the 8 process slots of `serve`, so new calls go to a new child.
 local function cli<T>(args: { string }, cb: CliCb<T>, stdin: string?)
 	lastId += 1
 	local id = lastId
@@ -106,7 +118,14 @@ local function cli<T>(args: { string }, cb: CliCb<T>, stdin: string?)
 			stdin = stdin,
 			child = generation,
 			timer = tern.timer(TIMEOUT_MS, function(cx: WindowCx?)
-				if take(id) ~= nil and cx ~= nil then
+				local call = take(id)
+				if call == nil then
+					return
+				end
+				if call.child == generation then
+					retire()
+				end
+				if cx ~= nil then
 					finish(cb, "", -1, "", cx)
 				end
 			end),
@@ -118,16 +137,13 @@ local function cli<T>(args: { string }, cb: CliCb<T>, stdin: string?)
 	end
 end
 
--- Ends the `serve` child before a reload. No waiting call answers after this.
+-- Lets the `serve` child end before a reload: closing its standard input makes it finish the requests it holds, such
+-- as a `remove` past its trash move, and exit. No waiting call answers after this.
 local function stop()
 	for id in waiting do
 		take(id)
 	end
-	local child = server
-	server = nil
-	if child ~= nil then
-		child:kill()
-	end
+	retire()
 end
 
 -- Whether a run that started at `startedAt` can still answer: it started at most the timeout of `cli` before.
