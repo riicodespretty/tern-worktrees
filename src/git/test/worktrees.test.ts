@@ -110,13 +110,16 @@ describe("the layout of a submodule", () => {
       path.join(other, "valid", ".git"),
       `gitdir: ${path.join(repo.root, ".git")}\n`
     );
+    write(path.join(other, "decoy", ".git"), "gitdir: ../nowhere\n");
     appendFileSync(
       path.join(other, ".gitmodules"),
-      '[submodule "valid"]\n\tpath = valid\n[submodule "gone"]\n\tpath = gone\n'
+      '[submodule "valid"]\n\tpath = valid\n[submodule "gone"]\n\tpath = gone\n\turl = decoy\n'
     );
     await expect(updateSubmodules(repo.root, other)).resolves.toStrictEqual([]);
     expect(existsSync(path.join(other, "sub", "lib.txt"))).toBeTruthy();
-    expect(existsSync(path.join(other, "valid", ".git"))).toBeTruthy();
+    expect(
+      ["valid", "decoy"].map((dir) => existsSync(path.join(other, dir, ".git")))
+    ).toStrictEqual([true, true]);
   });
 
   it("repairs by a copy of the submodule git folders of the main checkout before the update", async () => {

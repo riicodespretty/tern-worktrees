@@ -134,11 +134,13 @@ const cloneRootField: Field<string> = {
 
 type ListRule = readonly [(list: string[]) => boolean, string][];
 
-const NO_LISTS: RepoLists = {};
-
 const repoLists = (rule: ListRule) =>
   ({
-    fallback: () => ({ ...NO_LISTS }),
+    fallback: () => {
+      const none: RepoLists = {};
+
+      return none;
+    },
     read: (value, key, fail) => {
       if (!isObject(value)) {
         return fail(key, EXPECTED_OBJECT);

@@ -410,6 +410,7 @@ describe(ompRootDir, () => {
       "a".repeat(65),
     ].map((name) => [`OMP_PROFILE=${name}`, ".omp"]),
     ["OMP_PROFILE=console", ".omp/profiles/console"],
+    ["OMP_PROFILE=falcon", ".omp/profiles/falcon"],
     ["OMP_PROFILE=w;PI_CONFIG_DIR=.o", ".o/profiles/w"],
   ])("finds the default root with %j in ~/%s", (env, dir) => {
     expect(rootWith(null, env)).toBe(at(`$H/${dir}/wt`));
