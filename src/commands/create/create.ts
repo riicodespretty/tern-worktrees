@@ -11,6 +11,7 @@ import {
   placedOn,
   planCheckout,
   planCreate,
+  pullRequestBase,
   startCommit,
 } from "@/commands/create/plan.ts";
 import type {
@@ -27,6 +28,7 @@ import type { Step } from "@/core/plan.ts";
 import { badArgs, CliError } from "@/core/proc/proc.ts";
 import { commitOf } from "@/git/git.ts";
 import { updateSubmodules } from "@/git/submodules/submodules.ts";
+import { recordPullRequestBase } from "@/github/github.ts";
 import { issueStart, recordIssue } from "@/github/issue.ts";
 import { ompWorktreeAdd } from "@/omp/omp.ts";
 import {
@@ -335,6 +337,14 @@ export const run = async (args: string[]) => {
     "issue" in source
       ? await recordIssue(source, placed.path, placed.branch)
       : {};
+
+  const base = pullRequestBase(facts);
+
+  if (base !== null) {
+    warnings.push(
+      ...(await recordPullRequestBase(placed.path, placed.branch, base))
+    );
+  }
 
   const shown = { ...facts, config, warnings };
   const tab = options["no-tab"] ? null : await tryOpenTab(shown, placed);

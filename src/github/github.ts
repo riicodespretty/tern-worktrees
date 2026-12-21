@@ -111,6 +111,26 @@ export const defaultBranch = async (
   return name.trim();
 };
 
+/**
+ * Writes `base` to `branch.<branch>.gh-merge-base` in the git config that `dir` uses, so `gh pr create` there uses `base` as the base. A
+ * failed write gives a warning and no error, because `create` made the worktree before the write.
+ */
+export const recordPullRequestBase = async (
+  dir: string,
+  branch: string,
+  base: string
+) => {
+  const result = await gitAt(dir).run([
+    "config",
+    `branch.${branch}.gh-merge-base`,
+    base,
+  ]);
+
+  return result.status === 0
+    ? []
+    : [`pull request base not set: ${result.stderr.trim()}`];
+};
+
 /** Reads the one `<owner/name>` positional of `command`, or throws `bad_args`. */
 export const parseNameWithOwner = (command: string, positionals: string[]) => {
   const repoRef =

@@ -20,6 +20,7 @@ Each row is a design decision in force, why the project made it, and the event t
 | `repoRoot` and `checkoutAt` in `src/git/layout/layout.ts` stay two functions. | `repoRoot` needs no real path on disk. `checkoutAt` compares real paths. | Each caller of `repoRoot` can give a folder that is on disk. |
 | `bin/tern-wt` starts no helper process: it runs `readlink` only for a symbolic link. | Each process costs start time on each call. | Do not reopen. |
 | On macOS, when the first `git` on `PATH` is the shim `/usr/bin/git`, the CLI runs the git of the developer folder that the shim selects (`DEVELOPER_DIR`, the `xcode-select` link, `Xcode.app`, the Command Line Tools), found without a process. | The shim adds about 6 ms to each git start. Hooks then do not get `SDKROOT`, `CPATH`, `LIBRARY_PATH` and `MANPATH` from the shim. | A hook needs those variables. |
+| For a new branch of a repository with an `origin`, `create` writes the default branch to `branch.<branch>.gh-merge-base`. The default branch is the local `origin/HEAD`. | Without the setting, `gh pr create` uses the default branch of GitHub as the base. That branch stays `main`, because `tern plugin install` clones its tip and uses no tag. With `git remote set-head origin develop` in a clone, each new branch starts at `origin/develop` and its pull request goes into `develop`. | `tern plugin install` can install a tag or a branch. |
 
 ## Speed
 
