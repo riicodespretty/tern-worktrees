@@ -1,6 +1,7 @@
 import {
   existsSync,
   mkdirSync,
+  readFileSync,
   rmSync,
   statSync,
   utimesSync,
@@ -8,6 +9,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { exec } from "@test/harness/global-setup.ts";
 import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
 import { background, failGit, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -309,6 +311,29 @@ describe("create", () => {
         }
       )
     );
+  });
+
+  it("adds with git when the pool folder is not a worktree and the current folder holds a null/HEAD file", async () => {
+    mkdirSync(pool(), { recursive: true });
+    mkdirSync(path.join(repo.home, "null"));
+    writeFileSync(
+      path.join(repo.home, "null", "HEAD"),
+      `${await at(repo.root, "rev-parse", "HEAD")}\n`
+    );
+    const trace = path.join(repo.home, "trace");
+
+    const result = await exec(
+      "tern-wt",
+      ["create", "--repo", repo.root, "--no-tab", "--branch", "p", "--new"],
+      { cwd: repo.home, env: { ...process.env, GIT_TRACE: trace } }
+    );
+
+    const json: unknown = JSON.parse(result.stdout);
+
+    expect({ json }).toMatchObject({
+      json: created("p", "p"),
+    });
+    expect(readFileSync(trace, "utf-8")).not.toContain("worktree move");
   });
 
   it("starts no warm and no ps with the key pool false", async () => {

@@ -140,11 +140,17 @@ const readRefs = async (dir: string, branch: string) => {
 };
 
 const readPool = async (pool: string) => {
+  const gitDir = linkedGitDirOf(pool);
+
+  if (gitDir === null) {
+    return null;
+  }
+
+  const head = path.join(gitDir, "HEAD");
   let text: string;
 
   try {
-    const gitDir = String(linkedGitDirOf(pool));
-    text = readFileSync(path.join(gitDir, "HEAD"), "utf-8").trim();
+    text = readFileSync(head, "utf-8").trim();
   } catch {
     return null;
   }
