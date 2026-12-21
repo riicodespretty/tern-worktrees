@@ -70,7 +70,7 @@ Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of y
 
 | The branch picker | The worktree widget |
 | --- | --- |
-| <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="400"> | <img src="docs/assets/worktree-widget.png" alt="The Tern widget bar with the worktree widget showing feat/checkout-flow · 2" width="400"> |
+| <img src="docs/assets/branch-picker.png" alt="The branch picker with the rows New branch…, From issue…, Other repo… and Refresh list above the branches" width="400"> | <img src="docs/assets/hero.gif" alt="The Tern widget bar with the worktree widget showing feat/checkout-flow · 2" width="400"> |
 | **The teardown picker** | **A teardown** |
 | <img src="docs/assets/teardown-picker.png" alt="The teardown picker with the items Keep worktree and Tear down" width="400"> | <img src="docs/assets/teardown.gif" alt="A worktree tab closes, the teardown picker opens, and a toast reports the deleted worktree" width="400"> |
 
