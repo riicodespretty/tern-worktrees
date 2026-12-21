@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
+import { exec } from "@test/harness/global-setup.ts";
 import { useRepo } from "@test/harness/repo.ts";
 import {
   failGit,
@@ -264,6 +265,43 @@ describe("warm", () => {
     expect(
       gitCalls("add").map((call) => call.includes("--force"))
     ).toStrictEqual([false, false]);
+  });
+
+  it("fails with the error of its failed add when the current folder holds a null/locked file with a running warm", async () => {
+    mkdirSync(path.join(repo.home, "null"));
+    writeFileSync(
+      path.join(repo.home, "null", "locked"),
+      `tern-wt warm ${process.pid}\n`
+    );
+    mkdirSync(path.join(ternWt(), "worktrees"), { recursive: true });
+    mkdirSync(path.dirname(pool()), { mode: 0o500 });
+
+    const result = await exec("tern-wt", ["warm", "--repo", repo.root], {
+      cwd: repo.home,
+      env: process.env,
+    });
+
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      error: { code: "git_failed" },
+    });
+  });
+
+  it("fails with git_failed when the pool has no .git file after its add", async () => {
+    const hook = path.join(repo.root, ".git", "hooks", "post-checkout");
+    mkdirSync(path.dirname(hook), { recursive: true });
+    writeFileSync(hook, "#!/bin/sh\nrm .git\n", { mode: 0o755 });
+
+    await expect(warm()).resolves.toMatchObject({
+      code: 1,
+      json: {
+        error: {
+          code: "git_failed",
+          message: `${pool()} is not a linked worktree`,
+          path: pool(),
+        },
+      },
+    });
   });
 
   it("passes --force to git worktree add when git keeps the record of a pool folder that is gone", async () => {

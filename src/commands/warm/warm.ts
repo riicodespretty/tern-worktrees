@@ -58,7 +58,13 @@ const noPoolReason = (config: Config, root: string, clone: boolean) => {
 };
 
 const lockText = (pool: string) => {
-  const locked = path.join(String(linkedGitDirOf(pool)), "locked");
+  const gitDir = linkedGitDirOf(pool);
+
+  if (gitDir === null) {
+    return null;
+  }
+
+  const locked = path.join(gitDir, "locked");
 
   return existsSync(locked) ? readFileSync(locked, "utf-8") : null;
 };
@@ -66,8 +72,15 @@ const lockText = (pool: string) => {
 const SECOND_MS = 1000;
 
 const settleIndex = async (pool: string) => {
-  const index = path.join(String(linkedGitDirOf(pool)), "index");
-  const written = statSync(index).mtimeMs;
+  const gitDir = linkedGitDirOf(pool);
+
+  if (gitDir === null) {
+    throw new CliError("git_failed", `${pool} is not a linked worktree`, {
+      path: pool,
+    });
+  }
+
+  const written = statSync(path.join(gitDir, "index")).mtimeMs;
   const end = (Math.floor(written / SECOND_MS) + 1) * SECOND_MS;
 
   await sleep(Math.max(end - Date.now(), 0));
