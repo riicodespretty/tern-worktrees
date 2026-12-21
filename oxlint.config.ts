@@ -31,7 +31,7 @@ export default defineConfig({
   options: { typeAware: true },
   overrides: [
     {
-      files: ["test/**/*.blackbox.test.ts", "test/**/*.test-utils.ts"],
+      files: ["test/**/*.blackbox.test.ts"],
       rules: {
         "vitest/no-restricted-vi-methods": [
           "error",
@@ -47,11 +47,11 @@ export default defineConfig({
       },
     },
     {
-      files: ["**/*.blackbox.test.ts", "**/*.test-utils.ts", "**/*.fixture.ts"],
+      files: ["**/*.blackbox.test.ts", "**/*.fixture.ts"],
       rules: {
         "github/filenames-match-regex": [
           "error",
-          "^[a-z0-9-]+(\\.blackbox)?\\.(test|test-utils|fixture)$",
+          "^[a-z0-9-]+(\\.blackbox)?\\.(test|fixture)$",
         ],
       },
     },

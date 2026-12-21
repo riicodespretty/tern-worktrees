@@ -21,12 +21,6 @@ export interface RelocateTarget {
   path: string;
 }
 
-/** What a relocation gives: the hard-to-rebuild files that a rebuild copied into the worktree, and the warnings of the relocation. */
-export interface Relocated {
-  carried: string[];
-  warnings: string[];
-}
-
 interface Carry {
   files: string[];
   staging: string;

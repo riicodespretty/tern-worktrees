@@ -52,12 +52,6 @@ export interface PlacedBlock {
   block: TernBlock;
 }
 
-/** A block in a tab, with the session and tab that hold it. */
-export interface TabBlock extends PlacedBlock {
-  session: TernSession;
-  tab: TernTab;
-}
-
 interface CreatedBlock {
   block: number;
 }
