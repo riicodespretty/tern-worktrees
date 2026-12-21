@@ -266,15 +266,18 @@ export const TEMPLATES_PREFIX = "tern-wt-templates-";
 /** The age after which a templates folder in the temp folder belongs to a run that stopped before its teardown. */
 export const STALE_MS = 6 * 60 * 60 * 1000;
 
-/** The names of the templates folders of stopped runs: folders, not symbolic links, with {@link TEMPLATES_PREFIX}, older than {@link STALE_MS}. */
+/**
+ * The names of the templates folders of stopped runs: folders of the current user (`own`), not symbolic links, with {@link TEMPLATES_PREFIX},
+ * older than {@link STALE_MS}.
+ */
 export const staleFolders = (
-  entries: { ageMs: number; folder: boolean; name: string }[]
+  entries: { ageMs: number; folder: boolean; name: string; own: boolean }[]
 ) =>
-  entries.flatMap(({ ageMs, folder, name }) =>
-    folder && name.startsWith(TEMPLATES_PREFIX) && ageMs > STALE_MS
-      ? [name]
-      : []
-  );
+  entries
+    .filter(({ folder, own }) => own && folder)
+    .flatMap(({ ageMs, name }) =>
+      name.startsWith(TEMPLATES_PREFIX) && ageMs > STALE_MS ? [name] : []
+    );
 
 /**
  * Starts one detached shell at the lowest CPU priority that removes each folder of `dirs`, and when a folder stays, gives the
@@ -320,7 +323,14 @@ export const removeStale = async (tmp: string) => {
       const stat = lstatSync(path.join(tmp, name), { throwIfNoEntry: false });
 
       return stat
-        ? [{ ageMs: now - stat.mtimeMs, folder: stat.isDirectory(), name }]
+        ? [
+            {
+              ageMs: now - stat.mtimeMs,
+              folder: stat.isDirectory(),
+              own: stat.uid === process.getuid?.(),
+              name,
+            },
+          ]
         : [];
     });
 
