@@ -1,11 +1,12 @@
 import { once } from "node:events";
 import { PassThrough, Readable } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 
 import { useHome } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { run as serveRun } from "@/commands/serve/serve.ts";
+import { runningSet, run as serveRun } from "@/commands/serve/serve.ts";
 
 const echo = vi.hoisted(() => ({ on: false }));
 
@@ -146,5 +147,30 @@ describe("serve", () => {
     );
 
     expect(replies.map(({ id }) => id)).toStrictEqual([2, 1]);
+  });
+});
+
+describe(runningSet, () => {
+  it("keeps only the requests that run, so answered requests of an open input leave nothing", async () => {
+    const running = runningSet();
+    const gates = Array.from({ length: 3 }, () => new EventTarget());
+
+    for (const gate of gates) {
+      running.add(once(gate, "done"));
+    }
+
+    const added = running.size();
+    gates[0].dispatchEvent(new Event("done"));
+    gates[1].dispatchEvent(new Event("done"));
+    await setImmediate();
+    const open = running.size();
+    gates[2].dispatchEvent(new Event("done"));
+    await setImmediate();
+
+    expect({ added, open, left: running.size() }).toStrictEqual({
+      added: 3,
+      left: 0,
+      open: 1,
+    });
   });
 });

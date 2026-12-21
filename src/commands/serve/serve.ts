@@ -44,19 +44,38 @@ const respond = async (line: string) => {
   );
 };
 
+/** The promises that run: the set removes each one when it settles, so a long-lived `serve` keeps only the requests that it has not answered. */
+export const runningSet = () => {
+  const running = new Set<Promise<unknown>>();
+
+  return {
+    add: (work: Promise<unknown>) => {
+      const tracked = work.finally(() => {
+        running.delete(tracked);
+      });
+
+      running.add(tracked);
+    },
+    size: () => running.size,
+    settled: async () => {
+      await Promise.all(running);
+    },
+  };
+};
+
 /**
  * `serve`: reads one request `{ id, argv, input? }` for each line of standard input, runs them at the same time, and writes one line
  * `{ id, code, stdout, stderr }` for each. It ends at the end of standard input.
  */
 export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });
-  const answers = new Set<Promise<void>>();
+  const answers = runningSet();
 
   for await (const line of createInterface({ input: process.stdin })) {
     answers.add(respond(line));
   }
 
-  await Promise.all(answers);
+  await answers.settled();
 
   return null;
 };
