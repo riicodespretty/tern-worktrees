@@ -6,10 +6,10 @@ The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases)
 
 ### Feature
 
-- Add `tern-wt serve`, which runs the requests of its standard input in one process. The plugin keeps one `serve` process for each window, so a call costs no start of Bun
+- Add `tern-wt serve`, which runs the requests of its standard input in one process. The plugin keeps one `serve` process for each window, so a call costs no start of Bun. A call with no answer after 120 s starts a new `serve` process for the next calls, and a reload of the plugin lets a request in flight finish
 - Add `tern-wt warm` and the `pool` key of the options file. A new linked worktree moves a ready worktree from `<worktree root>/.pool` and does not copy each file
 - Add `remove --dry-run`, which runs each refusal check and changes nothing
-- Skip the fetch of `create --branch` when `FETCH_HEAD` of `origin` changed in the last 120 s
+- Skip the fetch of `create --branch` when `FETCH_HEAD` of `origin` changed in the last 120 s, also for an `origin` URL with a user part
 - Move a linked worktree to `<worktree root>/.trash` at teardown and delete it in the background
 - Close a worktree tab after Tear down passes its checks, and tear the worktree down behind it
 - Open a new worktree tab with no second CLI call when each pane folder is in the worktree index
@@ -21,6 +21,14 @@ The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases)
 ### Docs
 
 - Hold each fact in one file, and replace the ADR files with `docs/decisions.md`
+
+### Config
+
+- Run one `ci` job that selects its check groups from the changed paths
+- Run one incremental mutation job, and a full run for each release branch and each week. 0.4.3 ran 15 shard jobs
+- Pin the Tern types to a commit with a sha256 sum. Check each Luau tool download with its sha256 sum
+- Get each Vale package from the URL of a release version
+- Remove the repository copies of each test file when the file ends. Remove the folders of a stopped test run after 6 hours
 
 ## [0.4.3](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.4.3 "2026-12-20")
 
