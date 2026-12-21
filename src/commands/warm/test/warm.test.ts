@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -36,6 +37,11 @@ const secondOf = (file: string) =>
   Math.floor(statSync(file).mtimeMs / SECOND_MS);
 
 const modeOf = (dir: string) => statSync(dir).mode.toString(8).slice(-3);
+
+const gitCalls = (word: string) =>
+  spawned().filter((call) => call[0] === "git" && call.includes(word));
+
+const OTHER = "tern-wt warm 1";
 
 describe("warm", () => {
   const repo = useRepo("origin");
@@ -188,6 +194,87 @@ describe("warm", () => {
       moved ? await headOf(repo.root, "origin/main") : before
     );
     expect(existsSync(lockFile())).toBe(!moved);
+  });
+
+  it.each([
+    [
+      "adds",
+      "add",
+      async () => {},
+      (commit: string) => [
+        "add",
+        "--lock",
+        "--reason",
+        OTHER,
+        "--detach",
+        pool(),
+        commit,
+      ],
+    ],
+    [
+      "moves",
+      "lock",
+      async () => {
+        await warm();
+        await pushCommit();
+      },
+      () => ["lock", "--reason", OTHER, pool()],
+    ],
+  ])(
+    "gives ready and keeps the lock of a running warm that %s the pool between the checks and the write of this warm",
+    async (_name, word, arrange, other) => {
+      await arrange();
+      harnessState.spawned.length = 0;
+      const commit = await headOf(repo.root, "origin/HEAD");
+      let done = false;
+      failGit((args) => {
+        if (!done && args.includes("worktree") && args.includes(word)) {
+          done = true;
+          execFileSync("/usr/bin/git", [
+            "-C",
+            repo.root,
+            "worktree",
+            ...other(commit),
+          ]);
+        }
+
+        return false;
+      }, "");
+
+      await expect(warm()).resolves.toMatchObject({
+        code: 0,
+        json: { reason: "ready", warmed: pool() },
+      });
+      expect(readFileSync(lockFile(), "utf-8")).toBe(`${OTHER}\n`);
+      expect(gitCalls("unlock")).toStrictEqual([]);
+    }
+  );
+
+  it("fails with the error of its own failed add, unlocks nothing, and the next warm adds the pool without --force", async () => {
+    failGit((args) => args.includes("add"), "fatal: no space\n");
+    await expect(warm()).resolves.toMatchObject({
+      code: 1,
+      json: { error: { code: "git_failed", message: "fatal: no space" } },
+    });
+    expect(gitCalls("unlock")).toStrictEqual([]);
+    harnessState.gitFails.length = 0;
+    await expect(warm()).resolves.toMatchObject({
+      json: { reason: "created", warmed: pool() },
+    });
+    expect(
+      gitCalls("add").map((call) => call.includes("--force"))
+    ).toStrictEqual([false, false]);
+  });
+
+  it("passes --force to git worktree add when git keeps the record of a pool folder that is gone", async () => {
+    await warm();
+    rmSync(pool(), { recursive: true });
+    harnessState.spawned.length = 0;
+    await expect(warm()).resolves.toMatchObject({
+      json: { reason: "created", warmed: pool() },
+    });
+    expect(gitCalls("add")[0]).toContain("--force");
+    expect(existsSync(lockFile())).toBeFalsy();
   });
 
   it.each([

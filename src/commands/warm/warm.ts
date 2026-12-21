@@ -74,19 +74,6 @@ const settleIndex = async (pool: string) => {
   await gitAt(pool).run(["update-index", "--refresh"]);
 };
 
-const writeLocked = async (
-  root: string,
-  pool: string,
-  write: () => Promise<void>
-) => {
-  try {
-    await write();
-    await settleIndex(pool);
-  } finally {
-    await gitAt(root).run(["worktree", "unlock", pool]);
-  }
-};
-
 const isRunning = (pid: number) => {
   try {
     process.kill(pid, 0);
@@ -98,6 +85,54 @@ const isRunning = (pid: number) => {
   }
 };
 
+const warmLockOf = (pool: string) => {
+  const held = lockText(pool);
+
+  return held?.startsWith(LOCK_PREFIX) === true
+    ? { running: isRunning(Number(held.slice(LOCK_PREFIX.length))) }
+    : null;
+};
+
+const registered = async (root: string, pool: string) => {
+  const listed = await gitAt(root).must([
+    "worktree",
+    "list",
+    "--porcelain",
+    "-z",
+  ]);
+
+  return listed.split("\0").includes(`worktree ${pool}`);
+};
+
+const unlockOwn = async (root: string, pool: string, lock: string) => {
+  if (lockText(pool)?.trim() === lock) {
+    await gitAt(root).run(["worktree", "unlock", pool]);
+  }
+};
+
+const writeLocked = async (
+  { lock, pool, root }: { lock: string; pool: string; root: string },
+  reason: WarmReason,
+  write: () => Promise<void>
+) => {
+  try {
+    await write();
+    await settleIndex(pool);
+  } catch (error) {
+    await unlockOwn(root, pool, lock);
+
+    if (warmLockOf(pool)?.running === true) {
+      return warmed(pool, "ready");
+    }
+
+    throw error;
+  }
+
+  await unlockOwn(root, pool, lock);
+
+  return warmed(pool, reason);
+};
+
 /**
  * `warm --repo <dir>`: makes sure that the pool worktree `<worktree root>/.pool/<repo>` of the repository is a detached linked worktree at
  * `origin/HEAD`, or at the `HEAD` of the main checkout without `origin/HEAD`, so the next `create` of a linked worktree can use it. It adds
@@ -105,7 +140,9 @@ const isRunning = (pid: number) => {
  * path, and throws `path_conflict` when the folder is not a worktree of the repository. It can run at all times, and `create` starts it in the
  * background. While it writes the files, the worktree has the git worktree lock `tern-wt warm <pid>`: `git worktree move` refuses a locked
  * worktree, so a `create` in that time uses its fallback. A second `warm` gives `ready` while that process runs, and takes over the lock of a
- * process that stopped. Before it unlocks, it waits until the wall-clock second of the index write is over and refreshes the index: git
+ * process that stopped, and it unlocks only its own lock. When its `git worktree add` or `git worktree lock` fails while a running `warm`
+ * holds the lock of the worktree, it gives `ready` too. It passes `--force` to `git worktree add` only when git has a record of a worktree at the missing
+ * folder. Before it unlocks, it waits until the wall-clock second of the index write is over and refreshes the index: git
  * reads each file written in the same second as the index again at each `git status` until it writes the index in a subsequent second. A failed
  * refresh does not fail `warm`. When the repository gets no pool, it removes the pool worktree that an earlier `warm` made.
  *
@@ -144,25 +181,26 @@ export const run = async (args: string[]) => {
   }
 
   const lock = `${LOCK_PREFIX}${process.pid}`;
+  const own = { lock, pool, root };
 
   if (!lstatSync(pool, { throwIfNoEntry: false })) {
     makeTernWtHome(pool);
-    await writeLocked(root, pool, async () => {
+    const force = (await registered(root, pool)) ? ["--force"] : [];
+
+    return await writeLocked(own, "created", async () => {
       await git.must([
         "worktree",
         "add",
         "--lock",
         "--reason",
         lock,
-        "--force",
+        ...force,
         "--detach",
         "--",
         pool,
         commit,
       ]);
     });
-
-    return warmed(pool, "created");
   }
 
   if (linkedMainOf(pool) !== root) {
@@ -173,13 +211,13 @@ export const run = async (args: string[]) => {
     );
   }
 
-  const held = lockText(pool);
+  const held = warmLockOf(pool);
 
-  if (held?.startsWith(LOCK_PREFIX) === true) {
-    if (isRunning(Number(held.slice(LOCK_PREFIX.length)))) {
-      return warmed(pool, "ready");
-    }
+  if (held?.running === true) {
+    return warmed(pool, "ready");
+  }
 
+  if (held) {
     await git.must(["worktree", "unlock", pool]);
   }
 
@@ -187,10 +225,8 @@ export const run = async (args: string[]) => {
     return warmed(pool, "ready");
   }
 
-  await git.must(["worktree", "lock", "--reason", lock, pool]);
-  await writeLocked(root, pool, async () => {
+  return await writeLocked(own, "updated", async () => {
+    await git.must(["worktree", "lock", "--reason", lock, pool]);
     await gitAt(pool).must(["checkout", "--quiet", "--detach", commit]);
   });
-
-  return warmed(pool, "updated");
 };
