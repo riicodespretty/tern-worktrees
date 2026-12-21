@@ -10,7 +10,7 @@ This page tells you how to change `tern-worktrees`: the tools, the gates, CI, th
 | git and `gh` | A current release | Homebrew. |
 | StyLua, luau-lsp, Lune, `selene` | 2.7.0, 1.71.0, 0.11.0, 0.33.0 | The release of each tag. Homebrew has only Lune 0.10.5. |
 
-The setup action `.github/actions/setup/action.yml` downloads the Luau tools by these tags and caches them with the Tern types and the Vale styles. Change a tag there and in this table in the same commit. In the checkout, run `vp install`. Its `prepare` script runs `vp config`, which installs the pre-commit hook of `.vite-hooks/` and writes the Vite+ block of `AGENTS.md`, and `vale sync`, which gets the Vale packages of `.vale.ini` when that file is different from `styles/.synced.ini`. `vp run check:luau` downloads `types/tern.d.luau` from the pinned tag of [stencil-hq/tern](https://github.com/stencil-hq/tern) when it is missing. Delete the file to get it again.
+The setup action `.github/actions/setup/action.yml` downloads the Luau tools by these tags and caches them with the Tern types and the Vale styles. Change a tag there and in this table in the same commit. In the checkout, run `vp install`. Its `prepare` script runs `vp config`, which installs the pre-commit hook of `.vite-hooks/` and writes the Vite+ block of `AGENTS.md`, and `vale sync`, which gets the Vale packages of `.vale.ini` when that file is different from `styles/.synced.ini`. `vp run check:luau` downloads `types/tern.d.luau` at the pinned version of [stencil-hq/tern](https://github.com/stencil-hq/tern) when it is missing. Delete the file to get it again.
 
 ## Workflow
 
@@ -43,7 +43,7 @@ Keep `!src/**/test/**` in the list, because `--mutate` replaces the list of `str
 
 | Job | Runs for | Runs |
 | --- | --- | --- |
-| `ci` | A pull request, and a push of a `hotfix/**` branch | `sh scripts/ci.sh HEAD^1 HEAD` on a pull request: the changed paths select the groups `check`, `test`, `luau` and `prose`. A change in `.github/`, `scripts/`, `package.json` or `bun.lock` selects each group. A hotfix runs `--all`. |
+| `ci` | A pull request, and a push of a `hotfix/**` branch | `sh scripts/ci.sh HEAD^1 HEAD` on a pull request: the changed paths select the groups `check`, `test`, `luau` and `prose`. A change in `.github/`, `scripts/`, `package.json` or `bun.lock` selects each group, a change in `skills/` selects `test`, and `tern.yml`, `.luaurc` and `.styluaignore` select `luau`. A hotfix runs `--all`. |
 | `Mutation testing` | A push to `develop` or `release/**`, a weekly schedule, and a manual run | `vp run test.mutation` with the incremental file of the cache on `develop`. A release branch, the schedule and a manual run add `--force`, a full run. |
 | `Release gate` | A push or a manual run of `release/**`, `hotfix/**` or `wiki-sync`. No pull request runs it. | On `release/**`, `scripts/release-paths.sh` permits only `*.md` files and `plugin.toml`, and the gate needs a green `Mutation testing` of the same run. On `hotfix/**` it follows `ci`. On `wiki-sync` it passes only when the branch changed only `docs/`. |
 
@@ -60,11 +60,11 @@ The `develop` ruleset needs `ci`, and the `main` ruleset needs `Release gate`. T
 ## Tests
 
 - A **table test** gives a pure function, for example a `plan.ts` or a parser of git output, one row for each decision.
-- A **scenario test** in `src/<dir>/test/` copies a template repository of `test/harness/global-setup.ts` with `useRepo` of `test/harness/repo.ts`, and calls `main` in the process. git is real. `gh`, `omp`, `ovnfs`, `tern`, `ps` and `pgrep` are in-process fakes of `test/harness/tools.ts` (`fakeTool`, `fakeOvnfs`), and `failGit` makes one git call fail.
+- A **scenario test** in `src/<dir>/test/` copies a template repository of `test/harness/global-setup.ts` with `useRepo` of `test/harness/repo.ts`, and calls `main` in the process. A test that needs no repository uses `useHome`: a new `HOME` with the same fakes and no repository copy. git is real. `gh`, `omp`, `ovnfs`, `tern`, `ps` and `pgrep` are in-process fakes of `test/harness/tools.ts` (`fakeTool`, `fakeOvnfs`), and `failGit` makes one git call fail.
 - A **contract test** in `test/contract.blackbox.test.ts` starts `bin/tern-wt` for one success row and one error row of each command. `test/launcher.blackbox.test.ts` checks the launcher. Add a black-box case only for a behavior that only a process shows.
 - The `repo` project runs `test/ci/*.test.ts`, which check the scripts of the repository. Run one project with `vp test --project whitebox`.
 
-Each test has the 5 s of Vitest and no fixed sleep: await the operation. A black-box test uses no fake timer. `useRepo` points `HOME`, `TERN_WT_HOME`, the Tern folders and the omp and ovnfs paths at its own folder. Each test worker sets `TERN_BIN` and `TERN_EXE` to `/usr/bin/false` and `GIT_CEILING_DIRECTORIES`, and has no network: ssh runs `false`, and git refuses the `https`, `http` and `git` transports. A new location that the code reads gets an override in `useRepo` and in the `test.mutation` script in the same commit.
+Each test has the 5 s of Vitest and no fixed sleep: await the operation. A black-box test uses no fake timer. `useRepo` and `useHome` point `HOME`, `TERN_WT_HOME`, the Tern folders and the omp and ovnfs paths at the folder of the test. Each test file removes its copies when it ends, and the run removes its folder at the end. `test/harness/tools.ts` sets `TERN_BIN` and `TERN_EXE` to `/usr/bin/false` and `GIT_CEILING_DIRECTORIES` for each white-box worker. A black-box test gets its environment from its harness copy (`copyTemplate`). No test has network: ssh runs `false`, and git refuses the `https`, `http` and `git` transports. A new location that the code reads gets an override in the harness and in the `test.mutation` script in the same commit.
 
 The mutation run tests only the white-box tests. A new function needs a test that kills each mutant. A mutant of a module constant is tested only against the first test of a file, so keep such a constant in its function. Select a skip that depends on the installed git in the test, not for the file. When a mutant ends as `Timeout`, limit its loop by data so that a test fails, and keep `timeoutMS`.
 
