@@ -193,7 +193,7 @@ Output: `{"links": [{"path", "target", "action"}], "oldSkillLink"}`, with `actio
 
 `tern-wt serve`
 
-`serve` reads one request `{"id", "argv", "input"}` on each line of standard input, with `input` optional. It runs the requests at the same time and writes one line `{"id", "code", "stdout", "stderr"}` for each request, with the output that `tern-wt <argv>` gives. A line that is not a request gets `id` null and the `bad_args` envelope. `serve` ends with exit 0 at the end of standard input. The plugin uses it, so an agent does not need it.
+`serve` reads one request `{"id", "argv", "input"}` on each line of standard input, with `input` optional. It runs the requests at the same time and writes one line `{"id", "code", "stdout", "stderr"}` for each request, with the output that `tern-wt <argv>` gives. A line that is not a request gets `id` null and the `bad_args` envelope. At the end of standard input, `serve` ends with exit 0 when it answered each request. 120 s after the end of standard input, it ends the processes that its requests still wait for and exits 124 with no answer for them. The plugin uses it, so an agent does not need it.
 
 ### `warm`
 

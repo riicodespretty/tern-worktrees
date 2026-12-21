@@ -2,7 +2,12 @@ import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
 
 import { main } from "@/cli/cli.ts";
-import { isJsonObject, isString, isStringList } from "@/core/proc/proc.ts";
+import {
+  endWhen,
+  isJsonObject,
+  isString,
+  isStringList,
+} from "@/core/proc/proc.ts";
 
 interface Request {
   id?: unknown;
@@ -11,6 +16,15 @@ interface Request {
 }
 
 const BAD_REQUEST = `${JSON.stringify({ error: { code: "bad_args", message: "serve: bad request" } })}\n`;
+
+/**
+ * How long `serve` waits, after its standard input ends, for the requests it holds. It is the same as the 120 s after which the plugin
+ * drops a call (`TIMEOUT_MS` of `lib/cli.luau`): the plugin sent each held request before the input stopped, so no caller waits for it
+ * after this time, and local work past its point of no return, for example a `remove` past its trash move, has this time to complete.
+ */
+export const GRACE_MS = 120_000;
+
+const CUT_STATUS = 124;
 
 const parse = (line: string) => {
   try {
@@ -65,17 +79,27 @@ export const runningSet = () => {
 
 /**
  * `serve`: reads one request `{ id, argv, input? }` for each line of standard input, runs them at the same time, and writes one line
- * `{ id, code, stdout, stderr }` for each. It ends at the end of standard input.
+ * `{ id, code, stdout, stderr }` for each. At the end of standard input it ends when it answered each request it holds, and at the
+ * latest after {@link GRACE_MS}: it then ends with SIGTERM each process that a request waits for, and exits with status 124, as
+ * `timeout(1)` does, with no answer for those requests. Detached processes, for example the trash sweep or `warm`, continue.
  */
 export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });
   const answers = runningSet();
+  const cut = new AbortController();
+  endWhen(cut.signal);
 
   for await (const line of createInterface({ input: process.stdin })) {
     answers.add(respond(line));
   }
 
+  const grace = setTimeout(() => {
+    cut.abort();
+    process.exit(CUT_STATUS);
+  }, GRACE_MS);
+
   await answers.settled();
+  clearTimeout(grace);
 
   return null;
 };

@@ -82,8 +82,8 @@ local function on_exit(child: number)
 end
 
 -- Closes the standard input of the current `serve` child, when there is one, so that the next call starts a new child:
--- the old one answers its waiting calls and then ends. The child can have ended before its `exit` callback came, so a
--- failed close is ignored.
+-- the old one answers its waiting calls and then ends, at the latest TIMEOUT_MS later, when it ends the runs that still
+-- have no answer. The child can have ended before its `exit` callback came, so a failed close is ignored.
 local function retire()
 	local child = server
 	server = nil
@@ -138,7 +138,7 @@ local function cli<T>(args: { string }, cb: CliCb<T>, stdin: string?)
 end
 
 -- Lets the `serve` child end before a reload: closing its standard input makes it finish the requests it holds, such
--- as a `remove` past its trash move, and exit. No waiting call answers after this.
+-- as a `remove` past its trash move, and exit, at the latest TIMEOUT_MS later. No waiting call answers after this.
 local function stop()
 	for id in waiting do
 		take(id)

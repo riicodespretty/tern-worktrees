@@ -1,4 +1,7 @@
 import { once } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { PassThrough, Readable } from "node:stream";
 import { setImmediate } from "node:timers/promises";
 
@@ -6,20 +9,49 @@ import { useHome } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { runningSet, run as serveRun } from "@/commands/serve/serve.ts";
+import {
+  GRACE_MS,
+  runningSet,
+  run as serveRun,
+} from "@/commands/serve/serve.ts";
+import { detach, run as runProcess } from "@/core/proc/proc.ts";
 
-const echo = vi.hoisted(() => ({ on: false }));
+interface Answered {
+  code: 0 | 1;
+  stderr: string;
+  stdout: string;
+}
+
+type StandIn = (
+  argv: string[],
+  input: () => string
+) => Answered | Promise<Answered>;
+
+interface StandInSlot {
+  main: StandIn | null;
+}
+
+const standIn = vi.hoisted(() => {
+  const holder: StandInSlot = { main: null };
+
+  return holder;
+});
 
 vi.mock(import("@/cli/cli.ts"), async (importOriginal) => {
   const actual = await importOriginal();
 
   return {
     main: async (argv: string[], input: () => string) =>
-      echo.on
-        ? { code: 0 as const, stderr: "", stdout: input() }
-        : await actual.main(argv, input),
+      await (standIn.main ?? actual.main)(argv, input),
   };
 });
+
+const useStandIn = (main: StandIn) => {
+  standIn.main = main;
+  onTestFinished(() => {
+    standIn.main = null;
+  });
+};
 
 const BAD = '{"error":{"code":"bad_args","message":"serve: bad request"}}\n';
 
@@ -33,8 +65,11 @@ interface Reply {
 }
 
 const swap = (
-  name: "stdin" | "stdout",
-  value: NodeJS.ReadableStream | NodeJS.WritableStream
+  name: "exit" | "stdin" | "stdout",
+  value:
+    | NodeJS.ReadableStream
+    | NodeJS.WritableStream
+    | ((code?: number) => void)
 ) => {
   const real = Object.getOwnPropertyDescriptor(process, name);
   Object.defineProperty(process, name, { configurable: true, value });
@@ -112,10 +147,11 @@ describe("serve", () => {
   });
 
   it("gives each command the input of its request, or an empty text", async () => {
-    echo.on = true;
-    onTestFinished(() => {
-      echo.on = false;
-    });
+    useStandIn((_argv, input) => ({
+      code: 0,
+      stderr: "",
+      stdout: input(),
+    }));
 
     const { replies } = await serve(
       ['{"id":1,"argv":["x"]}', '{"id":2,"argv":["x"],"input":"x"}'],
@@ -147,6 +183,143 @@ describe("serve", () => {
     );
 
     expect(replies.map(({ id }) => id)).toStrictEqual([2, 1]);
+  });
+});
+
+const pidIn = async (file: string) => {
+  let text = "";
+
+  await vi.waitFor(() => {
+    text = readFileSync(file, "utf-8");
+    expect(text).toMatch(/\n$/u);
+  });
+
+  return Number(text);
+};
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const stopAt = (file: string) => `echo $$ > ${file}; exec sleep 30`;
+
+const graceSet = async () => {
+  if (vi.getTimerCount() === 0) {
+    await setImmediate();
+    await graceSet();
+  }
+};
+
+const startServe = () => {
+  const input = new PassThrough();
+  const out = new PassThrough();
+  const lines: string[] = [];
+  const exits: { code: number | undefined; written: string }[] = [];
+  const dir = mkdtempSync(path.join(tmpdir(), "tern-wt-serve-"));
+
+  swap("stdin", input);
+  swap("stdout", out);
+  swap("exit", (code?: number) => {
+    exits.push({ code, written: lines.join("") });
+  });
+  out.on("data", (chunk: Buffer) => {
+    lines.push(chunk.toString());
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+    rmSync(dir, { force: true, recursive: true });
+  });
+
+  const serving = serveRun([]);
+
+  const send = (id: number, argv: string[]) => {
+    input.write(`${JSON.stringify({ argv, id })}\n`);
+  };
+
+  const endInput = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    input.end();
+    await graceSet();
+  };
+
+  return { dir, endInput, exits, lines, send, serving };
+};
+
+describe("serve after the end of its input", () => {
+  it("ends the processes that its requests wait for and exits 124 when the grace ends, and leaves detached processes", async () => {
+    const { dir, endInput, exits, send, serving } = startServe();
+    const stuckPid = path.join(dir, "stuck");
+    const sweepPid = path.join(dir, "sweep");
+
+    useStandIn(async ([name]) => {
+      if (name === "sweep") {
+        detach(["sh", "-c", stopAt(sweepPid)]);
+      } else {
+        await runProcess(["sh", "-c", stopAt(stuckPid)]);
+      }
+
+      return { code: 0, stderr: "", stdout: `${name}\n` };
+    });
+    send(1, ["sweep"]);
+    const sweep = await pidIn(sweepPid);
+
+    onTestFinished(() => {
+      process.kill(sweep);
+    });
+    send(2, ["stuck"]);
+    const stuck = await pidIn(stuckPid);
+
+    await endInput();
+    await vi.advanceTimersByTimeAsync(GRACE_MS - 1);
+    const early = exits.length;
+
+    await vi.advanceTimersByTimeAsync(1);
+    await serving;
+    await vi.waitFor(() => {
+      expect(alive(stuck)).toBeFalsy();
+    });
+
+    expect({ early, exits }).toStrictEqual({
+      early: 0,
+      exits: [
+        {
+          code: 124,
+          written: '{"id":1,"code":0,"stdout":"sweep\\n","stderr":""}\n',
+        },
+      ],
+    });
+    expect(alive(sweep)).toBeTruthy();
+  });
+
+  it("exits at once when its requests answer after the end of its input", async () => {
+    const { endInput, exits, lines, send, serving } = startServe();
+    const gate = new EventTarget();
+
+    useStandIn(async () => {
+      await once(gate, "open");
+
+      return { code: 0, stderr: "", stdout: "late\n" };
+    });
+    send(1, ["late"]);
+    await endInput();
+    gate.dispatchEvent(new Event("open"));
+
+    await expect(serving).resolves.toBeNull();
+    expect({
+      exits,
+      timers: vi.getTimerCount(),
+      written: lines.join(""),
+    }).toStrictEqual({
+      exits: [],
+      timers: 0,
+      written: '{"id":1,"code":0,"stdout":"late\\n","stderr":""}\n',
+    });
   });
 });
 

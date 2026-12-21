@@ -204,6 +204,16 @@ export interface RunOptions {
   input?: string;
 }
 
+let ending: AbortSignal | undefined;
+
+/**
+ * Makes each process that {@link run} starts after this call end with SIGTERM when `signal` aborts, so a long-lived caller can end the
+ * processes that it waits for. A {@link detach} process does not end.
+ */
+export const endWhen = (signal: AbortSignal) => {
+  ending = signal;
+};
+
 const MAX_PROCESSES = 8;
 const waiting: EventTarget[] = [];
 let running = 0;
@@ -236,6 +246,7 @@ const collect = async (argv: string[], opts: RunOptions) => {
 
   const child = spawn(command === "git" ? gitFor(env) : command, args, {
     cwd: opts.cwd,
+    signal: ending,
     env,
   });
 
@@ -265,7 +276,8 @@ const collect = async (argv: string[], opts: RunOptions) => {
 };
 
 /**
- * Runs `argv` when fewer than 8 processes of this module run, and gives its output. A start failure is status 127, a signal is status 1.
+ * Runs `argv` when fewer than 8 processes of this module run, and gives its output. A start failure, or an end through {@link endWhen},
+ * is status 127, and a signal is status 1.
  * The program `git` runs as {@link gitProgram} gives it.
  */
 export const run = async (argv: string[], opts: RunOptions = {}) => {
