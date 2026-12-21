@@ -30,6 +30,8 @@ const ROWS = [
     paths: ["styles/config/vocabularies/Base/accept.txt"],
   },
   { groups: "check test prose", paths: ["src/cli/cli.ts"] },
+  { groups: "check test prose", paths: ["src/é.ts"] },
+  { groups: "check test prose", paths: ["src/moved.ts>docs/moved.md"] },
   { groups: "check test prose", paths: ["skills/tern-worktrees/SKILL.md"] },
   { groups: "check test prose", paths: ["vitest.config.ts"] },
   { groups: "check test prose", paths: ["vite.config.ts", "oxlint.config.ts"] },
@@ -93,15 +95,25 @@ describe("scripts/ci.sh", () => {
     );
 
     const stream = [
-      commit("refs/heads/base", ["M 100644 inline lib/old.luau", "data 0"]),
+      commit("refs/heads/base", [
+        "M 100644 inline lib/old.luau",
+        "data 0",
+        "M 100644 inline src/moved.ts",
+        "data 15",
+        "export const a;",
+      ]),
       ...ROWS.map(({ paths }, i) =>
         commit(`refs/rows/${i}`, [
           "from refs/heads/base",
-          ...paths.map((p) =>
-            p.startsWith("-")
-              ? `D ${p.slice(1)}`
-              : `M 100644 inline ${p}\ndata 0`
-          ),
+          ...paths.map((p) => {
+            if (p.startsWith("-")) {
+              return `D ${p.slice(1)}`;
+            }
+
+            return p.includes(">")
+              ? `R ${p.replace(">", " ")}`
+              : `M 100644 inline ${p}\ndata 0`;
+          }),
         ])
       ),
     ];
