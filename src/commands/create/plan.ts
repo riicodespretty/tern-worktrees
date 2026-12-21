@@ -13,9 +13,14 @@ import { checkoutName } from "@/ovnfs/ovnfs.ts";
 /** The maximum age in milliseconds at which `create --branch` uses the remote-tracking refs of the last fetch and does not fetch again. */
 export const FETCH_FRESH_MS = 120_000;
 
+const USER_PART =
+  /^(?:(?<scheme>[a-z\d+.-]*:\/\/)[^/@]*@|[^/:@]*@(?=[^/]*:))/iu;
+
 /**
  * Tells if `FETCH_HEAD` holds a fetch of the origin `url` of the last {@link FETCH_FRESH_MS}: it changed in that time and has a line of the
- * URL as git writes it, with no trailing `/` and no `.git`. An empty `FETCH_HEAD` is a fetch that failed or runs.
+ * URL as git writes it (`transport_anonymize_url`): with no user part, which is the part until the first `@` before the first `/` after the
+ * scheme, or the `user@` of an scp-like `user@host:path` (the `@` of a local path stays), and with no trailing `/` and no `.git`. An empty
+ * `FETCH_HEAD` is a fetch that failed or runs.
  *
  * @param fetchHead - The age of `FETCH_HEAD` and a reader of its text, or null when it is missing.
  * @param url - The URL of `origin`.
@@ -29,13 +34,14 @@ export const fetchedLately = (
     return false;
   }
 
-  let end = url.length;
+  const anonymous = url.replace(USER_PART, "$<scheme>");
+  let end = anonymous.length;
 
-  while (url.endsWith("/", end)) {
+  while (anonymous.endsWith("/", end)) {
     end -= 1;
   }
 
-  const bare = url.slice(0, end);
+  const bare = anonymous.slice(0, end);
   const named = ` of ${bare.endsWith(".git") ? bare.slice(0, -4) : bare}`;
 
   return fetchHead

@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 
-import { contract, useRepo } from "@test/harness/repo.ts";
+import { contract, useGithubOrigin, useRepo } from "@test/harness/repo.ts";
 import { background, failGit, spawned } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -122,11 +122,17 @@ describe("create", () => {
   );
 
   it.each([
-    ["missing", null, 1],
-    ["1 s old", 1000, 0],
+    ["missing", null, 1, false],
+    ["1 s old", 1000, 0, false],
+    ["missing, with the GitHub SSH origin", null, 1, true],
+    ["1 s old, from a fetch of the GitHub SSH origin", 1000, 0, true],
   ])(
     "counts the fetches with prune when FETCH_HEAD is %s",
-    async (_name, age, count) => {
+    async (_name, age, count, github) => {
+      if (github) {
+        await useGithubOrigin(repo);
+      }
+
       vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
 
       if (age !== null) {

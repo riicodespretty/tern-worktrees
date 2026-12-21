@@ -487,4 +487,26 @@ describe(fetchedLately, () => {
 
     expect(fetchedLately(head, url)).toBe(fresh);
   });
+
+  it.each([
+    ["git@github.com:me/repo.git", "github.com:me/repo"],
+    ["a@b@github.com:me/repo.git", "b@github.com:me/repo"],
+    ["me@host/path:x.git", "me@host/path:x"],
+    ["ssh://git@host/x.git", "ssh://host/x"],
+    ["ssh://git@host:2222/x.git/", "ssh://host:2222/x"],
+    ["git+ssh://u:p@host/x.git", "git+ssh://host/x"],
+    ["https://user@host/x.git", "https://host/x"],
+    ["HTTPS://user:pass@host/x.git", "HTTPS://host/x"],
+    ["x2://u@h/p.git", "x2://h/p"],
+    ["file:///s/a@b/x.git", "file:///s/a@b/x"],
+    ["/s/me@host:x/r.git", "/s/me@host:x/r"],
+    ["/s/se@rved/../origin.git", "/s/se@rved/../origin"],
+  ])("finds the fetch of %s in the line %s that git writes", (url, written) => {
+    const head = {
+      ageMs: 1000,
+      read: () => `c0\t\tbranch 'main' of ${written}\n`,
+    };
+
+    expect(fetchedLately(head, url)).toBeTruthy();
+  });
 });

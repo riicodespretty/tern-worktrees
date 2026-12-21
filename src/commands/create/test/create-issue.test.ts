@@ -72,7 +72,7 @@ describe("create --issue", () => {
     await useGithubOrigin(repo);
     const gh = fakeIssue();
     const file = path.join(repo.root, ".git", "FETCH_HEAD");
-    writeFileSync(file, "abc\t\tbranch 'main' of git@github.com:me/repo\n");
+    writeFileSync(file, "abc\t\tbranch 'main' of github.com:me/repo\n");
     utimesSync(file, new Date(), new Date());
     await expect(issue("42")).resolves.toMatchObject({
       json: {
