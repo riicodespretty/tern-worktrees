@@ -22,7 +22,7 @@ export type ErrorCode =
   | "tern_failed";
 
 /** The added fields of the error envelope: a text, a list of texts, or a list of records. */
-export type ErrorExtra = Record<string, string | string[] | readonly object[]>;
+type ErrorExtra = Record<string, string | string[] | readonly object[]>;
 
 /** A failure that the CLI reports with a code, a message and added fields. */
 export class CliError extends Error {
@@ -205,10 +205,8 @@ export interface RunOptions {
 }
 
 const MAX_PROCESSES = 8;
-const slots = new EventTarget();
+const waiting: EventTarget[] = [];
 let running = 0;
-let tickets = 0;
-let served = 0;
 
 const acquire = async () => {
   if (running < MAX_PROCESSES) {
@@ -217,15 +215,16 @@ const acquire = async () => {
     return;
   }
 
-  const ticket = String(tickets);
-  tickets += 1;
-  await once(slots, ticket);
+  const slot = new EventTarget();
+  waiting.push(slot);
+  await once(slot, "free");
 };
 
 const release = () => {
-  if (served < tickets) {
-    slots.dispatchEvent(new Event(String(served)));
-    served += 1;
+  const slot = waiting.shift();
+
+  if (slot) {
+    slot.dispatchEvent(new Event("free"));
   } else {
     running -= 1;
   }

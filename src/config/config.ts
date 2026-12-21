@@ -17,11 +17,9 @@ export type Teardown =
   | "worktree+merged-branch"
   | "worktree+branch";
 
-/** The type of each new worktree: `auto`, a checkout when the ovnfs binary is found, else linked, or `linked`, always linked. */
-export type CheckoutMode = "auto" | "linked";
+type CheckoutMode = "auto" | "linked";
 
-/** Lists keyed by repository name with owner in lowercase: the `setup` commands, or the `rebuildable` path segments. */
-export type RepoLists = Record<string, string[]>;
+type RepoLists = Record<string, string[]>;
 
 type Fail = (key: string, reason: string) => never;
 

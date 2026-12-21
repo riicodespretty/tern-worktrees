@@ -8,18 +8,6 @@ import {
   run,
 } from "@/core/proc/proc.ts";
 
-/** The omp settings that `tern-wt` reads: `base`, the string `worktree.base`, and `clone`, true when `worktree.clone` is true. */
-export interface OmpSettings {
-  base: string | null;
-  clone: boolean;
-}
-
-/** What {@link ompSettings} found: the omp binary or null, and the settings, or a warning that tells why they are null. */
-export type OmpProbe =
-  | { omp: null; settings: null; warning: null }
-  | { omp: string; settings: null; warning: string }
-  | { omp: string; settings: OmpSettings; warning: null };
-
 interface OmpListing {
   "worktree.base"?: { value?: unknown } | null;
   "worktree.clone"?: { value?: unknown } | null;

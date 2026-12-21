@@ -5,8 +5,7 @@ import path from "node:path";
 import { CliError } from "@/core/proc/proc.ts";
 import { ompSettings } from "@/omp/omp.ts";
 
-/** The id of the plugin in Tern. */
-export const PLUGIN_ID = "tern-worktrees";
+const PLUGIN_ID = "tern-worktrees";
 
 /** The value of the env var `name`, with an empty value read as unset. */
 export const envVar = (name: string) => {

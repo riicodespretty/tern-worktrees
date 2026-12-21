@@ -48,7 +48,7 @@ describe("serve", () => {
   const serve = async (
     lines: string[],
     out = new PassThrough(),
-    start: () => Promise<unknown> = async () => await user.cli("serve")
+    start: () => Promise<object | null> = async () => await user.cli("serve")
   ) => {
     swap("stdin", Readable.from(lines.map((line) => `${line}\n`)));
     swap("stdout", out);

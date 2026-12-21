@@ -2,8 +2,7 @@ import { commandHelp, overview } from "@/cli/usage.ts";
 import { loadConfig } from "@/config/config.ts";
 import { CliError } from "@/core/proc/proc.ts";
 
-/** What the process prints and how it exits. */
-export interface CliResult {
+interface CliResult {
   code: 0 | 1;
   stdout: string;
   stderr: string;

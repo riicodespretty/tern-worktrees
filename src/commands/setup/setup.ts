@@ -16,29 +16,6 @@ import { parseArgs } from "node:util";
 import { realpathOfExistingPart, userHome } from "@/config/paths/paths.ts";
 import { CliError } from "@/core/proc/proc.ts";
 
-/** What `setup` did to a symbolic link. */
-export type LinkAction = "created" | "kept" | "replaced";
-
-/** A symbolic link that `setup` manages, its target and what `setup` did to it. */
-export interface SetupLink {
-  path: string;
-  target: string;
-  action: LinkAction;
-}
-
-/** The skill link of earlier versions at `~/.omp/agent/skills/tern-worktrees`: `setup` keeps it, or removes it with `--remove-old-skill-link`. */
-export interface OldSkillLink {
-  path: string;
-  target: string;
-  action: "kept" | "removed";
-}
-
-/** The output of `setup`. It has no `oldSkillLink` when no skill link of earlier versions is there. */
-export interface SetupResult {
-  links: SetupLink[];
-  oldSkillLink?: OldSkillLink;
-}
-
 const SKILL = "tern-worktrees";
 
 const conflict = (target: string, reason: string) =>
@@ -94,7 +71,7 @@ const checkLink = (link: string, target: string) => {
   return { path: link, target };
 };
 
-const writeLink = (planned: Omit<SetupLink, "action">) => {
+const writeLink = (planned: { path: string; target: string }) => {
   const { path: link, target } = planned;
   const action = linkAction(link, target);
 
@@ -118,11 +95,11 @@ const writeLink = (planned: Omit<SetupLink, "action">) => {
           throw error;
         }
 
-        return { ...planned, action: "kept" } satisfies SetupLink;
+        return { ...planned, action: "kept" };
       }
     }
 
-    return { ...planned, action } satisfies SetupLink;
+    return { ...planned, action };
   });
 };
 
@@ -168,10 +145,10 @@ export const run = (args: string[]) => {
     realpathOfExistingPart(path.dirname(skillLink));
 
   const oldTarget = sharedFolder ? null : oldSkillTarget(oldLink);
-  const result: SetupResult = { links: checked.map(writeLink) };
+  const links = checked.map(writeLink);
 
   if (oldTarget === null) {
-    return result;
+    return { links };
   }
 
   const remove = values["remove-old-skill-link"] === true;
@@ -182,14 +159,12 @@ export const run = (args: string[]) => {
     });
   }
 
-  const withOldLink: SetupResult = {
-    ...result,
+  return {
+    links,
     oldSkillLink: {
       action: remove ? "removed" : "kept",
       path: oldLink,
       target: oldTarget,
     },
   };
-
-  return withOldLink;
 };

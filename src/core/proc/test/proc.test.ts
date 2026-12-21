@@ -1,10 +1,4 @@
-import {
-  accessSync,
-  mkdirSync,
-  readlinkSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { accessSync, mkdirSync, readlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { useHome } from "@test/harness/repo.ts";
@@ -178,19 +172,6 @@ describe(gitProgram, () => {
     ],
   ])("gives %s", (_name, platform, env, files, selected, expected) => {
     expect(gitProgram(platform, env, fakeDisk(files, selected))).toBe(expected);
-  });
-
-  it("tells an executable file, or a link to one", () => {
-    const bin = path.join(user.home, "bin");
-    mkdirSync(path.join(bin, "dir"), { recursive: true });
-    writeFileSync(path.join(bin, "tool"), "#!/bin/sh\n", { mode: 0o755 });
-    writeFileSync(path.join(bin, "plain"), "");
-    symlinkSync(path.join(bin, "tool"), path.join(bin, "link"));
-    expect(
-      ["tool", "link", "plain", "dir", "missing"].map((name) =>
-        isExecutableFile(path.join(bin, name))
-      )
-    ).toStrictEqual([true, true, false, false, false]);
   });
 
   it("runs git from DEVELOPER_DIR, else as xcode-select gives it, on macOS when PATH gives the shim", async () => {

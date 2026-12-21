@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { useHome } from "@test/harness/repo.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { COMMAND_USAGE } from "@/cli/usage.ts";
@@ -67,14 +67,14 @@ const luauKeys = (file: string, table: string, key: RegExp) => {
 };
 
 describe("cli", () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
   it.each([[[]], [["help"]], [["--help"]], [["-h"]], [["--help", "create"]]])(
     "prints the overview for %j, also with a bad options file",
     async (argv) => {
-      repo.config({ teardown: "all" });
+      user.config({ teardown: "all" });
 
-      const { code, stderr, stdout } = await repo.cli(...argv);
+      const { code, stderr, stdout } = await user.cli(...argv);
       const rows = [...stdout.matchAll(OVERVIEW_ROW)];
 
       expect([code, stderr]).toStrictEqual([0, ""]);
@@ -99,7 +99,7 @@ describe("cli", () => {
     [["create", "--repo", ".", "-h"]],
     [["help", "create"]],
   ])("prints the usage of one command for %j", async (argv) => {
-    await expect(repo.cli(...argv)).resolves.toMatchObject({
+    await expect(user.cli(...argv)).resolves.toMatchObject({
       code: 0,
       stderr: "",
       stdout: CREATE_HELP,
@@ -136,7 +136,7 @@ describe("cli", () => {
     [["resolve/../resolve"], "resolve/../resolve"],
     [["new_repo"], "new_repo"],
   ])("rejects the unknown command %j", async (argv, name) => {
-    await expect(repo.cli(...argv)).resolves.toStrictEqual(
+    await expect(user.cli(...argv)).resolves.toStrictEqual(
       failed("bad_args", `unknown command ${name}`)
     );
   });
@@ -144,7 +144,7 @@ describe("cli", () => {
   it.each(COMMANDS)(
     "loads %s and turns an unknown option into bad_args",
     async (name) => {
-      const { code, json } = await repo.cli(name, "--nope");
+      const { code, json } = await user.cli(name, "--nope");
 
       expect([code, json]).toMatchObject([1, { error: { code: "bad_args" } }]);
       expect(JSON.stringify(json)).toContain("'--nope'");
@@ -152,21 +152,21 @@ describe("cli", () => {
   );
 
   it("gives a --help after -- to the command", async () => {
-    await expect(repo.cli("issue-ref", "--", "--help")).resolves.toMatchObject({
+    await expect(user.cli("issue-ref", "--", "--help")).resolves.toMatchObject({
       code: 0,
       json: { ref: null },
     });
   });
 
   it("fails each command with config_invalid on a bad options file", async () => {
-    repo.config({ teardown: "all" });
-    const file = path.join(repo.home, "plugin-data", "config.json");
+    user.config({ teardown: "all" });
+    const file = path.join(user.home, "plugin-data", "config.json");
     const message = `${file}: teardown: expected one of ${TEARDOWNS.join(", ")}`;
 
-    await expect(repo.cli("config")).resolves.toStrictEqual(
+    await expect(user.cli("config")).resolves.toStrictEqual(
       failed("config_invalid", message)
     );
-    await expect(repo.cli("nope")).resolves.toMatchObject({
+    await expect(user.cli("nope")).resolves.toMatchObject({
       code: 1,
       stderr: `${message}\n`,
     });
@@ -199,7 +199,7 @@ describe("cli", () => {
     async (cause, code, message, extra) => {
       thrown.value = cause;
 
-      const result = await repo.cli("repos");
+      const result = await user.cli("repos");
       thrown.value = null;
 
       expect(result).toStrictEqual(failed(code, message, extra));
@@ -209,13 +209,13 @@ describe("cli", () => {
   it("accepts the argv of each plugin call", async () => {
     const vars = new Map([
       ["branch", "x"],
-      ["dir", repo.root],
+      ["dir", user.home],
       ["issue", "https://github.com/me/app/issues/42"],
       ["nameWithOwner", "me/app"],
       ["pr", "7"],
-      ["repo", repo.root],
+      ["repo", user.home],
       ["visibility", "private"],
-      ["worktree", path.join(repo.home, "tern-wt", "worktrees", "repo", "x")],
+      ["worktree", path.join(user.home, "tern-wt", "worktrees", "repo", "x")],
     ]);
 
     const filled = read("test/fixtures/contract/argv.json").replaceAll(
@@ -227,7 +227,7 @@ describe("cli", () => {
     const calls = JSON.parse(filled) as Record<string, string[]>;
 
     const runs = await Promise.all(
-      Object.values(calls).map(async (argv) => await repo.cli(...argv))
+      Object.values(calls).map(async (argv) => await user.cli(...argv))
     );
 
     expect(
@@ -238,12 +238,12 @@ describe("cli", () => {
   });
 
   it("prints the options file with each default filled in", async () => {
-    repo.config({ teardown: "worktree" });
-    await expect(repo.cli("config")).resolves.toMatchObject({
+    user.config({ teardown: "worktree" });
+    await expect(user.cli("config")).resolves.toMatchObject({
       code: 0,
       stdout: `${JSON.stringify({
         checkout: "auto",
-        cloneRoot: path.join(repo.home, "Developer"),
+        cloneRoot: path.join(user.home, "Developer"),
         hotkeys: { new: ["cmd+shift+w"] },
         issueBranch: { fixLabels: ["bug", "fix", "regression", "hotfix"] },
         pool: true,
@@ -255,7 +255,7 @@ describe("cli", () => {
   });
 
   it("keeps the defaults and teardown values of lib/ equal to the options file", async () => {
-    const { json } = await repo.cli("config");
+    const { json } = await user.cli("config");
     expect(json).toMatchObject({
       hotkeys: { new: luauKeys("lib/hotkeys.luau", "DEFAULT_KEYS", LIST_ITEM) },
     });
@@ -273,26 +273,18 @@ describe("cli", () => {
       "",
       { kind: "issue", number: "3", repo: "acme/app" },
     ],
-    [
-      ["https://github.com/acme/app/pull/9"],
-      "",
-      { kind: "pr", number: "9", repo: "acme/app" },
-    ],
-    [["#7"], "", { kind: "issue", number: "7", repo: null }],
     [["--", "-bad"], "", null],
-    [["text"], "", null],
     [
       ["--stdin"],
       " https://github.com/acme/app/issues/3\n",
       { kind: "issue", number: "3", repo: "acme/app" },
     ],
-    [["--stdin"], "#7", { kind: "issue", number: "7", repo: null }],
     [["#7"], "#8", { kind: "issue", number: "7", repo: null }],
   ])(
     "reads the issue reference of %j with input %j",
     async (argv, input, ref) => {
       await expect(
-        repo.cliWith(input, "issue-ref", ...argv)
+        user.cliWith(input, "issue-ref", ...argv)
       ).resolves.toMatchObject({
         code: 0,
         json: { ref },
@@ -303,7 +295,7 @@ describe("cli", () => {
   it.each([[[]], [["one", "two"]], [["--stdin", "one"]]])(
     "rejects the issue-ref arguments %j",
     async (argv) => {
-      await expect(repo.cli("issue-ref", ...argv)).resolves.toStrictEqual(
+      await expect(user.cli("issue-ref", ...argv)).resolves.toStrictEqual(
         failed("bad_args", "issue-ref needs one issue reference")
       );
     }

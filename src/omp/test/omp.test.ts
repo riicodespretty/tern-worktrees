@@ -5,7 +5,7 @@ import { useHome } from "@test/harness/repo.ts";
 import { fakeTool } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { CliError } from "@/core/proc/proc.ts";
+import { CliError, isExecutableFile } from "@/core/proc/proc.ts";
 import {
   findExecutable,
   findOmp,
@@ -16,31 +16,31 @@ import {
 describe("omp", () => {
   const user = useHome();
 
-  const makeBin = () => {
-    const bin = path.join(user.home, "bin");
-    mkdirSync(path.join(bin, "dir"), { recursive: true });
-    writeFileSync(path.join(bin, "tool"), "#!/bin/sh\n", { mode: 0o755 });
-    writeFileSync(path.join(bin, "plain"), "");
-    symlinkSync(path.join(bin, "tool"), path.join(bin, "link"));
-
-    return bin;
-  };
-
   it("finds an executable file from its env var, else in the absolute folders of PATH", () => {
-    const bin = makeBin();
-    vi.stubEnv("X_TOOL", path.join(bin, "link"));
+    const bin = path.join(user.home, "bin");
+    const omp = path.join(bin, "omp");
+    mkdirSync(path.join(bin, "dir"), { recursive: true });
+    writeFileSync(omp, "#!/bin/sh\n", { mode: 0o755 });
+    writeFileSync(path.join(bin, "plain"), "");
+    symlinkSync(omp, path.join(bin, "link"));
+    vi.stubEnv("TERN_WT_OMP", path.join(bin, "link"));
     vi.stubEnv("PATH", ["relative", "/nowhere", bin].join(path.delimiter));
-    expect(findExecutable("X_TOOL", "tool")).toBe(path.join(bin, "link"));
-    vi.stubEnv("X_TOOL", "");
-    expect(findExecutable("X_TOOL", "tool")).toBe(path.join(bin, "tool"));
-    expect(findExecutable("X_TOOL", "plain")).toBeNull();
-    vi.stubEnv("PATH", path.relative(process.cwd(), bin));
-    expect(findExecutable("X_TOOL", "tool")).toBeNull();
-    vi.stubEnv("PATH", undefined);
-    expect([findExecutable("X_TOOL", "tool"), findOmp()]).toStrictEqual([
-      null,
-      null,
+    expect(findOmp()).toBe(path.join(bin, "link"));
+    vi.stubEnv("TERN_WT_OMP", "");
+    vi.stubEnv("X_TOOL", undefined);
+    expect([findOmp(), findExecutable("X_TOOL", "omp")]).toStrictEqual([
+      omp,
+      omp,
     ]);
+    expect([
+      findExecutable("X_TOOL", "plain"),
+      findExecutable("X_TOOL", "dir"),
+      isExecutableFile(path.join(bin, "missing")),
+    ]).toStrictEqual([null, null, false]);
+    vi.stubEnv("PATH", path.relative(process.cwd(), bin));
+    expect(findOmp()).toBeNull();
+    vi.stubEnv("PATH", undefined);
+    expect(findOmp()).toBeNull();
   });
 
   it.each([

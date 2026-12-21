@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { useRepo } from "@test/harness/repo.ts";
+import { useHome } from "@test/harness/repo.ts";
 import { background, fakeTool, settle } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -29,7 +29,7 @@ import {
 const PACKAGE = path.resolve(import.meta.dirname, "..", "..", "..");
 
 describe("proc", () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
   it.each([
     [
@@ -85,10 +85,10 @@ describe("proc", () => {
   it("runs in the folder with the env vars on top of process.env", async () => {
     await expect(
       run(["sh", "-c", 'printf "%s %s %s" "$PWD" "$EXTRA" "$HOME"'], {
-        cwd: repo.root,
+        cwd: user.home,
         env: { EXTRA: "yes" },
       })
-    ).resolves.toMatchObject({ stdout: `${repo.root} yes ${repo.home}` });
+    ).resolves.toMatchObject({ stdout: `${user.home} yes ${user.home}` });
   });
 
   it("gives the output of must, or throws its code with the trimmed stderr or the exit status", async () => {
@@ -113,10 +113,10 @@ describe("proc", () => {
   it("binds run, must and ok to one program and its error code", async () => {
     const sh = tool("sh", "ovnfs_failed");
     await expect(
-      sh.run(["-c", "printf $PWD"], { cwd: repo.root })
-    ).resolves.toStrictEqual({ status: 0, stderr: "", stdout: repo.root });
-    await expect(sh.must(["-c", "pwd"], { cwd: repo.root })).resolves.toBe(
-      `${repo.root}\n`
+      sh.run(["-c", "printf $PWD"], { cwd: user.home })
+    ).resolves.toStrictEqual({ status: 0, stderr: "", stdout: user.home });
+    await expect(sh.must(["-c", "pwd"], { cwd: user.home })).resolves.toBe(
+      `${user.home}\n`
     );
     await expect(sh.must(["-c", "exit 3"])).rejects.toStrictEqual(
       new CliError("ovnfs_failed", "sh exited 3")
@@ -189,131 +189,159 @@ const plan = (over: Partial<Plan<string>>) =>
 const step = (name: Step["tool"], args: string[]) =>
   ({ args, code: "git_failed", tool: name }) satisfies Step;
 
+const fakeGh = () =>
+  fakeTool("gh", ([verb, text]) =>
+    verb === "fail" ? { status: 1, stderr: `  ${text}\n` } : {}
+  );
+
+const gh = (args: string[], code: Step["code"] = "gh_failed") =>
+  ({ args, code, tool: "gh" }) satisfies Step;
+
+const undone = (name: string, undo: string[]) => ({
+  ...gh(["ok", name]),
+  undo: { ...gh(undo), cwd: "/" },
+});
+
+const names = (calls: string[][]) => calls.map(([, name]) => name);
+
+const retried = async (when: string, args: string[]) =>
+  await runPlan(
+    plan({ steps: [{ ...gh(["fail", "boom"]), retry: { args, when } }] })
+  );
+
 describe(runPlan, () => {
-  const repo = useRepo("plain");
+  const user = useHome();
 
-  const git = (args: string[], code: Step["code"] = "git_failed") =>
-    ({ args, code, cwd: repo.root, tool: "git" }) satisfies Step;
+  it("runs the steps in order in their folder, and starts nothing in the background", async () => {
+    const { calls } = fakeGh();
+    const git = step("git", ["config", "--file", "x.cfg", "a.b", "c"]);
 
-  const tags = async () => await repo.git("tag", "--list");
-
-  it("runs the steps in order and starts nothing in the background", async () => {
     await expect(
-      runPlan(plan({ steps: [git(["tag", "a"]), git(["tag", "b", "a"])] }))
+      runPlan(
+        plan({
+          steps: [{ ...git, cwd: user.home }, gh(["ok", "a"]), gh(["ok", "b"])],
+        })
+      )
     ).resolves.toStrictEqual({ result: "r", used: "steps" });
-    await expect(tags()).resolves.toBe("a\nb\n");
+    expect(readFileSync(path.join(user.home, "x.cfg"), "utf-8")).toContain(
+      "\tb = c\n"
+    );
+    expect(names(calls)).toStrictEqual(["a", "b"]);
     expect(background()).toStrictEqual([]);
   });
 
   it("runs the fallback from the start when a step fails", async () => {
+    const { calls } = fakeGh();
+
     await expect(
       runPlan(
         plan({
-          fallback: [git(["tag", "c"])],
-          steps: [git(["tag", "a"]), git(["tag", "a"]), git(["tag", "b"])],
+          fallback: [gh(["ok", "c"])],
+          steps: [gh(["ok", "a"]), gh(["fail", "x"]), gh(["ok", "b"])],
         })
       )
     ).resolves.toStrictEqual({ result: "r", used: "fallback" });
-    await expect(tags()).resolves.toBe("a\nc\n");
+    expect(names(calls)).toStrictEqual(["a", "x", "c"]);
   });
 
-  it("undoes the steps before the failed one, last first, ignores undo failures, and then runs the fallback", async () => {
-    const undone = (name: string, undo: string[]) => ({
-      ...git(["tag", name]),
-      undo: git(undo),
-    });
+  it("undoes the steps before the failed one in their folder, last first, ignores undo failures, and then runs the fallback", async () => {
+    const { calls, cwds } = fakeGh();
 
     await expect(
       runPlan(
         plan({
-          fallback: [undone("f", ["tag", "-d", "f"]), git(["tag", "g"])],
+          fallback: [gh(["ok", "f"])],
           steps: [
-            undone("a", ["tag", "u", "b"]),
-            git(["tag", "n"]),
-            undone("b", ["tag", "-d", "zz"]),
-            undone("a", ["tag", "-d", "a"]),
+            undone("a", ["ok", "undo a"]),
+            gh(["ok", "n"]),
+            undone("b", ["fail", "undo b"]),
+            { ...gh(["fail", "x"]), undo: gh(["ok", "undo x"]) },
           ],
         })
       )
     ).resolves.toStrictEqual({ result: "r", used: "fallback" });
-    await expect(tags()).resolves.toBe("a\nb\nf\ng\nn\nu\n");
+    expect(names(calls)).toStrictEqual([
+      "a",
+      "n",
+      "b",
+      "x",
+      "undo b",
+      "undo a",
+      "f",
+    ]);
+    expect(cwds.slice(4, 6)).toStrictEqual(["/", "/"]);
   });
 
   it("undoes the steps of a failed fallback too", async () => {
+    const { calls } = fakeGh();
+
     await expect(
       runPlan(
         plan({
-          fallback: [
-            { ...git(["tag", "f"]), undo: git(["tag", "-d", "f"]) },
-            git(["tag", "f"]),
-          ],
-          steps: [git(["tag", "-d", "none"])],
+          fallback: [undone("f", ["ok", "undo f"]), gh(["fail", "y"])],
+          steps: [gh(["fail", "x"])],
         })
       )
-    ).rejects.toThrow("already exists");
-    await expect(tags()).resolves.toBe("");
+    ).rejects.toThrow("y");
+    expect(names(calls)).toStrictEqual(["x", "f", "y", "undo f"]);
   });
 
   it.each([
     ["a step with no fallback", false, "ovnfs_failed"],
-    ["a step of the fallback", true, "gh_failed"],
+    ["a step of the fallback", true, "git_failed"],
   ] as const)(
-    "throws the code and stderr of %s, after the undo, and starts no background step",
+    "throws the code and trimmed stderr of %s, and starts no background step",
     async (_name, withFallback, code) => {
-      await repo.git("tag", "zz");
+      fakeGh();
 
       const failure = runPlan(
         plan({
-          background: [git(["tag", "bg"])],
-          fallback: withFallback ? [git(["tag", "zz"], "gh_failed")] : null,
-          steps: [
-            { ...git(["tag", "u"]), undo: git(["tag", "-d", "u"]) },
-            { ...git(["tag", "zz"], "ovnfs_failed"), undo: git(["tag", "x"]) },
-          ],
+          background: [gh(["ok", "bg"])],
+          fallback: withFallback ? [gh(["fail", "boom"], "git_failed")] : null,
+          steps: [gh(["fail", "boom"], "ovnfs_failed")],
         })
       );
 
-      await expect(failure).rejects.toStrictEqual(
-        new CliError(code, "fatal: tag 'zz' already exists")
-      );
-      await expect(tags()).resolves.toBe("zz\n");
+      await expect(failure).rejects.toStrictEqual(new CliError(code, "boom"));
       expect(background()).toStrictEqual([]);
     }
   );
 
   it("runs a failed step once more with the retry arguments when its stderr has the text", async () => {
-    await repo.git("tag", "zz");
-    const retry = { args: ["tag", "r"], when: "already exists" };
+    const { calls } = fakeGh();
 
-    await expect(
-      runPlan(plan({ steps: [{ ...git(["tag", "zz"]), retry }] }))
-    ).resolves.toMatchObject({ used: "steps" });
-    await expect(tags()).resolves.toBe("r\nzz\n");
+    await expect(retried("boom", ["ok", "r"])).resolves.toMatchObject({
+      used: "steps",
+    });
+    expect(names(calls)).toStrictEqual(["boom", "r"]);
   });
 
-  it("does not retry a step whose stderr lacks the text", async () => {
-    await repo.git("tag", "zz");
-    const retry = { args: ["tag", "r"], when: "no such thing" };
+  it.each([
+    [
+      "a step whose stderr lacks the text, with its own failure",
+      "other",
+      ["ok", "r"],
+      ["boom"],
+      "boom",
+    ],
+    [
+      "a failed retry, with the failure of the retry",
+      "boom",
+      ["fail", "again"],
+      ["boom", "again"],
+      "again",
+    ],
+  ])("fails %s", async (_name, when, args, called, error) => {
+    const { calls } = fakeGh();
 
-    await expect(
-      runPlan(plan({ steps: [{ ...git(["tag", "zz"]), retry }] }))
-    ).rejects.toThrow("already exists");
-    await expect(tags()).resolves.toBe("zz\n");
-  });
-
-  it("gives the failure of the retry as the failure of the step", async () => {
-    await repo.git("tag", "zz");
-    const retry = { args: ["tag", "zz"], when: "exists" };
-
-    await expect(
-      runPlan(plan({ steps: [{ ...git(["tag", "zz"], "gh_failed"), retry }] }))
-    ).rejects.toStrictEqual(
-      new CliError("gh_failed", "fatal: tag 'zz' already exists")
+    await expect(retried(when, args)).rejects.toStrictEqual(
+      new CliError("gh_failed", error)
     );
+    expect(names(calls)).toStrictEqual(called);
   });
 
   it("runs ovnfs from its env var, and gh or a missing ovnfs by name", async () => {
-    const script = path.join(repo.home, "tool");
+    const script = path.join(user.home, "tool");
     writeFileSync(script, '#!/bin/sh\necho "$@" >> "$HOME/args"\n', {
       mode: 0o755,
     });
@@ -321,32 +349,30 @@ describe(runPlan, () => {
     const fakes = named.map((name) => fakeTool(name, () => ({})));
     vi.stubEnv("TERN_WT_OVNFS", script);
     await runPlan(plan({ steps: [step("ovnfs", ["a"])] }));
-    vi.stubEnv("TERN_WT_OVNFS", path.join(repo.home, "missing"));
+    vi.stubEnv("TERN_WT_OVNFS", path.join(user.home, "missing"));
     await runPlan(plan({ steps: named.map((name) => step(name, [name])) }));
-    expect(readFileSync(path.join(repo.home, "args"), "utf-8")).toBe("a\n");
+    expect(readFileSync(path.join(user.home, "args"), "utf-8")).toBe("a\n");
     expect(fakes.map((fake) => fake.calls)).toStrictEqual(
       named.map((name) => [[name]])
     );
   });
 
-  it("starts the background steps in one detached shell after the steps", async () => {
-    const warm = step("tern-wt", ["warm", "--repo", repo.root]);
+  it("starts the background steps in one detached shell, and a failed one stops none after it", async () => {
+    const missing = path.join(user.home, "missing");
+    const file = path.join(user.home, "x.cfg");
+    const warm = { ...step("tern-wt", ["warm"]), cwd: missing };
+    const quoted = step("git", ["config", "--file", file, "x.y", "it's"]);
 
-    await runPlan(
-      plan({
-        background: [git(["config", "x.y", "it's"]), warm],
-        steps: [git(["tag", "a"])],
-      })
-    );
+    await runPlan(plan({ background: [warm, quoted] }));
     expect(background()).toStrictEqual([
       [
         "sh",
         "-c",
-        `(cd '${repo.root}' && 'git' 'config' 'x.y' 'it'\\''s'); ('${PACKAGE}/bin/tern-wt' 'warm' '--repo' '${repo.root}')`,
+        `(cd '${missing}' && '${PACKAGE}/bin/tern-wt' 'warm'); ('git' 'config' '--file' '${file}' 'x.y' 'it'\\''s')`,
       ],
     ]);
     await settle();
-    await expect(repo.git("config", "x.y")).resolves.toBe("it's\n");
+    expect(readFileSync(file, "utf-8")).toContain("\ty = it's\n");
   });
 });
 
