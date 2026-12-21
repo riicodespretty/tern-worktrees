@@ -38,7 +38,13 @@ jobs:
     # NOTE: wiki-pull.yml dispatches this workflow on wiki-sync for its Release gate; wiki-sync and hotfix/** need no mutation run.
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'push' && (github.ref == 'refs/heads/develop' || startsWith(github.ref, 'refs/heads/release/'))) || (github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/wiki-sync' && !startsWith(github.ref, 'refs/heads/hotfix/')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # NOTE: an incremental run with no file in the cache tests each mutant in one job, which needs about 45 minutes.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # NOTE: a push to develop is one incremental job; each other run is a full run in 8 shards.
+        shard: ${{ fromJSON(github.event_name == 'push' && github.ref == 'refs/heads/develop' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     env:
       INCREMENTAL: ${{ github.event_name == 'push' && github.ref == 'refs/heads/develop' }}
     steps:
@@ -52,13 +58,22 @@ jobs:
         with:
           tools: ${{ env.INCREMENTAL == 'true' && 'warm' || 'none' }}
 
-      - uses: actions/cache@v6
+      - id: incremental
+        if: ${{ env.INCREMENTAL == 'true' }}
+        uses: actions/cache/restore@v6
         with:
           path: reports/stryker-incremental.json
           key: stryker-${{ hashFiles('bun.lock', 'stryker.config.json', 'vitest.config.ts', 'test/harness/**') }}-${{ github.sha }}
           restore-keys: stryker-${{ hashFiles('bun.lock', 'stryker.config.json', 'vitest.config.ts', 'test/harness/**') }}-
 
-      - run: vp run test.mutation ${{ env.INCREMENTAL != 'true' && '-- --force' || '' }}
+      - run: vp run test.mutation -- ${{ env.INCREMENTAL != 'true' && '--force' || '' }} --mutate "$(sh scripts/mutation-shard.sh ${{ strategy.job-index }} ${{ strategy.job-total }})"
+
+      # NOTE: a run with a mutant that survived saves its file too, so the next run tests only the changed mutants.
+      - if: ${{ !cancelled() && env.INCREMENTAL == 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: reports/stryker-incremental.json
+          key: ${{ steps.incremental.outputs.cache-primary-key }}
 
   release-gate:
     name: Release gate

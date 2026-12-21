@@ -25,7 +25,8 @@ The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases)
 ### Config
 
 - Run one `ci` job that selects its check groups from the changed paths
-- Run one incremental mutation job, and a full run for each release branch and each week. 0.4.3 ran 15 shard jobs
+- Run one incremental mutation job for a push to `develop`. 0.4.3 ran 15 shard jobs for each push
+- Run a full mutation run in 8 shard jobs for each release branch and each week
 - Pin the Tern types to a commit with a sha256 sum. Check each Luau tool download with its sha256 sum
 - Get each Vale package from the URL of a release version
 - Remove the repository copies of each test file when the file ends. Remove the folders of a stopped test run after 6 hours
