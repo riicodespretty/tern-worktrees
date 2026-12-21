@@ -7,12 +7,14 @@
 # A path selects each group that reads it: the tests read skills/, lib/ and test/,
 # the Luau checks read test/fixtures/ and the configs of stylua, selene and luau-lsp,
 # and stylua and lint:prose skip the files that .gitignore lists.
+# A path that git C-quotes (a quote, a backslash or a control byte) selects every group.
 set -u
 usage() { echo "usage: sh scripts/ci.sh [--print-groups] --all | <base> <head>" >&2 && exit 2; }
 print= && [ "${1-}" = --print-groups ] && print=1 && shift
 groups=check
 case $#:${1-} in 1:--all) paths='' groups="check test luau prose" ;; 2:*) paths=$(git -c core.quotePath=false diff --no-renames --name-only "$1" "$2") || usage ;; *) usage ;; esac
 while IFS= read -r p; do
+  case $p in \"*) groups="$groups test luau prose" ;; esac
   case $p in .github/* | scripts/* | package.json | bun.lock | patches/*) groups="$groups test luau prose" ;; esac
   case $p in *.ts | *.json | *.toml | bin/* | test/* | skills/* | lib/*) groups="$groups test" ;; esac
   case $p in *.lua | *.luau | *.luaurc | selene.toml | stylua.toml | tern.yml | *.styluaignore | test/fixtures/* | *.gitignore) groups="$groups luau" ;; esac

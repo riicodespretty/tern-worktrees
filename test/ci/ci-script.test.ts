@@ -31,6 +31,7 @@ const ROWS = [
   },
   { groups: "check test prose", paths: ["src/cli/cli.ts"] },
   { groups: "check test prose", paths: ["src/é.ts"] },
+  { groups: ALL, paths: ['src/a"b.ts'] },
   { groups: "check test prose", paths: ["src/moved.ts>docs/moved.md"] },
   { groups: "check test prose", paths: ["skills/tern-worktrees/SKILL.md"] },
   { groups: "check test prose", paths: ["vitest.config.ts"] },
