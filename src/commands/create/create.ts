@@ -180,7 +180,7 @@ const placeCheckout = async (
       await runPlan(only([branchStep(target, spec, dir)]));
     };
 
-    if (left !== null) {
+    const finish = async (dir: string) => {
       const place = {
         branch: target.branch,
         isNew: target.isNew,
@@ -188,15 +188,19 @@ const placeCheckout = async (
         start: spec.start,
       };
 
-      warnings.push(...(await finishLeft(root, left, place, step)));
+      warnings.push(...(await finishLeft(root, dir, place, step)));
 
-      return placedOn(target.branch, "checkout", "tern", left, "created");
-    }
+      return dir;
+    };
 
-    const commit =
-      startCommit(facts, spec.start) ?? (await commitOf(root, spec.start));
+    const open = async () => {
+      const commit =
+        startCommit(facts, spec.start) ?? (await commitOf(root, spec.start));
 
-    const dir = await openCheckoutThen(created.bin, root, name, commit, step);
+      return await openCheckoutThen(created.bin, root, name, commit, step);
+    };
+
+    const dir = left === null ? await open() : await finish(left);
 
     return placedOn(target.branch, "checkout", "tern", dir, "created");
   };
