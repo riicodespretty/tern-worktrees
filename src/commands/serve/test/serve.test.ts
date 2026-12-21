@@ -16,6 +16,15 @@ import {
 } from "@/commands/serve/serve.ts";
 import { detach, run as runProcess } from "@/core/proc/proc.ts";
 
+const PLUGIN_TIMEOUT_MS = Number(
+  /^local TIMEOUT_MS = (?<ms>\d+)$/mu.exec(
+    readFileSync(
+      path.resolve(import.meta.dirname, "../../../../lib/cli.luau"),
+      "utf-8"
+    )
+  )?.groups?.ms
+);
+
 interface Answered {
   code: 0 | 1;
   stderr: string;
@@ -252,7 +261,7 @@ const startServe = () => {
 };
 
 describe("serve after the end of its input", () => {
-  it("ends the processes that its requests wait for and exits 124 when the grace ends, and leaves detached processes", async () => {
+  it("ends the processes that its requests wait for and exits 124 when the grace ends, after the plugin timeout, and leaves detached processes", async () => {
     const { dir, endInput, exits, send, serving } = startServe();
     const stuckPid = path.join(dir, "stuck");
     const sweepPid = path.join(dir, "sweep");
@@ -276,7 +285,10 @@ describe("serve after the end of its input", () => {
     const stuck = await pidIn(stuckPid);
 
     await endInput();
-    await vi.advanceTimersByTimeAsync(GRACE_MS - 1);
+    await vi.advanceTimersByTimeAsync(PLUGIN_TIMEOUT_MS);
+    const atPluginTimeout = exits.length;
+
+    await vi.advanceTimersByTimeAsync(GRACE_MS - PLUGIN_TIMEOUT_MS - 1);
     const early = exits.length;
 
     await vi.advanceTimersByTimeAsync(1);
@@ -285,7 +297,8 @@ describe("serve after the end of its input", () => {
       expect(alive(stuck)).toBeFalsy();
     });
 
-    expect({ early, exits }).toStrictEqual({
+    expect({ atPluginTimeout, early, exits }).toStrictEqual({
+      atPluginTimeout: 0,
       early: 0,
       exits: [
         {

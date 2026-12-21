@@ -18,11 +18,12 @@ interface Request {
 const BAD_REQUEST = `${JSON.stringify({ error: { code: "bad_args", message: "serve: bad request" } })}\n`;
 
 /**
- * How long `serve` waits, after its standard input ends, for the requests it holds. It is the same as the 120 s after which the plugin
- * drops a call (`TIMEOUT_MS` of `lib/cli.luau`): the plugin sent each held request before the input stopped, so no caller waits for it
- * after this time, and local work past its point of no return, for example a `remove` past its trash move, has this time to complete.
+ * How long `serve` waits, after its standard input ends, for the requests it holds: 5 s more than the 120 s after which the plugin
+ * drops a call (`TIMEOUT_MS` of `lib/cli.luau`). The plugin sent each held request before the input stopped, so each call that waits
+ * for one has failed before the cut, and the exit of the child cannot run such a call again as one process just before its own timer
+ * fails it. Local work past its point of no return, for example a `remove` past its trash move, has this time to complete.
  */
-export const GRACE_MS = 120_000;
+export const GRACE_MS = 125_000;
 
 const CUT_STATUS = 124;
 
