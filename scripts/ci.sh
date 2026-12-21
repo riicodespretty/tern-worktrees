@@ -4,16 +4,19 @@
 # prints (every group with --all), runs them at the same time with one log each,
 # prints each log in a ::group:: block, and exits 1 when a group failed.
 # --print-groups prints the selected group names and runs nothing.
+# A path selects each group that reads it: the tests read skills/, lib/ and test/,
+# the Luau checks read test/fixtures/ and the configs of stylua, selene and luau-lsp,
+# and stylua and lint:prose skip the files that .gitignore lists.
 set -u
 usage() { echo "usage: sh scripts/ci.sh [--print-groups] --all | <base> <head>" >&2 && exit 2; }
 print= && [ "${1-}" = --print-groups ] && print=1 && shift
 groups=check
 case $#:${1-} in 1:--all) paths='' groups="check test luau prose" ;; 2:*) paths=$(git diff --name-only "$1" "$2") || usage ;; *) usage ;; esac
 while IFS= read -r p; do
-  case $p in .github/* | scripts/* | package.json | bun.lock) groups="$groups test luau prose" ;; esac
-  case $p in *.ts | *.json | *.toml | bin/* | test/*) groups="$groups test" ;; esac
-  case $p in *.luau | selene.toml | stylua.toml) groups="$groups luau" ;; esac
-  case $p in *.md | *.ts | .vale.ini | styles/*) groups="$groups prose" ;; esac
+  case $p in .github/* | scripts/* | package.json | bun.lock | patches/*) groups="$groups test luau prose" ;; esac
+  case $p in *.ts | *.json | *.toml | bin/* | test/* | skills/* | lib/*) groups="$groups test" ;; esac
+  case $p in *.lua | *.luau | *.luaurc | selene.toml | stylua.toml | tern.yml | *.styluaignore | test/fixtures/* | *.gitignore) groups="$groups luau" ;; esac
+  case $p in *.md | *.ts | .vale.ini | styles/* | *.gitignore) groups="$groups prose" ;; esac
 done <<EOF
 $paths
 EOF
