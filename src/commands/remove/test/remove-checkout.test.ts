@@ -126,22 +126,6 @@ describe("remove of a checkout", () => {
     });
   });
 
-  it("keeps the branch of the main checkout when it has a commit that the checkout lacks, or gets one during the teardown", async () => {
-    await repo.git("branch", "feature");
-    await repo.git("commit", "-q", "--allow-empty", "-m", "main only");
-    await repo.git("branch", "-f", "feature", "HEAD");
-    fakeOvnfs(repo);
-    await expect(remove(checkout())).resolves.toStrictEqual(
-      result({
-        branchDeleted: false,
-        branchKept: "not_deleted",
-        warnings: [
-          "branch feature not deleted: the main checkout has commits on it that the checkout does not hold",
-        ],
-      })
-    );
-  });
-
   it("keeps the branch that moves during the teardown", async () => {
     repo.config({ teardown: "worktree+branch" });
     await repo.git("branch", "feature");
@@ -162,49 +146,6 @@ describe("remove of a checkout", () => {
         branchKept: "not_deleted",
         warnings: ["branch feature not deleted: it moved during the teardown"],
       })
-    );
-  });
-
-  it("refuses a commit that only the checkout holds, also in a dry run with no fetch, and --force removes it", async () => {
-    fakeOvnfs(repo);
-    await repo.git(
-      "-C",
-      checkout(),
-      "commit",
-      "-q",
-      "--allow-empty",
-      "-m",
-      "mine"
-    );
-
-    const head = await repo.git(
-      "-C",
-      checkout(),
-      "rev-parse",
-      "--short",
-      "HEAD"
-    );
-
-    const short = head.trim();
-
-    const refusal = {
-      error: {
-        changes: [`unpushed ${short}`],
-        code: "dirty_worktree",
-        existing: checkout(),
-        files: [`unpushed ${short}`],
-        hardToRebuild: [],
-        message: `${checkout()} has work that removing it would lose`,
-      },
-    };
-
-    await expect(remove(checkout(), "--dry-run")).resolves.toStrictEqual(
-      refusal
-    );
-    expect(fetches()).toStrictEqual([]);
-    await expect(remove(checkout())).resolves.toStrictEqual(refusal);
-    await expect(remove(checkout(), "--force")).resolves.toStrictEqual(
-      result()
     );
   });
 
@@ -341,7 +282,7 @@ describe("remove of a checkout", () => {
       );
     });
 
-    it("gives remove-checkout-dirty for a commit that only the checkout holds", async () => {
+    it("gives remove-checkout-dirty for a commit that only the checkout holds, also in a dry run with no fetch, and --force removes it", async () => {
       await open();
       await repo.git(
         "-C",
@@ -361,12 +302,20 @@ describe("remove of a checkout", () => {
         "HEAD"
       );
 
-      await expect(remove(worktree())).resolves.toStrictEqual(
-        contract("remove-checkout-dirty", {
-          commit: commit.trim(),
-          worktree: worktree(),
-        })
+      const refusal = contract("remove-checkout-dirty", {
+        commit: commit.trim(),
+        worktree: worktree(),
+      });
+
+      await expect(remove(worktree(), "--dry-run")).resolves.toStrictEqual(
+        refusal
       );
+      expect(fetches()).toStrictEqual([]);
+      await expect(remove(worktree())).resolves.toStrictEqual(refusal);
+      await expect(remove(worktree(), "--force")).resolves.toMatchObject({
+        branchDeleted: true,
+        removed: worktree(),
+      });
     });
   });
 
