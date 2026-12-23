@@ -44,6 +44,7 @@ describe(ternBin, () => {
     vi.stubEnv("TERN_BIN", bin);
     vi.stubEnv("TERN_EXE", exe.replace("EXE", file));
     app.installed = installed;
+
     expect(ternBin()).toBe(expected.replace("EXE", file));
   });
 });
@@ -135,6 +136,7 @@ describe(processOf, () => {
     ["a foreground that is missing", { child: null }],
   ])("fails with tern_failed for %s", async (_name, snapshot) => {
     fakeTool("tern", () => ({ stdout: JSON.stringify(snapshot) }));
+
     await expect(processOf(7)).rejects.toMatchObject({
       code: "tern_failed",
       message: "Cannot inspect block 7: Invalid Tern process snapshot",
@@ -186,6 +188,7 @@ describe("tern calls", () => {
 
     await focus(3);
     await typeInto(4, "npm ci");
+
     await expect(waitForPrompt(124, 5)).resolves.toBeFalsy();
     await expect(waitForPrompt(2, 5)).rejects.toMatchObject({
       code: "tern_failed",
@@ -202,6 +205,7 @@ describe("tern calls", () => {
 
   it("gives the code tern_failed when focusing or typing fails", async () => {
     fakeTool("tern", () => ({ status: 1, stderr: "no block" }));
+
     await expect(focus(4)).rejects.toMatchObject({
       code: "tern_failed",
       message: "no block",

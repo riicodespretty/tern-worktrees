@@ -54,7 +54,7 @@ const ROWS = [
   { groups: "check luau prose", paths: ["window.luau", "docs/a.md"] },
   { groups: ALL, paths: ["package.json"] },
   { groups: ALL, paths: ["bun.lock"] },
-  { groups: ALL, paths: ["patches/@vvago%2Fvale@3.24.0.patch"] },
+  { groups: ALL, paths: ["patches/a.patch"] },
   { groups: ALL, paths: [".github/workflows/ci.yml"] },
   { groups: ALL, paths: [".github/actions/setup/action.yml"] },
   { groups: ALL, paths: ["scripts/check-luau.sh"] },

@@ -200,6 +200,7 @@ const pidIn = async (file: string) => {
 
   await vi.waitFor(() => {
     text = readFileSync(file, "utf-8");
+
     expect(text).toMatch(/\n$/u);
   });
 

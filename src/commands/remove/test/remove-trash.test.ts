@@ -210,9 +210,11 @@ describe("remove: the trash folder", () => {
         .length;
 
     expect(sweeps()).toBe(1);
+
     vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
     await remove(await addNamed("third"));
     vi.useRealTimers();
+
     expect(sweeps()).toBe(2);
   });
 
@@ -234,6 +236,7 @@ describe("remove: the trash folder", () => {
           ],
         })
       );
+
       await settle();
 
       const log = await repo.git("log", "-1", "--format=%s", BRANCH);
@@ -357,6 +360,7 @@ describe("remove: the trash folder", () => {
       const dir = await add();
 
       await expect(remove(dir)).resolves.toStrictEqual(removed());
+
       await settle();
 
       expect({

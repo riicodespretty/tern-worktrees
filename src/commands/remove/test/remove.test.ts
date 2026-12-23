@@ -96,11 +96,13 @@ describe("remove of a linked worktree", () => {
     await repo.git("push", "-q", "origin", `${tip}:refs/heads/main`);
     await repo.git("update-ref", "refs/remotes/origin/main", old.trim());
     await repo.git("update-ref", "refs/remotes/origin/stale", old.trim());
+
     await expect(remove(dir)).resolves.toMatchObject(removed());
     expect(gitCalls("fetch")).toHaveLength(1);
 
     await repo.git("worktree", "add", "-q", "-b", BRANCH, wt());
     await commitIn(wt(), "more");
+
     await expect(remove(wt())).resolves.toMatchObject(removed(notMerged()));
     await expect(hasBranch()).resolves.toBeTruthy();
     await expect(
@@ -112,6 +114,7 @@ describe("remove of a linked worktree", () => {
     const dir = await add();
     await commitIn(dir);
     failGit((args) => args.includes("fetch"), "fatal: offline\n");
+
     await expect(remove(dir)).resolves.toStrictEqual(
       removed(notMerged("fetch failed: fatal: offline"))
     );
@@ -131,6 +134,7 @@ describe("remove of a linked worktree", () => {
   it("removes the real worktree for a symbolic link to it", async () => {
     const dir = await add();
     symlinkSync(dir, wt("alias"));
+
     await expect(remove(wt("alias"))).resolves.toStrictEqual(removed());
     expect(existsSync(dir)).toBeFalsy();
   });
@@ -154,6 +158,7 @@ describe("remove of a linked worktree", () => {
       const dir = await add();
       const tip = await commitIn(dir);
       const gh = fakeTool("gh", () => answer(tip));
+
       await expect(remove(dir)).resolves.toStrictEqual(removed(over));
       expect(gh.calls).toStrictEqual([
         [
@@ -186,19 +191,22 @@ describe("remove of a linked worktree", () => {
   });
 
   it.each([
-    ["worktree", "remove-kept-policy", true, []],
-    ["worktree+branch", null, false, ["--verify"]],
+    [
+      "worktree",
+      true,
+      [],
+      (worktree: string) =>
+        contract("remove-kept-policy", { repo: repo.root, worktree }),
+    ],
+    ["worktree+branch", false, ["--verify"], () => removed()],
   ])(
     "applies the policy %s with no merge check, and reads the branch tip only to delete it",
-    async (teardown, fixture, kept, reads) => {
+    async (teardown, kept, reads, expected) => {
       repo.config({ teardown });
       const dir = await add();
       await commitIn(dir);
-      await expect(remove(dir)).resolves.toStrictEqual(
-        fixture === null
-          ? removed()
-          : contract(fixture, { repo: repo.root, worktree: dir })
-      );
+
+      await expect(remove(dir)).resolves.toStrictEqual(expected(dir));
       await expect(hasBranch()).resolves.toBe(kept);
       expect(
         ["merge-base", "symbolic-ref", "--verify"].filter(
@@ -241,6 +249,7 @@ describe("remove of a linked worktree", () => {
       const tip = await commitIn(await add());
       await repo.git("push", "-q", "origin", `${tip}:refs/heads/${into}`);
       await repo.git("update-ref", `refs/remotes/origin/${into}`, tip);
+
       await expect(remove(wt())).resolves.toStrictEqual(removed(over));
     }
   );
@@ -263,6 +272,7 @@ describe("remove of a linked worktree", () => {
   it("gives not_deleted with the reason of git when git refuses to delete the branch", async () => {
     const dir = await add();
     failGit((args) => args.includes("-D"), "error: refused\n");
+
     await expect(remove(dir)).resolves.toStrictEqual(
       removed({
         branchDeleted: false,
@@ -283,6 +293,7 @@ describe("remove of a linked worktree", () => {
 
     await expect(remove(dir)).resolves.toStrictEqual(refusal);
     await expect(remove(dir, "--dry-run")).resolves.toStrictEqual(refusal);
+
     const worktrees = await listed();
 
     expect({
@@ -313,6 +324,7 @@ describe("remove of a linked worktree", () => {
     }
 
     writeFileSync(path.join(repo.root, "copy.log"), "same");
+
     await expect(remove(dir)).resolves.toMatchObject({ removed: dir });
   });
 
@@ -330,6 +342,7 @@ describe("remove of a linked worktree", () => {
       writeFileSync(path.join(dir, "junk.txt"), "x");
       await arrange(dir);
       failGit((args) => args.includes(failing), "error: busy\n", status);
+
       await expect(remove(dir, "--force")).resolves.toStrictEqual(removed());
       expect({
         gone: existsSync(dir),
@@ -347,6 +360,7 @@ describe("remove of a linked worktree", () => {
     const dir = await add();
     await repo.git("worktree", "lock", "--reason", "kept", dir);
     const result = await repo.cli("remove", dir);
+
     expect(result).toMatchObject({
       code: 1,
       json: { error: { code: "git_failed" } },
@@ -354,6 +368,7 @@ describe("remove of a linked worktree", () => {
     expect(result.stderr).toMatch(
       /cannot remove a locked working tree, lock reason: kept/u
     );
+
     const head = await repo.git("-C", dir, "symbolic-ref", "HEAD");
 
     expect({
@@ -368,11 +383,13 @@ describe("remove of a linked worktree", () => {
   it("puts HEAD back and falls back to git worktree remove when git refuses the move", async () => {
     const dir = await add();
     failGit((args) => args.includes("move"), "fatal: different file system\n");
+
     await expect(remove(dir)).resolves.toStrictEqual(removed());
     await expect(listed()).resolves.toStrictEqual([`worktree ${repo.root}`]);
 
     await repo.git("worktree", "add", "-q", "-b", BRANCH, wt());
     failGit((args) => args.includes("remove"), "fatal: refused\n");
+
     await expect(remove(wt())).resolves.toMatchObject(
       failed("git_failed", "fatal: refused")
     );
@@ -453,6 +470,7 @@ describe("remove of a linked worktree", () => {
     }));
     const dir = path.join(ompRoot, "repo", "abc", "x");
     await repo.git("worktree", "add", "-q", "--detach", dir);
+
     await expect(remove(dir)).resolves.toMatchObject(
       failed(
         "not_managed",
@@ -464,10 +482,13 @@ describe("remove of a linked worktree", () => {
   it("reads the options file before anything else", async () => {
     const dir = await add();
     writeFileSync(path.join(repo.home, "plugin-data", "config.json"), "{");
+
     await expect(remove(dir)).resolves.toMatchObject({
       error: { code: "config_invalid" },
     });
+
     rmSync(path.join(repo.home, "plugin-data", "config.json"));
+
     expect(existsSync(dir)).toBeTruthy();
   });
 });
@@ -479,6 +500,7 @@ describe("remove of a linked worktree with a submodule", () => {
   it("removes it with git worktree remove and its --force retry, with no trash", async () => {
     const dir = await add();
     await repo.git("-C", dir, "submodule", "-q", "update", "--init");
+
     await expect(
       repo.cli("remove", dir, "--keep-tab").then((run) => run.json)
     ).resolves.toStrictEqual(

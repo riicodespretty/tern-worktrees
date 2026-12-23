@@ -80,6 +80,7 @@ describe("create --issue", () => {
     const file = path.join(repo.root, ".git", "FETCH_HEAD");
     writeFileSync(file, "abc\t\tbranch 'main' of github.com:me/repo\n");
     utimesSync(file, new Date(), new Date());
+
     await expect(issue("42")).resolves.toMatchObject({
       json: {
         branch: BASE,
@@ -116,6 +117,7 @@ describe("create --issue", () => {
   it("suggests the branch and changes nothing, with a warning for a closed issue", async () => {
     await useGithubOrigin(repo);
     fakeIssue({ state: "CLOSED" });
+
     await expect(suggest(URL)).resolves.toMatchObject({
       json: {
         branch: BASE,
@@ -189,10 +191,13 @@ describe("create --issue", () => {
   it("takes a --branch name, also one that exists, and reuses a branch only on origin", async () => {
     await useGithubOrigin(repo);
     fakeIssue();
+
     await expect(suggest("42", "--branch", "mine")).resolves.toMatchObject({
       json: { branch: "mine" },
     });
+
     await repo.git("push", "-q", "origin", "HEAD:refs/heads/feat/42-y");
+
     await expect(issue("42")).resolves.toMatchObject({
       json: { branch: "feat/42-y", status: "created" },
     });
@@ -204,6 +209,7 @@ describe("create --issue", () => {
   it("opens the pull request of a pull request URL", async () => {
     await useGithubOrigin(repo);
     fakeIssue();
+
     await expect(
       issue("https://github.com/me/repo/pull/5")
     ).resolves.toMatchObject({
@@ -225,6 +231,7 @@ describe("create --issue", () => {
       "origin",
       "git@github.com:me/repo.git"
     );
+
     await expect(
       repo.cli("create", "--issue", URL, "--suggest")
     ).resolves.toMatchObject({ json: { branch: BASE, repo: clone } });
@@ -245,8 +252,10 @@ describe("create --issue", () => {
     await expect(issue("42")).resolves.toMatchObject(
       failed("bad_args", "--issue needs a GitHub origin")
     );
+
     await useGithubOrigin(repo);
     fakeIssue();
+
     await expect(suggest("42", "--branch", "a..b")).resolves.toMatchObject(
       failed("bad_args", "bad branch name a..b")
     );
@@ -264,6 +273,7 @@ describe("create --issue", () => {
     await useGithubOrigin(repo);
     fakeIssue();
     const other = path.join(repo.home, "Developer", "me", "other");
+
     await expect(
       issue("https://github.com/me/other/issues/1")
     ).resolves.toMatchObject(
@@ -272,8 +282,10 @@ describe("create --issue", () => {
         repo: "me/other",
       })
     );
+
     await repo.git("branch", "feat/42-old");
     failGit((args) => args.includes("--get"), "fatal: bad config line 1", 3);
+
     await expect(suggest("42")).resolves.toMatchObject(
       failed("git_failed", "fatal: bad config line 1")
     );

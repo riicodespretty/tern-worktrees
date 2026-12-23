@@ -175,6 +175,7 @@ describe(readTabs, () => {
   ])("fails with tern_failed for %s", async (_name, answer, error) => {
     useTern({ 2: answer });
     fakeTool("pgrep", () => ({ status: 2, stderr: "pgrep: bad\n" }));
+
     await expect(readTabs(DIR, false, false)).rejects.toMatchObject(error);
   });
 
@@ -231,7 +232,9 @@ describe(readTabs, () => {
       ...empty,
       warnings: ["tabs not closed: no daemon"],
     });
+
     tern.calls.length = 0;
+
     await expect(readTabs(DIR, true, false)).resolves.toStrictEqual({
       ...empty,
       warnings: [],

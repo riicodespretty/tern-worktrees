@@ -44,18 +44,18 @@ const shut = (dir: string) => {
 
 describe(staleFolders, () => {
   it.each([
-    ["tern-wt-templates-a", true, 7 * HOUR_MS, true, true],
-    ["tern-wt-templates-a", true, 7 * HOUR_MS, false, false],
-    ["tern-wt-templates-a", true, STALE_MS, true, false],
-    ["tern-wt-templates-a", true, 5 * HOUR_MS, true, false],
-    ["tern-wt-templates-a", false, 7 * HOUR_MS, true, false],
-    ["x-tern-wt-templates-a", true, 7 * HOUR_MS, true, false],
-    ["tern-wt-template-a", true, 7 * HOUR_MS, true, false],
+    ["tern-wt-templates-a", true, 7 * HOUR_MS, true, ["tern-wt-templates-a"]],
+    ["tern-wt-templates-a", true, 7 * HOUR_MS, false, []],
+    ["tern-wt-templates-a", true, STALE_MS, true, []],
+    ["tern-wt-templates-a", true, 5 * HOUR_MS, true, []],
+    ["tern-wt-templates-a", false, 7 * HOUR_MS, true, []],
+    ["x-tern-wt-templates-a", true, 7 * HOUR_MS, true, []],
+    ["tern-wt-template-a", true, 7 * HOUR_MS, true, []],
   ])(
-    "removes %s (a folder: %s) of age %i (of this user: %s): %s",
+    "removes %s (a folder: %s) of age %i (of this user: %s): %j",
     (name, folder, ageMs, own, removed) => {
       expect(staleFolders([{ ageMs, folder, name, own }])).toStrictEqual(
-        removed ? [name] : []
+        removed
       );
     }
   );

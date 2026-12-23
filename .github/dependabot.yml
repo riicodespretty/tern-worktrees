@@ -1,0 +1,53 @@
+version: 2
+updates:
+  - package-ecosystem: bun
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "build(deps): ⬆️"
+    groups:
+      lint:
+        patterns:
+          - ultracite
+          - "@interfere/landmines"
+          - "eslint-plugin-*"
+          - oxlint-tsgolint
+      stryker:
+        patterns:
+          - "@stryker-mutator/*"
+    ignore:
+      # NOTE: vite-plus sets the versions of these packages.
+      - dependency-name: vitest
+      - dependency-name: "@vitest/coverage-v8"
+      - dependency-name: oxlint
+      - dependency-name: oxfmt
+      # NOTE: each version needs its own patch in patches/.
+      - dependency-name: "@vvago/vale"
+      # NOTE: eslint-plugin-tsdoc needs TypeScript below 6.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # NOTE: the major is the node-version of .github/actions/setup/action.yml.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    target-branch: develop
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "build(deps): ⬆️"
+    groups:
+      actions:
+        patterns:
+          - "*"
+    ignore:
+      # NOTE: an unreleased commit on purpose. The latest release has no pull mode.
+      - dependency-name: Andrew-Chen-Wang/github-wiki-action

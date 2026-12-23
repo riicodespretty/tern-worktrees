@@ -6,7 +6,7 @@ This page tells you how to change `tern-worktrees`: the tools, the gates, CI, th
 
 | Tool | Version | Install |
 | --- | --- | --- |
-| Vite+ (`vp`) | 1.11.0 | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs the bun 1.4.2 of `devEngines` in `package.json`. |
+| Vite+ (`vp`) | The version of `vite-plus` in `package.json` | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs the bun version of `devEngines` in `package.json`. |
 | git and `gh` | A current release | Homebrew. |
 | StyLua, luau-lsp, Lune, `selene` | 2.7.0, 1.71.0, 0.11.0, 0.33.0 | The release of each tag. Homebrew has only Lune 0.10.5. |
 
@@ -55,14 +55,14 @@ The `develop` ruleset needs `ci`, and the `main` ruleset needs `Release gate`. T
 
 ## Lint rules
 
-`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first.
+`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first. The Tests table of `docs/decisions.md` gives the cause of the `landmines` exceptions.
 
 ## Tests
 
 - A **table test** gives a pure function, for example a `plan.ts` or a parser of git output, one row for each decision.
 - A **scenario test** in `src/<dir>/test/` copies a template repository of `test/harness/global-setup.ts` with `useRepo` of `test/harness/repo.ts`, and calls `main` in the process. A test that needs no repository uses `useHome`: a new `HOME` with the same fakes and no repository copy. git is real. `gh`, `omp`, `ovnfs`, `tern`, `ps` and `pgrep` are in-process fakes of `test/harness/tools.ts` (`fakeTool`, `fakeOvnfs`), and `failGit` makes one git call fail.
 - A **contract test** in `test/contract.blackbox.test.ts` starts `bin/tern-wt` for one success row and one error row of each command. `test/launcher.blackbox.test.ts` checks the launcher. Add a black-box case only for a behavior that only a process shows.
-- The `repo` project runs `test/ci/*.test.ts`, which check the scripts of the repository. Run one project with `vp test --project whitebox`.
+- The `repo` project runs `test/ci/*.test.ts`, which check the scripts of the repository and the versions in `package.json` that `vite-plus` sets. Run one project with `vp test --project whitebox`.
 
 Each test has the 5 s of Vitest and no fixed sleep: await the operation. A black-box test uses no fake timer. `useRepo` and `useHome` point `HOME`, `TERN_WT_HOME`, the Tern folders and the omp and ovnfs paths at the folder of the test. Each test file starts the removal of its copies when it ends, and the run removes its folder at the end. The global setup also removes each `tern-wt-templates-*` folder of the temp folder that is older than 6 hours: a stopped run left it. When the first removal fails, for example on a folder that a test made unreadable, the removal gives the owner back the permissions and removes the folder again. `test/harness/tools.ts` sets `TERN_BIN` and `TERN_EXE` to `/usr/bin/false` and `GIT_CEILING_DIRECTORIES` for each white-box worker. A black-box test gets its environment from its harness copy (`copyTemplate`). No test has network: ssh runs `false`, and git refuses the `https`, `http` and `git` transports. A new location that the code reads gets an override in the harness and in the `test.mutation` script in the same commit.
 
@@ -84,7 +84,18 @@ Tern loads a linked plugin again on each change of a file in its folder, also in
 
 ## Docs
 
-`vp run lint:prose` checks Markdown and TypeScript with Vale and the ASD-STE100 rules of `styles/Simplify/`. Write short sentences in the active voice with the terms of the glossary. CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`. `patches/@vvago%2Fvale@3.24.0.patch` sends `GITHUB_TOKEN` with the download of the vale binary. A vale update needs a new patch (`bun patch @vvago/vale`).
+`vp run lint:prose` checks Markdown and TypeScript with Vale and the ASD-STE100 rules of `styles/Simplify/`. Write short sentences in the active voice with the terms of the glossary. CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`. The patch in `patches/` sends `GITHUB_TOKEN` with the download of the vale binary. A vale update needs a new patch (`bun patch @vvago/vale`).
+
+## Dependencies
+
+Each week, Dependabot opens pull requests into `develop` for new versions of the npm packages and the GitHub Actions. It skips a version from the last 3 days, but it does not examine the age of the indirect packages that an update adds. GitHub reads `.github/dependabot.yml` only from `main`, so a change of that file has no effect before the next release.
+
+- A `vite-plus` pull request fails in CI until you complete it, because Dependabot cannot change the `vite` alias and the `overrides`. On its branch, run `bun install` and `vp test run test/ci/toolchain.test.ts`. The output shows the correct version of each entry. Write these versions in `package.json`, run `bun install` again and push the result. Do not run `vp migrate`, because it removes `oxlint`, `oxfmt` and `oxlint-tsgolint` from `package.json`.
+- Dependabot ignores `vitest`, `@vitest/coverage-v8`, `oxlint` and `oxfmt`, because they change with `vite-plus`. It ignores `@vvago/vale`, because each version needs a new patch.
+- GitHub does not read `bun.lock`, so it gives no alert for an indirect package. `bun audit` shows these advisories. `bun audit fix` changes a package only when one permitted version corrects all its advisories. For a package that it skips, `bun update <package> --minimum-release-age=259200` installs the newest permitted version.
+- A security pull request for a GitHub Action goes into `main`, and the ruleset of `main` refuses it. Close it and make the change on `develop`.
+
+To update a package manually, change `package.json` and run `bun install --minimum-release-age=259200`. The number is 3 days in seconds.
 
 ## Releases
 

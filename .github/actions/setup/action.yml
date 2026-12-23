@@ -27,7 +27,7 @@ runs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
       with:
-        node-version: 22
+        node-version: 26
         cache: true
         run-install: "${{ (inputs.tools == 'use' || (inputs.tools == 'warm' && steps.tools.outputs.cache-hit != 'true')) && 'true' || '{ args: [--ignore-scripts] }' }}"
 

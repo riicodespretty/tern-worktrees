@@ -239,6 +239,7 @@ describe("cli", () => {
 
   it("prints the options file with each default filled in", async () => {
     user.config({ teardown: "worktree" });
+
     await expect(user.cli("config")).resolves.toMatchObject({
       code: 0,
       stdout: `${JSON.stringify({
@@ -256,6 +257,7 @@ describe("cli", () => {
 
   it("keeps the defaults and teardown values of lib/ equal to the options file", async () => {
     const { json } = await user.cli("config");
+
     expect(json).toMatchObject({
       hotkeys: { new: luauKeys("lib/hotkeys.luau", "DEFAULT_KEYS", LIST_ITEM) },
     });
