@@ -117,15 +117,19 @@ describe(setup, () => {
     await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("created") },
     });
+
     race.before.set("symlink", () => {
       throw new Error("setup made a link that it keeps");
     });
+
     await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("kept") },
     });
+
     race.before.clear();
     place(binLink(), linkTo(OTHER));
     place(skillLink(), linkTo(OTHER));
+
     await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("replaced") },
     });
@@ -150,6 +154,7 @@ describe(setup, () => {
       race.before.set(call, () => {
         place(binLink(), linkTo(BIN_TARGET));
       });
+
       await expect(user.cli("setup")).resolves.toMatchObject({
         json: { links: links("kept", "created") },
       });
@@ -200,6 +205,7 @@ describe(setup, () => {
         place(binLink(), occupy);
       });
       await conflict(binLink(), reason);
+
       expect([content(binLink()), existsSync(skillLink())]).toStrictEqual([
         left,
         false,
@@ -213,6 +219,7 @@ describe(setup, () => {
     });
     await conflict(binLink(), "cannot be used: Error: EACCES");
     chmodSync(path.dirname(binLink()), 0o700);
+
     expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
       false,
       false,
@@ -225,6 +232,7 @@ describe(setup, () => {
   ])("refuses %s and changes nothing", async (_name, link, occupy) => {
     place(link(), occupy);
     await conflict(link(), "exists and is not a symbolic link");
+
     expect(
       [binLink(), skillLink()].map(
         (at) =>
@@ -271,6 +279,7 @@ describe(setup, () => {
       const at = path.join(user.home, blocked);
       place(at, occupy);
       await conflict(at, reason);
+
       expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
         false,
         false,
@@ -283,14 +292,17 @@ describe(setup, () => {
     mkdirSync(real);
     symlinkSync(real, path.join(user.home, ".agents"));
     await user.cli("setup");
+
     expect(readlinkSync(path.join(real, "skills", "tern-worktrees"))).toBe(
       SKILL_TARGET
     );
+
     chmodSync(path.dirname(binLink()), 0o500);
     chmodSync(path.join(real, "skills"), 0o500);
     const second = await user.cli("setup");
     chmodSync(path.dirname(binLink()), 0o700);
     chmodSync(path.join(real, "skills"), 0o700);
+
     expect(second.json).toStrictEqual({ links: links("kept") });
   });
 
@@ -354,6 +366,7 @@ describe(setup, () => {
     place(oldLink(), occupy());
 
     const { json } = await user.cli("setup", "--remove-old-skill-link");
+
     expect(json).toStrictEqual({ links: links("created") });
     expect(
       existsSync(oldLink()) || lstatSync(oldLink()).isSymbolicLink()
@@ -371,6 +384,7 @@ describe(setup, () => {
     mkdirSync(to, { recursive: true });
     place(from, linkTo(to));
     place(skillLink(), linkTo(skillFolder("old", true)));
+
     await expect(
       user.cli("setup", "--remove-old-skill-link")
     ).resolves.toMatchObject({

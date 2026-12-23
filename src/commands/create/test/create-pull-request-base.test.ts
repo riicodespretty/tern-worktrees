@@ -60,6 +60,7 @@ describe("create: the pull request base", () => {
     await repo.git("commit", "-q", "--allow-empty", "-m", "develop");
     await repo.git("push", "-q", "origin", "HEAD:refs/heads/develop");
     await repo.git("remote", "set-head", "origin", "develop");
+
     await expect(create(...NEW)).resolves.toMatchObject({
       json: { status: "created", warnings: [] },
     });
@@ -74,6 +75,7 @@ describe("create: the pull request base", () => {
     await repo.git("push", "-q", "origin", "HEAD:refs/heads/remote");
     await create("--branch", "local");
     await create("--branch", "remote");
+
     await expect(baseOf(wt("local"), "local")).resolves.toBe("1 ");
     await expect(baseOf(wt("remote"), "remote")).resolves.toBe("1 ");
   });
@@ -83,6 +85,7 @@ describe("create: the pull request base", () => {
       (args) => args.includes("branch.n.gh-merge-base"),
       "error: could not lock config file\n"
     );
+
     await expect(create(...NEW)).resolves.toMatchObject({
       code: 0,
       json: {
@@ -109,10 +112,13 @@ describe("create: the pull request base", () => {
         title: "Fix the login bug",
       }),
     }));
+
     await expect(create("--issue", "42")).resolves.toMatchObject({
       json: { branch, status: "created", warnings: [] },
     });
+
     const dir = wt("feat-42-fix-login-bug");
+
     await expect(
       repo.git("-C", dir, "config", "--get", `branch.${branch}.ternIssue`)
     ).resolves.toBe("https://github.com/me/repo/issues/42\n");
@@ -126,6 +132,7 @@ describe("create without origin: the pull request base", () => {
   it("records nothing for a new branch", async () => {
     await repo.cli("create", "--repo", repo.root, "--no-tab", ...NEW);
     const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "n");
+
     await expect(baseOf(dir, "n")).resolves.toBe("1 ");
   });
 });

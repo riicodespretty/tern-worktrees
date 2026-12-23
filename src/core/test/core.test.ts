@@ -112,6 +112,7 @@ describe("proc", () => {
 
   it("binds run, must and ok to one program and its error code", async () => {
     const sh = tool("sh", "ovnfs_failed");
+
     await expect(
       sh.run(["-c", "printf $PWD"], { cwd: user.home })
     ).resolves.toStrictEqual({ status: 0, stderr: "", stdout: user.home });
@@ -169,9 +170,12 @@ describe("proc", () => {
       );
 
       await eight;
+
       expect(ps.calls).toHaveLength(8);
+
       gate.dispatchEvent(new Event("open"));
       await runs;
+
       expect(ps.calls).toHaveLength(10);
     }
   );
@@ -351,6 +355,7 @@ describe(runPlan, () => {
     await runPlan(plan({ steps: [step("ovnfs", ["a"])] }));
     vi.stubEnv("TERN_WT_OVNFS", path.join(user.home, "missing"));
     await runPlan(plan({ steps: named.map((name) => step(name, [name])) }));
+
     expect(readFileSync(path.join(user.home, "args"), "utf-8")).toBe("a\n");
     expect(fakes.map((fake) => fake.calls)).toStrictEqual(
       named.map((name) => [[name]])
@@ -364,6 +369,7 @@ describe(runPlan, () => {
     const quoted = step("git", ["config", "--file", file, "x.y", "it's"]);
 
     await runPlan(plan({ background: [warm, quoted] }));
+
     expect(background()).toStrictEqual([
       [
         "sh",
@@ -371,7 +377,9 @@ describe(runPlan, () => {
         `(cd '${missing}' && '${PACKAGE}/bin/tern-wt' 'warm'); ('git' 'config' '--file' '${file}' 'x.y' 'it'\\''s')`,
       ],
     ]);
+
     await settle();
+
     expect(readFileSync(file, "utf-8")).toContain("\ty = it's\n");
   });
 });
@@ -400,7 +408,9 @@ describe(allDone, () => {
     await expect(
       Promise.race([failing, Promise.resolve("pending")])
     ).resolves.toBe("pending");
+
     gate.dispatchEvent(new Event("open"));
+
     await expect(failing).rejects.toThrow("first");
   });
 });
@@ -425,6 +435,7 @@ describe(detach, () => {
 describe("repo-ref", () => {
   it("names a repository with its owner, and keys it in lowercase", () => {
     const ref = { name: "Hello-World", owner: "OctoCat" };
+
     expect([nameWithOwner(ref), repoKey(ref)]).toStrictEqual([
       "OctoCat/Hello-World",
       "octocat/hello-world",

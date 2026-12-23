@@ -199,6 +199,7 @@ describe(gitProgram, () => {
 
     vi.stubEnv("DEVELOPER_DIR", user.home);
     await run(["git", "z"]);
+
     expect(gitReads()).toBeGreaterThan(reads);
   });
 });

@@ -19,12 +19,15 @@ describe("resolve", () => {
   it("gives the contract fixture, a home path as passed, and one read for each distinct folder", async () => {
     const app = path.join(path.dirname(repo.root), "app");
     await repo.git("clone", "-q", repo.root, app);
+
     await expect(repo.cli("resolve", app)).resolves.toMatchObject({
       json: contract("resolve", { repo: app }),
     });
+
     vi.stubEnv("HOME", path.dirname(app));
     spawned().length = 0;
     const run = await repo.cli("resolve", "~/app", "~", "~/app");
+
     expect(run.json).toStrictEqual({
       repos: [
         { dir: "~/app", name: "app", origin: null, owner: null, root: app },
@@ -37,6 +40,7 @@ describe("resolve", () => {
 
   it("gives a lowercase origin and keeps the letter case of the owner, and nothing without folders", async () => {
     await repo.git("remote", "add", "origin", "https://github.com/Me/App.git");
+
     await expect(repo.cli("resolve", repo.root)).resolves.toMatchObject({
       json: {
         repos: [
@@ -94,10 +98,13 @@ describe("repos, clone and new-repo", () => {
 
   it("gives the contract fixture for a user with no orgs", async () => {
     const gh = fakeGh({ stdout: "" });
+
     await expect(repo.cli("repos")).resolves.toMatchObject({
       json: contract("repos", {}),
     });
+
     const json = "--json nameWithOwner,isPrivate,description";
+
     expect(gh.calls).toStrictEqual([
       ["api", "user", "--jq", ".login"],
       ["org", "list"],
@@ -112,6 +119,7 @@ describe("repos, clone and new-repo", () => {
     const url = "https://github.com/me/aoyama";
     await repo.git("-C", local, "remote", "add", "origin", url);
     const run = await repo.cli("repos");
+
     expect(run.json).toStrictEqual({
       owners: ["me", "acme"],
       repos: [
@@ -141,6 +149,7 @@ describe("repos, clone and new-repo", () => {
         ? { stdout: "me" }
         : { status: 1, stderr: "no orgs\n", stdout: "ghost\n" };
     });
+
     await expect(repo.cli("repos")).resolves.toMatchObject({
       json: {
         owners: ["me"],
@@ -153,6 +162,7 @@ describe("repos, clone and new-repo", () => {
 
   it("fails with gh_failed when gh cannot read the login, and refuses a positional", async () => {
     const gh = fakeTool("gh", () => ({ status: 1, stderr: "logged out" }));
+
     await expect(repo.cli("repos")).resolves.toMatchObject(
       failed("gh_failed", "logged out")
     );
@@ -165,6 +175,7 @@ describe("repos, clone and new-repo", () => {
 
   it("clones into the clone root, and needs one owner and name", async () => {
     fakeTool("gh", () => ({}));
+
     await expect(repo.cli("clone", "me/app")).resolves.toMatchObject({
       json: { cloned: true, root: path.join(cloneRoot(), "me", "app") },
     });
@@ -200,6 +211,7 @@ describe("repos, clone and new-repo", () => {
 
   it("refuses a bad visibility and a taken path before it creates, and gives the gh error", async () => {
     const gh = fakeTool("gh", () => ({ status: 1, stderr: "name taken" }));
+
     await expect(
       repo.cli("new-repo", "me/app", "--visibility", "x")
     ).resolves.toMatchObject(
@@ -213,8 +225,10 @@ describe("repos, clone and new-repo", () => {
     await expect(
       repo.cli("new-repo", "me/app", "--visibility", "public")
     ).resolves.toMatchObject(failed("gh_failed", "name taken"));
+
     const taken = path.join(cloneRoot(), "me", "app");
     mkdirSync(taken, { recursive: true });
+
     await expect(
       repo.cli("new-repo", "me/app", "--visibility", "public")
     ).resolves.toMatchObject(

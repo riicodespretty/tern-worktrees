@@ -34,6 +34,7 @@ describe("create: relocation of a worktree elsewhere", () => {
       where(),
       "origin/feature/x"
     );
+
     await expect(create("--branch", "feature/x")).resolves.toMatchObject({
       json: { error: { code: "worktree_exists_elsewhere", existing: where() } },
     });
@@ -42,6 +43,7 @@ describe("create: relocation of a worktree elsewhere", () => {
   it("refuses a worktree elsewhere without --relocate, and moves it into the root with it", async () => {
     const old = await elsewhere();
     const refused = await create("--branch", "feature/x");
+
     expect(refused.json).toStrictEqual(
       contract("create-elsewhere", {
         branch: "feature/x",
@@ -69,6 +71,7 @@ describe("create: relocation of a worktree elsewhere", () => {
     }));
     const old = await elsewhere();
     const target = path.join(base, "repo", "feature-x");
+
     await expect(create("--branch", "feature/x")).resolves.toMatchObject({
       json: {
         error: { code: "worktree_exists_elsewhere", existing: old, target },
@@ -85,6 +88,7 @@ describe("create: relocation of a worktree elsewhere", () => {
 
   it("unlocks a locked worktree before the move", async () => {
     const old = await elsewhere("--lock");
+
     await expect(
       create("--branch", "feature/x", "--relocate")
     ).resolves.toMatchObject({
@@ -97,6 +101,7 @@ describe("create: relocation of a worktree elsewhere", () => {
   it("refuses a relocation onto an existing path and keeps the old worktree", async () => {
     const old = await elsewhere();
     mkdirSync(wt("feature-x"), { recursive: true });
+
     await expect(
       create("--branch", "feature/x", "--relocate")
     ).resolves.toMatchObject({
@@ -108,6 +113,7 @@ describe("create: relocation of a worktree elsewhere", () => {
   it("refuses a dangling symbolic link at the target path", async () => {
     mkdirSync(path.dirname(wt("feature-x")), { recursive: true });
     symlinkSync(path.join(repo.home, "gone", "missing"), wt("feature-x"));
+
     await expect(create("--branch", "feature/x")).resolves.toMatchObject({
       json: { error: { code: "path_conflict", path: wt("feature-x") } },
     });
@@ -118,15 +124,20 @@ describe("create: relocation of a worktree elsewhere", () => {
     const unmounted = await outside("main", "-b", "feature/b");
     rmSync(unmounted, { force: true, recursive: true });
     rmSync(old, { force: true, recursive: true });
+
     await expect(create("--branch", "feature/x")).resolves.toMatchObject({
       json: { status: "created" },
     });
+
     rmSync(wt("feature-x"), { force: true, recursive: true });
+
     await expect(create("--branch", "feature/x")).resolves.toMatchObject({
       json: { status: "created" },
     });
     await expect(head(wt("feature-x"))).resolves.toBe("feature/x");
+
     const records = await listed();
+
     expect({
       old: records.includes(old),
       unmounted: records.includes(`worktree ${unmounted}\n`),

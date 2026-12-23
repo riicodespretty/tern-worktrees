@@ -40,6 +40,7 @@ describe("ovnfs reads", () => {
   ])("refuses the list %s", async (stdout, message) => {
     ovnfsAnswering(stdout);
     const listing = listCheckouts("ovnfs");
+
     await expect(listing).rejects.toThrow(message);
     await expect(listing).rejects.toHaveProperty("code", "ovnfs_failed");
   });
@@ -50,6 +51,7 @@ describe("ovnfs reads", () => {
     writeFileSync(path.join(bin, "ovnfs"), "", { mode: 0o755 });
     vi.stubEnv("TERN_WT_OVNFS", "");
     vi.stubEnv("PATH", bin);
+
     expect(findOvnfs()).toBe(path.join(bin, "ovnfs"));
   });
 
@@ -67,6 +69,7 @@ describe("ovnfs reads", () => {
     ];
 
     const ovnfs = ovnfsAnswering(JSON.stringify({ checkouts }));
+
     await expect(listCheckouts("ovnfs")).resolves.toStrictEqual([valid]);
     expect(ovnfs.calls).toStrictEqual([["ls", "--json"]]);
   });
@@ -115,7 +118,9 @@ describe("ovnfs reads", () => {
         ["new", reads.root, "--name", "repo-z", "--rev", "c0"],
       ],
     ]);
+
     fakeTool("ovnfs", () => ({ status: 1, stderr: "exists" }));
+
     await expect(
       openCheckoutThen("ovnfs", reads.root, "repo-z", "c0", async () => {})
     ).rejects.toMatchObject({ code: "ovnfs_failed" });
@@ -125,6 +130,7 @@ describe("ovnfs reads", () => {
     "refuses the status %s",
     async (stdout) => {
       ovnfsAnswering(stdout);
+
       await expect(checkoutMount("ovnfs")).rejects.toStrictEqual(
         new CliError("ovnfs_failed", "ovnfs status --json printed no mount")
       );
@@ -133,8 +139,11 @@ describe("ovnfs reads", () => {
 
   it("follows the source of each checkout to the end of the list", () => {
     const all = [entry("a", "/m/b/x"), entry("b", "/r")];
+
     expect(sourceDirOf(all, "/m/a/src")).toBe("/r");
+
     const loop = [entry("a", "/m/b/x"), entry("b", "/m/a/y"), entry("c", "/r")];
+
     expect(sourceDirOf(loop, "/m/a/z")).toBe("/m/a/y");
   });
 
@@ -164,7 +173,9 @@ describe("ovnfs reads", () => {
     await expect(checkoutsByBranch([managed], repo)).resolves.toStrictEqual(
       new Map([["feature", { ...managed, branch: "feature" }]])
     );
+
     await reads.git("-C", checkout, "switch", "-q", "--detach");
+
     await expect(checkoutsByBranch([managed], repo)).resolves.toStrictEqual(
       new Map()
     );
@@ -172,6 +183,7 @@ describe("ovnfs reads", () => {
 
   it("refuses a new checkout when ovnfs prints no path", async () => {
     ovnfsAnswering("\n");
+
     await expect(
       openCheckoutThen("ovnfs", reads.root, "repo-z", "main", async () => {})
     ).rejects.toStrictEqual(

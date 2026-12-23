@@ -56,10 +56,12 @@ describe(finishLeft, () => {
   it("fast-forwards its own branch to the start, keeps one with own commits with a warning, and runs the step for a new name", async () => {
     await repo.git("commit", "-q", "--allow-empty", "-m", "ahead");
     await leave();
+
     await expect(
       finishLeft(repo.root, left(), place, step)
     ).resolves.toStrictEqual([]);
     await expect(at("rev-parse", "HEAD")).resolves.toBe(await tipOf("main"));
+
     await repo.git("switch", "-q", "-c", "side");
     await repo.git("commit", "-q", "--allow-empty", "-m", "own");
     await repo.git("switch", "-q", "main");
@@ -68,13 +70,16 @@ describe(finishLeft, () => {
     const tip = await at("rev-parse", "HEAD");
     await repo.git("commit", "-q", "--allow-empty", "-m", "apart");
     await leave();
+
     await expect(
       finishLeft(repo.root, left(), place, step)
     ).resolves.toStrictEqual([
       `branch feature not moved to main: its tip ${tip} has commits that main does not hold`,
     ]);
+
     await leave();
     await finishLeft(repo.root, left(), { ...place, isNew: true }, step);
+
     await expect(at("branch", "--list", "feature")).resolves.toBe("");
     expect(steps).toStrictEqual([left()]);
   });
@@ -82,6 +87,7 @@ describe(finishLeft, () => {
   it("refuses a left checkout with a commit that only it holds, and keeps it", async () => {
     await leave();
     await repo.git("-C", left(), "commit", "-q", "--allow-empty", "-m", "own");
+
     await expect(
       finishLeft(repo.root, left(), place, step)
     ).rejects.toMatchObject({
@@ -93,11 +99,14 @@ describe(finishLeft, () => {
 
   it("runs only the step for a branch with its own fetch, and for a name that the checkout lacks", async () => {
     await leave();
+
     await expect(
       finishLeft(repo.root, left(), { ...place, ownFetch: true }, step)
     ).resolves.toStrictEqual([]);
+
     await leave();
     await repo.git("-C", left(), "branch", "-D", "stepped");
+
     await expect(
       finishLeft(repo.root, left(), { ...place, branch: "other" }, step)
     ).resolves.toStrictEqual([]);
@@ -108,6 +117,7 @@ describe(finishLeft, () => {
     await repo.git("update-ref", "refs/remotes/origin/feature", "HEAD");
     await leave();
     failGit((args) => args.includes("--no-tags"), "fetch broke");
+
     await expect(
       finishLeft(repo.root, left(), { ...place, start: "origin/feature" }, step)
     ).rejects.toStrictEqual(new CliError("git_failed", "fetch broke"));
@@ -148,7 +158,9 @@ describe(finishLeft, () => {
       "main:refs/heads/main"
     );
     await finishLeft(repo.root, left(), place, step);
+
     await expect(at("rev-parse", "refs/heads/main")).resolves.toBe(base);
+
     const ref = "refs/remotes/origin/feature";
     await repo.git("update-ref", ref, "HEAD");
     await leave();
@@ -158,6 +170,7 @@ describe(finishLeft, () => {
       { ...place, start: "origin/feature" },
       step
     );
+
     await expect(at("rev-parse", ref)).resolves.toBe(base);
   });
 
@@ -177,6 +190,7 @@ describe(finishLeft, () => {
     const only = await at("rev-parse", "HEAD");
     await repo.git("-C", left(), "update-ref", ref, only);
     await repo.git("-C", left(), "switch", "-q", "--detach", "HEAD~");
+
     await expect(
       finishLeft(repo.root, left(), { ...place, start: "origin/feature" }, step)
     ).rejects.toThrow(
@@ -185,11 +199,14 @@ describe(finishLeft, () => {
         "u"
       )
     );
+
     await repo.git("-C", left(), "update-ref", ref, "HEAD");
     await repo.git("-C", left(), "branch", "-f", "feature", "HEAD");
+
     await expect(
       finishLeft(repo.root, left(), { ...place, start: "origin/feature" }, step)
     ).resolves.toStrictEqual([]);
+
     const forced = await repo.git("commit-tree", "HEAD^{tree}", "-m", "forced");
     await repo.git("update-ref", ref, forced.trim());
     await leave();
@@ -199,6 +216,7 @@ describe(finishLeft, () => {
       { ...place, start: "origin/feature" },
       step
     );
+
     await expect(at("rev-parse", ref)).resolves.toBe(forced.trim());
   });
 
@@ -207,19 +225,24 @@ describe(finishLeft, () => {
     const start = { ...place, start: "origin/feature" };
     await repo.git("update-ref", ref, "HEAD");
     await leave();
+
     await expect(
       finishLeft(repo.root, left(), start, step)
     ).resolves.toStrictEqual([]);
     await expect(at("rev-parse", ref)).resolves.toBe(await tipOf(ref));
+
     await repo.git("-C", left(), "remote", "add", "origin", repo.root);
     await repo.git("commit", "-q", "--allow-empty", "-m", "ahead");
     await repo.git("update-ref", ref, "HEAD");
     await leave();
+
     await expect(
       finishLeft(repo.root, left(), start, step)
     ).resolves.toStrictEqual([]);
+
     await leave();
     failGit((args) => args.includes(`+${ref}:${ref}`), "fetch broke");
+
     await expect(
       finishLeft(repo.root, left(), start, step)
     ).rejects.toMatchObject({
@@ -233,6 +256,7 @@ describe(finishLeft, () => {
     await expect(
       openCheckoutThen("ovnfs", repo.root, "repo-x", "main", failing)
     ).rejects.toStrictEqual(new TypeError("broken step"));
+
     const ovnfs = fakeOvnfs(repo);
 
     await expect(

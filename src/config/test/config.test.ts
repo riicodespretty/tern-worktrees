@@ -86,6 +86,7 @@ describe(loadConfig, () => {
     const config = loadConfig();
     config.hotkeys.new.push("x");
     config.issueBranch.fixLabels.push("x");
+
     expect(loadConfig()).toStrictEqual({
       ...DEFAULTS,
       cloneRoot: path.join(user.home, "Developer"),
@@ -117,6 +118,7 @@ describe(loadConfig, () => {
     ],
   ])("reads %j", (value, expected) => {
     user.config(value);
+
     expect(JSON.stringify(loadConfig())).toBe(
       JSON.stringify({
         ...DEFAULTS,
@@ -188,6 +190,7 @@ describe(loadConfig, () => {
   it("rejects a file that it cannot read", () => {
     writeFileSync(file(), "{}");
     chmodSync(file(), 0o000);
+
     expect(failure()).toStrictEqual([
       "config_invalid",
       expect.stringContaining(`${file()}: (root): cannot read: Error: EACCES`),
@@ -202,6 +205,7 @@ describe(loadConfig, () => {
     const config = loadConfig();
     const ref = { name: "APP", owner: "me" };
     const other = { name: "x", owner: "me" };
+
     expect([
       setupCommands(config, ref),
       setupCommands(config, other),
@@ -218,12 +222,15 @@ describe("paths", () => {
   it("reads an empty env var as unset, and HOME at call time", () => {
     vi.stubEnv("X_SET", "v");
     vi.stubEnv("X_EMPTY", "");
+
     expect([envVar("X_SET"), envVar("X_EMPTY"), userHome()]).toStrictEqual([
       "v",
       undefined,
       user.home,
     ]);
+
     vi.stubEnv("HOME", "");
+
     expect(userHome()).toBe(homedir());
   });
 
@@ -284,6 +291,7 @@ describe("paths", () => {
     mkdirSync(path.join(real, "a"), { recursive: true });
     symlinkSync(real, path.join(user.home, "link"));
     const link = path.join(user.home, "link");
+
     expect(realpathOfExistingPart(path.join(link, "a", "new", "x"))).toBe(
       path.join(realpathOfExistingPart(real), "a", "new", "x")
     );
@@ -300,8 +308,11 @@ describe("paths", () => {
     const home = path.join(user.home, "fresh", "tern-wt");
     vi.stubEnv("TERN_WT_HOME", home);
     makeTernWtHome(`${home}-other/x`);
+
     expect(existsSync(path.dirname(home))).toBeFalsy();
+
     makeTernWtHome(path.join(home, "worktrees", "x"));
+
     expect([
       statSync(home).mode.toString(8).slice(-3),
       existsSync(path.join(home, "worktrees")),
@@ -310,6 +321,7 @@ describe("paths", () => {
 
   it("names the worktree path, its slug and its conflict", () => {
     const root = { dir: "/wt", omp: false };
+
     expect([slug("a/b/c"), worktreePath(root, "app", "fix/x")]).toStrictEqual([
       "a-b-c",
       "/wt/app/fix-x",
@@ -339,6 +351,7 @@ describe("paths", () => {
   it("owns a worktree through a link of the root", () => {
     mkdirSync(path.join(user.home, "real", "app", "fx"), { recursive: true });
     symlinkSync(path.join(user.home, "real"), path.join(user.home, "link"));
+
     expect(
       worktreeOwner(
         { dir: path.join(user.home, "link"), omp: true },
@@ -451,6 +464,7 @@ describe(ompRootDir, () => {
     "on %s with %j and ~/%s, uses ~/%s/wt",
     (platform, env, onDisk, dir) => {
       onPlatform(platform);
+
       expect(
         rootWith(null, `XDG_DATA_HOME=$H/xdg;${env}`, onDisk && `$H/${onDisk}`)
       ).toBe(at(`$H/${dir}/wt`));
@@ -470,13 +484,17 @@ describe(worktreeRoot, () => {
       dir: path.join(user.home, "tern-wt", "worktrees"),
       omp: false,
     });
+
     vi.stubEnv("TERN_WT_HOME", "");
+
     await expect(worktreeRoot()).resolves.toStrictEqual({
       dir: "/omp-base",
       omp: true,
     });
+
     vi.stubEnv("TERN_WT_OMP", path.join(user.home, "missing"));
     vi.stubEnv("PATH", "");
+
     await expect(worktreeRoot()).resolves.toStrictEqual({
       dir: path.join(user.home, ".tern-wt", "worktrees"),
       omp: false,
@@ -492,6 +510,7 @@ describe(worktreeRoot, () => {
   ])("fails omp_failed when omp answers %j", async (answer, warning) => {
     fakeTool("omp", () => answer);
     vi.stubEnv("TERN_WT_HOME", "");
+
     await expect(worktreeRoot()).rejects.toStrictEqual(
       new CliError("omp_failed", `${warning}; the omp worktree root is unknown`)
     );

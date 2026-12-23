@@ -55,6 +55,7 @@ describe("the layout of a submodule", () => {
 
   it("gives no main checkout in a submodule folder", async () => {
     const sub = path.join(repo.root, "sub");
+
     await expect(
       Promise.all([repoRoot(sub), checkoutAt(sub)])
     ).resolves.toStrictEqual([null, null]);
@@ -62,16 +63,21 @@ describe("the layout of a submodule", () => {
 
   it("lists the gitlinks and the submodules, and tells which recorded commit a ref holds", async () => {
     const sub = path.join(repo.root, "sub");
+
     await expect(gitlinks(repo.root)).resolves.toStrictEqual(["sub"]);
     await expect(submodules(repo.root)).resolves.toStrictEqual(["sub"]);
+
     const head = await repo.git("-C", sub, "rev-parse", "HEAD");
     const recorded = head.trim();
+
     await expect(
       recordedSubmoduleCommit(repo.root, "HEAD", "sub")
     ).resolves.toBe(recorded);
+
     await repo.git("-C", sub, "commit", "-q", "--allow-empty", "-m", "lost");
     await repo.git("commit", "-q", "-am", "record lost");
     await repo.git("-C", sub, "reset", "-q", "--hard", "HEAD~1");
+
     await expect(
       recordedSubmoduleCommit(repo.root, "HEAD", "sub")
     ).resolves.toBeNull();
@@ -89,6 +95,7 @@ describe("the layout of a submodule", () => {
       ],
       { cwd: repo.root }
     );
+
     await expect(gitlinks(repo.root)).rejects.toStrictEqual(
       new CliError(
         "git_failed",
@@ -100,6 +107,7 @@ describe("the layout of a submodule", () => {
   it("initializes the submodules of a worktree and repairs the .git files that point nowhere", async () => {
     const wt = path.join(path.dirname(repo.root), "wt");
     await repo.git("worktree", "add", "-q", "-b", "wt", wt);
+
     await expect(updateSubmodules(repo.root, wt)).resolves.toStrictEqual([]);
     expect(existsSync(path.join(wt, "sub", "lib.txt"))).toBeTruthy();
 
@@ -115,6 +123,7 @@ describe("the layout of a submodule", () => {
       path.join(other, ".gitmodules"),
       '[submodule "valid"]\n\tpath = valid\n[submodule "gone"]\n\tpath = gone\n\turl = decoy\n'
     );
+
     await expect(updateSubmodules(repo.root, other)).resolves.toStrictEqual([]);
     expect(existsSync(path.join(other, "sub", "lib.txt"))).toBeTruthy();
     expect(
@@ -127,10 +136,13 @@ describe("the layout of a submodule", () => {
     await repo.git("worktree", "add", "-q", "-b", "wt", wt);
     write(path.join(wt, "sub", ".git"), "gitdir: ../nowhere\n");
     failGit((args) => args.includes("update"), "boom");
+
     await expect(updateSubmodules(repo.root, wt)).resolves.toStrictEqual([
       "submodule update failed: boom",
     ]);
+
     const copied = path.join(repo.root, ".git", "worktrees", "wt", "modules");
+
     expect(existsSync(path.join(copied, "sub", "HEAD"))).toBeTruthy();
     expect(existsSync(path.join(wt, "sub", ".git"))).toBeFalsy();
   });
@@ -141,6 +153,7 @@ describe("the layout of a submodule", () => {
     await repo.git("worktree", "add", "-q", "-b", "wt", wt);
     write(path.join(wt, "sub", ".git"), "gitdir: ../nowhere\n");
     failGit((args) => args.includes("update"), " boom \n");
+
     await expect(updateSubmodules(sub, wt)).resolves.toStrictEqual([
       `submodule repair failed: ENOENT: no such file or directory, lstat '${path.join(sub, ".git", "modules")}'`,
       "submodule update failed: boom",
@@ -228,6 +241,7 @@ describe("worktree reads", () => {
     await repo.git(...add, "-b", "a", path.join(base, "a"));
     await repo.git(...add, "--detach", path.join(base, ".pool", "repo"));
     const listed = await worktrees(repo.root, base);
+
     expect(
       listed.map((worktree) => [worktree.path, worktree.branch])
     ).toStrictEqual([
@@ -244,19 +258,24 @@ describe("worktree reads", () => {
   it("gives the branch and the changes with one git status, and counts without submodules when git fails", async () => {
     write(path.join(repo.root, "new.txt"));
     write(path.join(repo.root, "README.md"), "changed\n");
+
     await expect(worktreeStatus(repo.root)).resolves.toStrictEqual({
       branch: "main",
       count: 2,
       error: null,
     });
     expect(gitCalls()).toHaveLength(1);
+
     failGit((args) => args.includes("--ignore-submodules=none"), " broke \n");
+
     await expect(worktreeStatus(repo.root)).resolves.toStrictEqual({
       branch: "main",
       count: 2,
       error: "broke",
     });
+
     failGit((args) => args.includes("status"), "all broke");
+
     await expect(worktreeStatus(repo.root)).resolves.toStrictEqual({
       branch: "main",
       count: 0,
@@ -267,6 +286,7 @@ describe("worktree reads", () => {
   it("lists the changed and untracked files although the config hides untracked files", async () => {
     await repo.git("config", "status.showUntrackedFiles", "no");
     write(path.join(repo.root, "dir", "new.txt"));
+
     await expect(dirtyFiles(repo.root)).resolves.toStrictEqual([
       "?? dir/new.txt",
     ]);
@@ -298,6 +318,7 @@ describe("worktree reads", () => {
     symlinkSync("a.txt", path.join(repo.root, "build", "link"));
     execFileSync("/usr/bin/mkfifo", [path.join(repo.root, "build", "fifo")]);
     const entries = await ignoredEntries(repo.root, ["node_modules"]);
+
     expect(entries.toSorted()).toStrictEqual([
       "build/a.txt",
       "build/link",
@@ -328,6 +349,7 @@ describe("worktree reads", () => {
       onTestFinished(() => {
         chmodSync(path.join(repo.root, "build"), 0o755);
       });
+
       await expect(ignoredEntries(repo.root, [])).resolves.toStrictEqual([
         "build/",
       ]);

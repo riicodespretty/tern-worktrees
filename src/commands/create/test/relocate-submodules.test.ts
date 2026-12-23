@@ -93,6 +93,7 @@ describe("create: relocation of a worktree with submodules", () => {
     await repo.git("config", "status.showUntrackedFiles", "no");
     writeFileSync(path.join(old, "notes.txt"), "x\n");
     await expectKept(old, ["?? notes.txt"]);
+
     expect(existsSync(path.join(old, "notes.txt"))).toBeTruthy();
   });
 
@@ -224,6 +225,7 @@ describe("create: relocation of a worktree with submodules", () => {
     const commit = await repo.git("-C", sub, "rev-parse", "--short", "HEAD");
     await repo.git("-C", old, "commit", "-q", "-am", "bump sub");
     await expectKept(old, [`sub: unpushed ${commit.trim()}`]);
+
     await expect(
       repo.git("-C", sub, "rev-parse", "--short", "HEAD")
     ).resolves.toBe(commit);
@@ -234,6 +236,7 @@ describe("create: relocation of a worktree with submodules", () => {
     await repo.git("worktree", "lock", "--reason", "on usb", old);
     writeFileSync(path.join(old, "junk.txt"), "x\n");
     await expectKept(old, ["?? junk.txt"]);
+
     await expect(listed()).resolves.toContain("locked on usb");
   });
 
@@ -247,6 +250,7 @@ describe("create: relocation of a worktree with submodules", () => {
     const { json } = await relocate();
 
     chmodSync(env, 0o600);
+
     expect(json).toMatchObject({
       error: { code: "git_failed", staging: stagingDir() },
     });
@@ -254,6 +258,7 @@ describe("create: relocation of a worktree with submodules", () => {
       `; the carried files stay in ${stagingDir()}`
     );
     await expect(head(old)).resolves.toBe("feature/s");
+
     const records = await listed();
 
     expect({
@@ -265,6 +270,7 @@ describe("create: relocation of a worktree with submodules", () => {
 
   it("recreates a clean worktree that git refuses to move, with its submodules", async () => {
     const old = submoduleWorktree();
+
     await expect(relocate()).resolves.toMatchObject({
       json: { carried: [], status: "relocated", warnings: [SUBMODULE_REFUSED] },
     });
@@ -280,6 +286,7 @@ describe("create: relocation of a worktree with submodules", () => {
   it("initializes the submodules of a worktree that git moves", async () => {
     await branchOnly();
     await outside("feature/s");
+
     await expect(relocate()).resolves.toMatchObject({
       json: { carried: [], status: "relocated", warnings: [] },
     });
@@ -341,6 +348,7 @@ describe("create: relocation of a worktree with submodules", () => {
     const old = submoduleWorktree();
     await repo.git("-C", old, "submodule", "deinit", "-q", "--force", "sub");
     writeFileSync(path.join(old, "sub", "notes.md"), "notes\n");
+
     await expect(relocate()).resolves.toMatchObject({
       json: {
         error: {
@@ -364,6 +372,7 @@ describe("create: relocation of a worktree with submodules", () => {
     const old = submoduleWorktree();
     await repo.git("init", "-q", path.join(old, "vendor-repo"));
     writeFileSync(path.join(old, "vendor-repo", "notes.md"), "notes\n");
+
     await expect(relocate()).resolves.toMatchObject({
       json: { carried: ["vendor-repo/"], status: "relocated" },
     });

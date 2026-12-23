@@ -38,9 +38,13 @@ describe(useRepo, () => {
 
   it.each([1, 2])("gives test %i its own copy", async () => {
     expect(seen).not.toContain(repo.root);
+
     seen.push(repo.root);
+
     expect(existsSync(path.join(repo.root, "new.txt"))).toBeFalsy();
+
     writeFileSync(path.join(repo.root, "new.txt"), "x");
+
     await expect(repo.git("status", "--porcelain")).resolves.toBe(
       "?? new.txt\n"
     );
@@ -125,11 +129,14 @@ describe(useHome, () => {
 
   it.each([1, 2])("gives test %i its own home with no repository", () => {
     expect(seen).not.toContain(home.home);
+
     seen.push(home.home);
+
     expect(readdirSync(path.dirname(home.home))).toStrictEqual(["home"]);
     expect(
       [process.env.HOME, process.env.TERN_PLUGIN_DATA].map(String)
     ).toStrictEqual([home.home, path.join(home.home, "plugin-data")]);
+
     home.config({ teardown: "worktree" });
   });
 

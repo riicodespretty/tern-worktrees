@@ -160,6 +160,7 @@ describe("warm", () => {
     rmSync(ternWt(), { recursive: true });
     await repo.git("commit", "-q", "--allow-empty", "-m", "local");
     await warm();
+
     await expect(headOf(pool())).resolves.toBe(
       await headOf(repo.root, "origin/HEAD")
     );
@@ -253,12 +254,15 @@ describe("warm", () => {
 
   it("fails with the error of its own failed add, unlocks nothing, and the next warm adds the pool without --force", async () => {
     failGit((args) => args.includes("add"), "fatal: no space\n");
+
     await expect(warm()).resolves.toMatchObject({
       code: 1,
       json: { error: { code: "git_failed", message: "fatal: no space" } },
     });
     expect(gitCalls("unlock")).toStrictEqual([]);
+
     harnessState.gitFails.length = 0;
+
     await expect(warm()).resolves.toMatchObject({
       json: { reason: "created", warmed: pool() },
     });
@@ -308,6 +312,7 @@ describe("warm", () => {
     await warm();
     rmSync(pool(), { recursive: true });
     harnessState.spawned.length = 0;
+
     await expect(warm()).resolves.toMatchObject({
       json: { reason: "created", warmed: pool() },
     });
@@ -354,6 +359,7 @@ describe("warm", () => {
       }
 
       change();
+
       await expect(warm()).resolves.toMatchObject({
         json: { reason, warmed: null },
       });
@@ -378,7 +384,9 @@ describe("warm without origin", () => {
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
       json: { reason: "created" },
     });
+
     const dir = path.join(repo.home, "tern-wt", "worktrees", ".pool", "repo");
+
     await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
       await repo.git("rev-parse", "HEAD")
     );

@@ -147,6 +147,7 @@ describe("bin/tern-wt launcher", () => {
       const bun = fakeBun(".vite-plus/bin", marker);
       fakeBun(".bun/bin", marker);
       fakeBun(".local/share/mise/shims", marker);
+
       await expect(withoutBun(marker)).resolves.toStrictEqual({
         path: fallbackPath(),
         ran: bun,
@@ -160,6 +161,7 @@ describe("bin/tern-wt launcher", () => {
         const marker = path.join(newHome(), "ran");
         const bun = fakeBun(".bun/bin", marker);
         fakeBun(".local/share/mise/shims", marker);
+
         await expect(withoutBun(marker)).resolves.toStrictEqual({
           path: fallbackPath(),
           ran: bun,
@@ -173,6 +175,7 @@ describe("bin/tern-wt launcher", () => {
       async () => {
         const marker = path.join(newHome(), "ran");
         const shim = fakeBun(".local/share/mise/shims", marker);
+
         await expect(withoutBun(marker)).resolves.toStrictEqual({
           path: fallbackPath(),
           ran: shim,

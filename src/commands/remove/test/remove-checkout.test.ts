@@ -55,6 +55,7 @@ describe("remove of a checkout", () => {
 
   it("runs ovnfs rm --force <name> for a branch that only the checkout has, with one fetch and no main checkout probe", async () => {
     const ovnfs = fakeOvnfs(repo);
+
     await expect(remove(checkout())).resolves.toStrictEqual(result());
 
     expect({
@@ -81,6 +82,7 @@ describe("remove of a checkout", () => {
       repo.config({ teardown });
       await repo.git("branch", "feature");
       fakeOvnfs(repo);
+
       await expect(remove(checkout())).resolves.toStrictEqual(result(over));
       await expect(hasBranch()).resolves.toBe(kept);
       expect(ancestors()).toHaveLength(holdChecks);
@@ -91,6 +93,7 @@ describe("remove of a checkout", () => {
     await repo.git("branch", "feature");
     await repo.git("-C", checkout(), "remote", "add", "origin", repo.root);
     const ovnfs = fakeOvnfs(repo);
+
     await expect(remove(checkout(), "--force")).resolves.toStrictEqual(
       result()
     );
@@ -153,6 +156,7 @@ describe("remove of a checkout", () => {
     await repo.git("branch", "feature");
     fakeOvnfs(repo);
     await repo.git("-C", checkout(), "checkout", "-q", "--detach");
+
     await expect(remove(checkout())).resolves.toStrictEqual(
       result({ branch: null, branchDeleted: false })
     );
@@ -164,6 +168,7 @@ describe("remove of a checkout", () => {
 
   it("gives the result of a dry run with no fetch and no ovnfs rm", async () => {
     const ovnfs = fakeOvnfs(repo);
+
     await expect(remove(checkout(), "--dry-run")).resolves.toStrictEqual(
       result({ branchDeleted: false, dryRun: true })
     );
@@ -180,6 +185,7 @@ describe("remove of a checkout", () => {
     "gives ovnfs_failed when ovnfs %s fails, and keeps the checkout",
     async (verb, kept) => {
       fakeOvnfs(repo, verb);
+
       await expect(remove(checkout())).resolves.toStrictEqual({
         error: { code: "ovnfs_failed", message: `fake ovnfs: ${verb} failed` },
       });
@@ -274,6 +280,7 @@ describe("remove of a checkout", () => {
       await open();
       await repo.git("commit", "-q", "--allow-empty", "-m", "main only");
       await repo.git("branch", "feature/x", "HEAD");
+
       await expect(remove(worktree())).resolves.toStrictEqual(
         contract("remove-checkout-not-held", {
           repo: repo.root,
@@ -322,10 +329,13 @@ describe("remove of a checkout", () => {
   it("starts no ovnfs process when the options file says linked", async () => {
     repo.config({ checkout: "linked" });
     const ovnfs = fakeOvnfs(repo);
+
     await expect(remove(checkout())).resolves.toMatchObject({
       error: { code: "not_managed" },
     });
+
     rmSync(checkout(), { force: true, recursive: true });
+
     expect(ovnfs.calls).toStrictEqual([]);
   });
 });

@@ -111,11 +111,14 @@ describe(holdCheckout, () => {
         hold(async () => await Promise.resolve(1))
       ).rejects.toStrictEqual(conflict(`the tern-wt process ${process.pid}`));
     });
+
     await expect(
       hold(async () => await Promise.reject(new Error("x")))
     ).rejects.toThrow("x");
     expect(readdirSync(locks())).toStrictEqual([]);
+
     write("99\nS");
+
     await expect(
       hold(async () => await Promise.resolve(1))
     ).rejects.toStrictEqual(conflict("the tern-wt process 99"));
@@ -127,6 +130,7 @@ describe(holdCheckout, () => {
     onceBefore("link", lock(), () => {
       throw Object.assign(new Error("no access"), { code: "EACCES" });
     });
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "no access"
     );
@@ -138,8 +142,11 @@ describe(holdCheckout, () => {
     onceBefore("rm", lock(), () => {
       rmSync(lock());
     });
+
     await expect(hold(async () => await Promise.resolve(1))).resolves.toBe(1);
+
     write("99\n");
+
     await expect(hold(async () => await Promise.resolve(2))).resolves.toBe(2);
     expect(ps.calls[0]).toStrictEqual([
       "-o",
@@ -152,18 +159,23 @@ describe(holdCheckout, () => {
   it("takes a stale lock, and one that goes away while it reads or moves it", async () => {
     useClock({ 99: "S" });
     write("99\nOLD");
+
     await expect(hold(async () => await Promise.resolve("held"))).resolves.toBe(
       "held"
     );
+
     write("99\nOLD");
     onceBefore("read", lock(), () => {
       rmSync(lock());
     });
+
     await expect(hold(async () => await Promise.resolve(2))).resolves.toBe(2);
+
     write("99\nOLD");
     onceBefore("rename", lock(), () => {
       rmSync(lock());
     });
+
     await expect(hold(async () => await Promise.resolve(3))).resolves.toBe(3);
     expect(readdirSync(locks())).toStrictEqual([]);
   });
@@ -207,6 +219,7 @@ describe(holdCheckout, () => {
       },
       call === "link" ? 1 : 0
     );
+
     await expect(
       hold(async () => await Promise.resolve(1))
     ).rejects.toStrictEqual(conflict(holder));
@@ -218,8 +231,11 @@ describe(holdCheckout, () => {
       writeFileSync(lock(), "98\nR");
       await Promise.resolve();
     });
+
     expect(readFileSync(lock(), "utf-8")).toBe("98\nR");
+
     rmSync(lock());
+
     await expect(
       hold(async () => {
         rmSync(lock());
@@ -230,10 +246,13 @@ describe(holdCheckout, () => {
 
   it("throws the errors of the file system other than a missing or an existing lock", async () => {
     mkdirSync(lock(), { recursive: true });
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "EISDIR"
     );
+
     rmSync(lock(), { recursive: true });
+
     await expect(
       hold(async () => {
         rmSync(lock());
@@ -241,6 +260,7 @@ describe(holdCheckout, () => {
         await Promise.resolve();
       })
     ).rejects.toThrow("EISDIR");
+
     rmSync(lock(), { recursive: true });
     useClock({ 99: "S" });
     write("99\nOLD");
@@ -256,11 +276,14 @@ describe(holdCheckout, () => {
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "EACCES"
     );
+
     chmodSync(locks(), 0o500);
     rmSync(lock(), { force: true });
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "EACCES"
     );
+
     chmodSync(locks(), 0o700);
   });
 
@@ -312,6 +335,7 @@ describe(holdCheckout, () => {
     const home = path.join(repo.home, "tern-wt");
     spoil(home);
     const folder = process.env.TERN_WT_HOME ?? "";
+
     await expect(
       hold(async () => await Promise.resolve(1))
     ).rejects.toStrictEqual(
@@ -327,6 +351,7 @@ describe(holdCheckout, () => {
     "refuses a tern-wt folder of another owner",
     async () => {
       vi.stubEnv("TERN_WT_HOME", "/usr");
+
       await expect(
         hold(async () => await Promise.resolve(1))
       ).rejects.toMatchObject({
@@ -340,24 +365,30 @@ describe(holdCheckout, () => {
     const fresh = path.join(repo.home, "a", "b");
     vi.stubEnv("TERN_WT_HOME", fresh);
     await hold(async () => await Promise.resolve(1));
+
     expect(
       [fresh, path.join(fresh, "locks")].map((dir) =>
         statSync(dir).mode.toString(8).slice(-3)
       )
     ).toStrictEqual(["700", "700"]);
+
     const linked = path.join(repo.home, "linked");
     symlinkSync(fresh, linked);
     vi.stubEnv("TERN_WT_HOME", linked);
     await hold(async () => {
       expect(readdirSync(path.join(fresh, "locks"))).toContain("repo-b.lock");
+
       await Promise.resolve();
     });
     vi.stubEnv("TERN_WT_HOME", undefined);
     await hold(async () => await Promise.resolve(1));
+
     expect(
       statSync(path.join(repo.home, ".tern-wt", "locks")).isDirectory()
     ).toBeTruthy();
+
     vi.stubEnv("TERN_WT_HOME", path.join(repo.home, "x".repeat(300)));
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "ENAMETOOLONG"
     );
