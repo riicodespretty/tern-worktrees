@@ -88,9 +88,9 @@ Tern loads a linked plugin again on each change of a file in its folder, also in
 
 ## Dependencies
 
-Each week, Dependabot opens pull requests into `develop` for new versions of the npm packages and the GitHub Actions. It skips a version from the last 3 days. GitHub reads `.github/dependabot.yml` only from `main`, so a change of that file has no effect before the next release.
+Each week, Dependabot opens pull requests into `develop` for new versions of the npm packages and the GitHub Actions. It skips a version from the last 3 days, but it does not examine the age of the indirect packages that an update adds. GitHub reads `.github/dependabot.yml` only from `main`, so a change of that file has no effect before the next release.
 
-- A `vite-plus` pull request fails in `test/ci/toolchain.test.ts` until you complete it, because Dependabot cannot change the `vite` alias and the `overrides`. On its branch, run `bun install` and `vp test run test/ci/toolchain.test.ts`. The output shows the correct version of each entry. Write these versions in `package.json`, run `bun install` again and push the result. Do not run `vp migrate`, because it removes `oxlint`, `oxfmt` and `oxlint-tsgolint` from `package.json`.
+- A `vite-plus` pull request fails in CI until you complete it, because Dependabot cannot change the `vite` alias and the `overrides`. On its branch, run `bun install` and `vp test run test/ci/toolchain.test.ts`. The output shows the correct version of each entry. Write these versions in `package.json`, run `bun install` again and push the result. Do not run `vp migrate`, because it removes `oxlint`, `oxfmt` and `oxlint-tsgolint` from `package.json`.
 - Dependabot ignores `vitest`, `@vitest/coverage-v8`, `oxlint` and `oxfmt`, because they change with `vite-plus`. It ignores `@vvago/vale`, because each version needs a new patch.
 - GitHub does not read `bun.lock`, so it gives no alert for an indirect package. `bun audit` shows these advisories. `bun audit fix` changes a package only when one permitted version corrects all its advisories. For a package that it skips, `bun update <package> --minimum-release-age=259200` installs the newest permitted version.
 - A security pull request for a GitHub Action goes into `main`, and the ruleset of `main` refuses it. Close it and make the change on `develop`.
