@@ -18,6 +18,14 @@ import { CliError } from "@/core/proc/proc.ts";
 
 const SKILL = "tern-worktrees";
 
+/** The file-system calls that {@link setupLinks} runs for access checks and links. */
+export interface SetupFs {
+  accessSync: typeof accessSync;
+  symlinkSync: typeof symlinkSync;
+}
+
+const REAL_SETUP_FS: SetupFs = { accessSync, symlinkSync };
+
 const conflict = (target: string, reason: string) =>
   new CliError("path_conflict", `${target} ${reason}`, { path: target });
 
@@ -55,7 +63,7 @@ const linkAction = (link: string, target: string) => {
     : "replaced";
 };
 
-const checkLink = (link: string, target: string) => {
+const checkLink = (link: string, target: string, fs: SetupFs) => {
   const ancestor = existingAncestor(path.dirname(link));
 
   if (!onDisk(ancestor, () => statSync(ancestor)).isDirectory()) {
@@ -64,14 +72,14 @@ const checkLink = (link: string, target: string) => {
 
   if (linkAction(link, target) !== "kept") {
     onDisk(ancestor, () => {
-      accessSync(ancestor, constants.W_OK);
+      fs.accessSync(ancestor, constants.W_OK);
     });
   }
 
   return { path: link, target };
 };
 
-const writeLink = (planned: { path: string; target: string }) => {
+const writeLink = (planned: { path: string; target: string }, fs: SetupFs) => {
   const { path: link, target } = planned;
   const action = linkAction(link, target);
 
@@ -84,7 +92,7 @@ const writeLink = (planned: { path: string; target: string }) => {
       mkdirSync(path.dirname(link), { recursive: true });
 
       try {
-        symlinkSync(target, link);
+        fs.symlinkSync(target, link);
       } catch (error) {
         // SAFETY: `symlinkSync` throws a Node error, which has an optional string `code`.
         if (
@@ -117,10 +125,9 @@ const oldSkillTarget = (link: string) => {
 };
 
 /**
- * `setup`: links `~/.local/bin/tern-wt` and `~/.agents/skills/tern-worktrees` to this package after it checks the two, and reports or removes
- * the skill link of earlier versions.
+ * Runs `setup` with the given file-system hooks `fs`.
  */
-export const run = (args: string[]) => {
+export const setupLinks = (args: string[], fs: SetupFs = REAL_SETUP_FS) => {
   const { values } = parseArgs({
     args,
     options: { "remove-old-skill-link": { type: "boolean" } },
@@ -133,9 +140,10 @@ export const run = (args: string[]) => {
   const checked = [
     checkLink(
       path.join(home, ".local", "bin", "tern-wt"),
-      path.join(pkg, "bin", "tern-wt")
+      path.join(pkg, "bin", "tern-wt"),
+      fs
     ),
-    checkLink(skillLink, path.join(pkg, "skills", SKILL)),
+    checkLink(skillLink, path.join(pkg, "skills", SKILL), fs),
   ];
 
   const oldLink = path.join(home, ".omp", "agent", "skills", SKILL);
@@ -145,7 +153,7 @@ export const run = (args: string[]) => {
     realpathOfExistingPart(path.dirname(skillLink));
 
   const oldTarget = sharedFolder ? null : oldSkillTarget(oldLink);
-  const links = checked.map(writeLink);
+  const links = checked.map((planned) => writeLink(planned, fs));
 
   if (oldTarget === null) {
     return { links };
@@ -168,3 +176,9 @@ export const run = (args: string[]) => {
     },
   };
 };
+
+/**
+ * `setup`: links `~/.local/bin/tern-wt` and `~/.agents/skills/tern-worktrees` to this package after it checks the two, and reports or removes
+ * the skill link of earlier versions.
+ */
+export const run = (args: string[]) => setupLinks(args);

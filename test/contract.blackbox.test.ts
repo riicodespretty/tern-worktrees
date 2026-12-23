@@ -7,7 +7,7 @@ import { text } from "node:stream/consumers";
 import { mustExec } from "@test/harness/global-setup.ts";
 import { copyTemplate } from "@test/harness/repo.ts";
 import type { TemplateCopy as Copy, Json } from "@test/harness/repo.ts";
-import { describe, expect, it } from "vite-plus/test";
+import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 const BIN = path.resolve(import.meta.dirname, "..", "bin", "tern-wt");
 
@@ -253,11 +253,68 @@ const HELP: [string[], string][] = [
   [["create", "--help"], "Make or reuse the worktree of a branch"],
 ];
 
-describe.concurrent("bin/tern-wt contract", () => {
+interface RunOutput {
+  code: number | null;
+  stderr: string;
+  stdout: string;
+}
+
+const STDIN_ROW: Row = {
+  argv: () => ["issue-ref", "--stdin"],
+  input: " #7\r\n",
+  name: "stdin",
+};
+
+const SERVE_ROW: Row = {
+  argv: () => ["serve"],
+  input: [
+    { argv: ["issue-ref", "#7"], id: 1 },
+    { argv: ["nope"], id: 2 },
+  ]
+    .map((request) => `${JSON.stringify(request)}\n`)
+    .join(""),
+  name: "serve",
+};
+
+describe("bin/tern-wt contract", () => {
+  const successRuns = new Map<string, RunOutput>();
+  const failureRuns = new Map<string, RunOutput>();
+  const helpRuns = new Map<string, RunOutput>();
+  let stdinRun: RunOutput = { code: null, stderr: "", stdout: "" };
+  let serveRun: RunOutput = { code: null, stderr: "", stdout: "" };
+
+  beforeAll(async () => {
+    await Promise.all([
+      ...SUCCESS.map(async (row) => {
+        successRuns.set(row.name, await run(row));
+      }),
+      ...FAILURE.map(async (row) => {
+        failureRuns.set(row.name, await run(row));
+      }),
+      ...HELP.map(async ([args]) => {
+        helpRuns.set(
+          args.join(" "),
+          await run({ argv: () => args, name: "help" })
+        );
+      }),
+      (async () => {
+        stdinRun = await run(STDIN_ROW);
+      })(),
+      (async () => {
+        serveRun = await run(SERVE_ROW);
+      })(),
+    ]);
+  });
+
   it.each(SUCCESS)(
     "prints one JSON line with the keys of $name and exits 0",
-    async (row) => {
-      const { code, stderr, stdout } = await run(row);
+    (row) => {
+      const { code, stderr, stdout } = successRuns.get(row.name) ?? {
+        code: null,
+        stderr: "",
+        stdout: "",
+      };
+
       const lines = stdout.split("\n");
       // SAFETY: the check below fails unless the first line is the JSON object of the command.
       const json = JSON.parse(lines[0]) as Record<string, Json>;
@@ -278,8 +335,12 @@ describe.concurrent("bin/tern-wt contract", () => {
 
   it.each(FAILURE)(
     "prints the $code envelope of $name on standard output, its message on standard error, and exits 1",
-    async (row) => {
-      const { code, stderr, stdout } = await run(row);
+    (row) => {
+      const { code, stderr, stdout } = failureRuns.get(row.name) ?? {
+        code: null,
+        stderr: "",
+        stdout: "",
+      };
 
       // SAFETY: the check below fails unless standard output is the error envelope.
       const json = JSON.parse(stdout) as {
@@ -295,47 +356,30 @@ describe.concurrent("bin/tern-wt contract", () => {
     }
   );
 
-  it.each(HELP)(
-    "prints the help text of %j and exits 0",
-    async (args, start) => {
-      const { code, stderr, stdout } = await run({
-        argv: () => args,
-        name: "help",
-      });
+  it.each(HELP)("prints the help text of %j and exits 0", (args, start) => {
+    const { code, stderr, stdout } = helpRuns.get(args.join(" ")) ?? {
+      code: null,
+      stderr: "",
+      stdout: "",
+    };
 
-      expect({ code, stderr, start: stdout.startsWith(start) }).toStrictEqual({
-        code: 0,
-        start: true,
-        stderr: "",
-      });
-    }
-  );
-
-  it("reads the reference of issue-ref --stdin from standard input", async () => {
-    const result = await run({
-      argv: () => ["issue-ref", "--stdin"],
-      input: " #7\r\n",
-      name: "stdin",
+    expect({ code, stderr, start: stdout.startsWith(start) }).toStrictEqual({
+      code: 0,
+      start: true,
+      stderr: "",
     });
+  });
 
-    expect(result).toStrictEqual({
+  it("reads the reference of issue-ref --stdin from standard input", () => {
+    expect(stdinRun).toStrictEqual({
       code: 0,
       stderr: "",
       stdout: `${JSON.stringify({ ref: { kind: "issue", number: "7", repo: null } })}\n`,
     });
   });
 
-  it("answers two serve requests with one line each, and exits 0 at the end of standard input", async () => {
-    const requests = [
-      { argv: ["issue-ref", "#7"], id: 1 },
-      { argv: ["nope"], id: 2 },
-    ];
-
-    const { code, stderr, stdout } = await run({
-      argv: () => ["serve"],
-      input: requests.map((request) => `${JSON.stringify(request)}\n`).join(""),
-      name: "serve",
-    });
+  it("answers two serve requests with one line each, and exits 0 at the end of standard input", () => {
+    const { code, stderr, stdout } = serveRun;
 
     // SAFETY: the check below fails unless each line is one answer of serve.
     const answers = stdout

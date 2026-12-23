@@ -69,6 +69,20 @@ const lockText = (pool: string) => {
   return existsSync(locked) ? readFileSync(locked, "utf-8") : null;
 };
 
+type Sleeper = (ms: number) => Promise<void>;
+
+let sleepFn: Sleeper = sleep;
+
+/** Replaces the wait function of {@link run}, and returns a function that puts the earlier one back. */
+export const useSleeper = (next: Sleeper) => {
+  const previous = sleepFn;
+  sleepFn = next;
+
+  return () => {
+    sleepFn = previous;
+  };
+};
+
 const SECOND_MS = 1000;
 
 const settleIndex = async (pool: string) => {
@@ -83,7 +97,7 @@ const settleIndex = async (pool: string) => {
   const written = statSync(path.join(gitDir, "index")).mtimeMs;
   const end = (Math.floor(written / SECOND_MS) + 1) * SECOND_MS;
 
-  await sleep(Math.max(end - Date.now(), 0));
+  await sleepFn(Math.max(end - Date.now(), 0));
   await gitAt(pool).run(["update-index", "--refresh"]);
 };
 

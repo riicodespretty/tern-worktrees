@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   appendFileSync,
   chmodSync,
@@ -12,7 +11,7 @@ import {
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
-import { background, failGit, settle } from "@test/harness/tools.ts";
+import { background, beforeGit, failGit, settle } from "@test/harness/tools.ts";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { TRASH_GRACE_MS } from "@/commands/remove/plan.ts";
@@ -27,31 +26,6 @@ const UUID = "0b7c2a8e-1f3d-4c5b-9a6e-7d8f9e0a1b2c";
 const OTHER_UUID = "5d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6";
 
 const has = (word: string) => (args: string[]) => args.includes(word);
-
-const lateCommit = (dir: string) => () => {
-  execFileSync("/usr/bin/git", [
-    "-C",
-    dir,
-    "commit",
-    "-q",
-    "--allow-empty",
-    "-m",
-    "late",
-  ]);
-};
-
-const before = (match: (args: string[]) => boolean, action: () => void) => {
-  let done = false;
-
-  failGit((args) => {
-    if (!done && match(args)) {
-      done = true;
-      action();
-    }
-
-    return false;
-  }, "");
-};
 
 describe("remove: the trash folder", () => {
   const repo = useRepo("origin");
@@ -84,6 +58,10 @@ describe("remove: the trash folder", () => {
     return wt(name);
   };
 
+  const lateCommit = (dir: string) => async () => {
+    await repo.git("-C", dir, "commit", "-q", "--allow-empty", "-m", "late");
+  };
+
   const kept = {
     background: [],
     branch: true,
@@ -102,7 +80,7 @@ describe("remove: the trash folder", () => {
       const dir = await add();
       mkdirSync(path.join(repo.root, ".git", "info"), { recursive: true });
       appendFileSync(path.join(repo.root, ".git", "info", "exclude"), ".env\n");
-      before(has("move"), () => {
+      beforeGit(has("move"), () => {
         writeFileSync(path.join(dir, file), "late work\n");
       });
 
@@ -123,7 +101,7 @@ describe("remove: the trash folder", () => {
   );
 
   const taking = (take: (dir: string) => void) => (dir: string) => {
-    before(
+    beforeGit(
       (args) => args[0] === "-C" && args[1].startsWith(trash()),
       () => {
         take(dir);
@@ -163,7 +141,7 @@ describe("remove: the trash folder", () => {
     "keeps a commit of the detached HEAD on the branch and the moved worktree locked in the trash folder, also after a sweep, when %s",
     async (_name, arrange, stuck, taken) => {
       const dir = await add();
-      before(has("move"), lateCommit(dir));
+      beforeGit(has("move"), lateCommit(dir));
       arrange(dir);
       vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
       const run = await remove(dir);
@@ -225,7 +203,7 @@ describe("remove: the trash folder", () => {
     "removes the worktree and keeps on the branch a commit made %s",
     async (_name, word) => {
       const dir = await add();
-      before(has(word), lateCommit(dir));
+      beforeGit(has(word), lateCommit(dir));
 
       await expect(remove(dir)).resolves.toStrictEqual(
         removed({

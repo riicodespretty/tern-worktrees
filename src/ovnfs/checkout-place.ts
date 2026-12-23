@@ -27,6 +27,21 @@ import { guardCheckoutToFinish } from "@/worktree/work-to-lose.ts";
 
 const readText = (file: string) => readFileSync(file, "utf-8");
 
+/** The lock-file operations that {@link holdCheckout} runs. */
+export interface LockFs {
+  linkSync: typeof linkSync;
+  readText: (file: string) => string;
+  renameSync: typeof renameSync;
+  rmSync: typeof rmSync;
+}
+
+const REAL_LOCK_FS: LockFs = {
+  linkSync,
+  readText,
+  renameSync,
+  rmSync,
+};
+
 const startOf = async (pid: string) => {
   const result = await run(["ps", "-o", "lstart=", "-p", pid]);
 
@@ -49,12 +64,13 @@ const heldByOther = (file: string, name: string) =>
     { path: file }
   );
 
-const linkOrRead: (file: string, draft: string) => string | null = (
+const linkOrRead: (file: string, draft: string, fs: LockFs) => string | null = (
   file,
-  draft
+  draft,
+  fs
 ) => {
   try {
-    linkSync(draft, file);
+    fs.linkSync(draft, file);
 
     return null;
   } catch (error) {
@@ -64,14 +80,14 @@ const linkOrRead: (file: string, draft: string) => string | null = (
     }
 
     try {
-      return readText(file);
+      return fs.readText(file);
     } catch (readError) {
       // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
       if ((readError as NodeJS.ErrnoException).code !== "ENOENT") {
         throw readError;
       }
 
-      return linkOrRead(file, draft);
+      return linkOrRead(file, draft, fs);
     }
   }
 };
@@ -80,13 +96,14 @@ const removeStale = (
   file: string,
   aside: string,
   seen: string,
-  name: string
+  name: string,
+  fs: LockFs
 ) => {
-  renameSync(file, aside);
+  fs.renameSync(file, aside);
 
   try {
-    if (readText(aside) !== seen) {
-      linkSync(aside, file);
+    if (fs.readText(aside) !== seen) {
+      fs.linkSync(aside, file);
     }
   } catch (error) {
     // SAFETY: `readFileSync` and `linkSync` throw a Node.js system error, which has a `code`.
@@ -96,7 +113,7 @@ const removeStale = (
 
     throw heldByOther(file, name);
   } finally {
-    rmSync(aside);
+    fs.rmSync(aside);
   }
 };
 
@@ -104,9 +121,10 @@ const takeLock = async (
   file: string,
   draft: string,
   name: string,
+  fs: LockFs,
   removed?: string
 ) => {
-  const seen = linkOrRead(file, draft);
+  const seen = linkOrRead(file, draft, fs);
 
   if (seen === null) {
     return;
@@ -127,7 +145,7 @@ const takeLock = async (
   }
 
   try {
-    removeStale(file, `${draft}.stale`, seen, name);
+    removeStale(file, `${draft}.stale`, seen, name, fs);
   } catch (error) {
     // SAFETY: the file system calls throw a Node.js system error, which has a `code`, and `CliError` has a `code` too.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -135,14 +153,14 @@ const takeLock = async (
     }
   }
 
-  await takeLock(file, draft, name, seen);
+  await takeLock(file, draft, name, fs, seen);
 };
 
-const releaseLock = (file: string, own: string) => {
+const releaseLock = (file: string, own: string, fs: LockFs) => {
   let text: string;
 
   try {
-    text = readText(file);
+    text = fs.readText(file);
   } catch (error) {
     // SAFETY: `readFileSync` throws a Node.js system error, which has a `code`.
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -153,7 +171,7 @@ const releaseLock = (file: string, own: string) => {
   }
 
   if (text === own) {
-    rmSync(file, { force: true });
+    fs.rmSync(file, { force: true });
   }
 };
 
@@ -249,7 +267,8 @@ const lockFolder = () => {
 export const holdCheckout = async <T>(
   name: string,
   work: (name: string) => Promise<T>,
-  ownStart = processStart()
+  ownStart = processStart(),
+  fs: LockFs = REAL_LOCK_FS
 ) => {
   const file = path.join(lockFolder(), `${name}.lock`);
   const own = `${process.pid}\n${await ownStart}`;
@@ -257,15 +276,15 @@ export const holdCheckout = async <T>(
   writeFileSync(draft, own);
 
   try {
-    await takeLock(file, draft, name);
+    await takeLock(file, draft, name, fs);
   } finally {
-    rmSync(draft);
+    fs.rmSync(draft);
   }
 
   try {
     return await work(name);
   } finally {
-    releaseLock(file, own);
+    releaseLock(file, own, fs);
   }
 };
 

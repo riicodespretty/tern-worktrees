@@ -11,7 +11,13 @@ import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { failGit, spawned } from "@test/harness/tools.ts";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { checkoutAt, repoRoot } from "@/git/layout/layout.ts";
@@ -86,22 +92,26 @@ describe("the layout of a submodule", () => {
     ).resolves.toBeNull();
   });
 
-  it("throws git_failed for a gitlink path that is not UTF-8", async () => {
-    execFileSync(
-      "/bin/sh",
-      [
-        "-c",
-        "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),$(printf 'x\\377')",
-      ],
-      { cwd: repo.root }
-    );
+  describe("a non-UTF-8 gitlink", () => {
+    beforeEach(() => {
+      execFileSync(
+        "/bin/sh",
+        [
+          "-c",
+          "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),$(printf 'x\\377')",
+        ],
+        { cwd: repo.root }
+      );
+    });
 
-    await expect(gitlinks(repo.root)).rejects.toStrictEqual(
-      new CliError(
-        "git_failed",
-        "A path name cannot be decoded as UTF-8 without loss"
-      )
-    );
+    it("throws git_failed for a gitlink path that is not UTF-8", async () => {
+      await expect(gitlinks(repo.root)).rejects.toStrictEqual(
+        new CliError(
+          "git_failed",
+          "A path name cannot be decoded as UTF-8 without loss"
+        )
+      );
+    });
   });
 
   it("initializes the submodules of a worktree and repairs the .git files that point nowhere", async () => {
@@ -295,49 +305,55 @@ describe("worktree reads", () => {
     });
   });
 
-  it("lists the files of the ignored folders and skips the rebuildable segments", async () => {
-    write(
-      path.join(repo.root, ".gitignore"),
-      "*.log\nbuild/\nnode_modules/\ncache/\n!cache/keep/\n"
-    );
+  describe("ignored files with a fifo", () => {
+    beforeEach(() => {
+      mkdirSync(path.join(repo.root, "build"), { recursive: true });
+      execFileSync("/usr/bin/mkfifo", [path.join(repo.root, "build", "fifo")]);
+    });
 
-    for (const file of [
-      "build/a.txt",
-      "build/sub/b.txt",
-      "build/nested/.git/HEAD",
-      "deep/node_modules/y.log",
-      "node_modules/z",
-      "cache/keep/k",
-      "x.log",
-      "logs/a.log",
-      "logs/b.log",
-    ]) {
-      write(path.join(repo.root, file));
-    }
+    it("lists the files of the ignored folders and skips the rebuildable segments", async () => {
+      write(
+        path.join(repo.root, ".gitignore"),
+        "*.log\nbuild/\nnode_modules/\ncache/\n!cache/keep/\n"
+      );
 
-    symlinkSync("a.txt", path.join(repo.root, "build", "link"));
-    execFileSync("/usr/bin/mkfifo", [path.join(repo.root, "build", "fifo")]);
-    const entries = await ignoredEntries(repo.root, ["node_modules"]);
-
-    expect(entries.toSorted()).toStrictEqual([
-      "build/a.txt",
-      "build/link",
-      "build/nested/",
-      "build/sub/b.txt",
-      "cache/keep/k",
-      "logs/a.log",
-      "logs/b.log",
-      "x.log",
-    ]);
-    await expect(
-      ignoredEntries(repo.root, [
-        "build",
-        "cache",
-        "logs",
+      for (const file of [
+        "build/a.txt",
+        "build/sub/b.txt",
+        "build/nested/.git/HEAD",
+        "deep/node_modules/y.log",
+        "node_modules/z",
+        "cache/keep/k",
         "x.log",
-        "node_modules",
-      ])
-    ).resolves.toStrictEqual([]);
+        "logs/a.log",
+        "logs/b.log",
+      ]) {
+        write(path.join(repo.root, file));
+      }
+
+      symlinkSync("a.txt", path.join(repo.root, "build", "link"));
+      const entries = await ignoredEntries(repo.root, ["node_modules"]);
+
+      expect(entries.toSorted()).toStrictEqual([
+        "build/a.txt",
+        "build/link",
+        "build/nested/",
+        "build/sub/b.txt",
+        "cache/keep/k",
+        "logs/a.log",
+        "logs/b.log",
+        "x.log",
+      ]);
+      await expect(
+        ignoredEntries(repo.root, [
+          "build",
+          "cache",
+          "logs",
+          "x.log",
+          "node_modules",
+        ])
+      ).resolves.toStrictEqual([]);
+    });
   });
 
   it.skipIf(process.getuid?.() === 0)(

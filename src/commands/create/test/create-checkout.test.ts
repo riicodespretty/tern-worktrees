@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate } from "node:timers/promises";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
 import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
@@ -196,7 +196,7 @@ describe("create of an ovnfs checkout", () => {
   it("gives not_a_repo for a folder outside a repository while ovnfs lists its checkouts", async () => {
     const { handler } = fakeOvnfs(repo);
     fakeTool("ovnfs", async (args, cwd, input) => {
-      await delay(100);
+      await setImmediate();
 
       return await handler(args, cwd, input);
     });

@@ -77,22 +77,6 @@ export default defineConfig({
       rules: { "no-restricted-imports": "off" },
     },
     {
-      files: ["test/**/*.blackbox.test.ts", "test/harness/*.test.ts"],
-      rules: { "landmines/no-cold-start-in-test": "off" },
-    },
-    {
-      files: [
-        "src/cli/test/cli.test.ts",
-        "src/commands/serve/test/serve.test.ts",
-        "src/commands/setup/test/setup.test.ts",
-        "src/core/proc/test/proc.test.ts",
-        "src/ovnfs/test/hold-checkout.test.ts",
-        "src/tern/test/tern.test.ts",
-        "test/harness/tools.ts",
-      ],
-      rules: { "landmines/no-test-doubles": "off" },
-    },
-    {
       files: ["src/commands/**/plan.ts"],
       rules: {
         "no-restricted-imports": [
@@ -119,16 +103,6 @@ export default defineConfig({
   plugins: [...(core.plugins ?? []), "vitest"],
   rules: {
     complexity: ["error", 15],
-    "landmines/no-cold-start-in-test": [
-      "error",
-      {
-        allow: {
-          "src/commands/remove/test/remove-trash.test.ts": 2,
-          "src/commands/warm/test/warm.test.ts": 1,
-          "src/git/test/worktrees.test.ts": 2,
-        },
-      },
-    ],
     "max-lines": [
       "error",
       { max: 500, skipBlankLines: true, skipComments: true },

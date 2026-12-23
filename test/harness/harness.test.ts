@@ -1,8 +1,5 @@
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { text } from "node:stream/consumers";
 
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -10,9 +7,11 @@ import { mustExec } from "./global-setup.ts";
 import { copyTemplate, useHome, useRepo } from "./repo.ts";
 import {
   background,
+  detach,
   failGit,
   fakeOvnfs,
   fakeTool,
+  runProcess,
   settle,
   spawned,
 } from "./tools.ts";
@@ -20,16 +19,9 @@ import {
 const NEW_ARGS = ["--name", "repo-x", "--rev", "HEAD"];
 
 const run = async (argv: string[]) => {
-  const [command, ...args] = argv;
-  const child = spawn(command, args);
-  child.stdin.end();
+  const { status, stdout } = await runProcess(argv);
 
-  const [stdout] = await Promise.all([
-    text(child.stdout),
-    once(child, "close"),
-  ]);
-
-  return { status: child.exitCode, stdout };
+  return { status, stdout };
 };
 
 describe(useRepo, () => {
@@ -80,10 +72,7 @@ describe(useRepo, () => {
   it("holds a detached process until settle runs it with stubs on PATH", async () => {
     const out = path.join(repo.home, "out.txt");
     const script = `tern-wt help > ${out}; gh 2>/dev/null; echo $? >> ${out}`;
-    spawn("/bin/sh", ["-c", script], {
-      detached: true,
-      stdio: "ignore",
-    }).unref();
+    detach(["/bin/sh", "-c", script]);
 
     expect(background()).toStrictEqual([["/bin/sh", "-c", script]]);
     expect(existsSync(out)).toBeFalsy();

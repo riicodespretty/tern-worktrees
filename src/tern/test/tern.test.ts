@@ -1,4 +1,4 @@
-import { chmodSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
@@ -16,36 +16,38 @@ import {
   waitForPrompt,
 } from "@/tern/tern.ts";
 
-const app = vi.hoisted(() => ({ installed: false }));
-
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  const existsSync = ((file) =>
-    String(file) === "/Applications/Tern.app/Contents/MacOS/tern"
-      ? app.installed
-      : actual.existsSync(file)) satisfies typeof actual.existsSync;
-
-  return { ...actual, existsSync, default: { ...actual, existsSync } };
-});
-
 describe(ternBin, () => {
   const repo = useRepo("plain");
 
   it.each([
     ["TERN_BIN", "/x/tern", "EXE", true, "/x/tern"],
     ["an executable TERN_EXE", undefined, "EXE", true, "EXE"],
-    ["the app bundle", undefined, "/no/tern", true, TERN_APP_BIN],
+    ["the app bundle", undefined, "/no/tern", true, "APP"],
     ["tern on PATH", undefined, "", false, "tern"],
   ])("prefers %s", (_name, bin, exe, installed, expected) => {
     const file = path.join(repo.home, "tern-exe");
+    const appFile = path.join(repo.home, "tern-app");
     writeFileSync(file, "");
     chmodSync(file, 0o755);
+
+    if (installed) {
+      writeFileSync(appFile, "");
+    }
+
     vi.stubEnv("TERN_BIN", bin);
     vi.stubEnv("TERN_EXE", exe.replace("EXE", file));
-    app.installed = installed;
 
-    expect(ternBin()).toBe(expected.replace("EXE", file));
+    expect(ternBin(appFile)).toBe(
+      expected.replace("EXE", file).replace("APP", appFile)
+    );
+  });
+
+  it("defaults the app bundle path to TERN_APP_BIN", () => {
+    vi.stubEnv("TERN_BIN", undefined);
+    vi.stubEnv("TERN_EXE", "");
+
+    expect(TERN_APP_BIN).toBe("/Applications/Tern.app/Contents/MacOS/tern");
+    expect(ternBin()).toBe(existsSync(TERN_APP_BIN) ? TERN_APP_BIN : "tern");
   });
 });
 
