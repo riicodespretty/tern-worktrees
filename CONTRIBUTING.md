@@ -55,7 +55,7 @@ The `develop` ruleset needs `ci`, and the `main` ruleset needs `Release gate`. T
 
 ## Lint rules
 
-`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first.
+`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first. The Tests table of `docs/decisions.md` gives the cause of each approved exception.
 
 ## Tests
 

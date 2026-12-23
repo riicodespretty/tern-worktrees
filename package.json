@@ -18,7 +18,7 @@
     "fix": "ultracite fix"
   },
   "devDependencies": {
-    "@interfere/landmines": "^0.1.1",
+    "@interfere/landmines": "^0.4.0",
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
     "@types/node": "^26.6.12",
@@ -32,7 +32,7 @@
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "^7.1.2000",
     "typescript": "^5.9.3",
-    "ultracite": "8.3.2",
+    "ultracite": "8.4.0",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.4.4001",
     "vite-plus": "1.11.1",
     "vitest": "5.1.2"
