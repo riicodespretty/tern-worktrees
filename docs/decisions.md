@@ -65,3 +65,9 @@ Each row is a design decision in force, why the project made it, and the event t
 | One incremental mutation job runs for each push to `develop`. A full run runs for each release branch and each week, in 8 shard jobs that `scripts/mutation-shard.sh` fills from the `mutate` list of `stryker.config.json`. | The incremental file skips the mutants that no change touched. A full run in one job needs about 42 minutes on the CI machine. | A shard needs more than 10 minutes. |
 | Production code has no parameter and no export that only a test uses: tests set env vars and files. The one exception is `gitProgram(platform, env, disk)` in `src/core/proc/proc.ts`, which gets its inputs as parameters. | A seam for tests is code that production does not run. Only parameters let the Linux CI test the macOS rule of `gitProgram`. | CI runs the tests on macOS. |
 | `GIT_CEILING_DIRECTORIES` is set for each test worker. The test itself selects a skip that depends on the installed git. A module-level constant moves into its function. | A mutant that drops a folder argument cannot run git in this repository. A skip of a file hides the case from Stryker. Stryker tests a mutant of a module constant only against the first test of a file. | Stryker changes how it runs static mutants. |
+
+## Dependencies
+
+| Decision | Why | Reopen when |
+| --- | --- | --- |
+| Dependabot opens its version updates into `develop`. A `vite-plus` pull request is a reminder, and `vp migrate` on its branch completes it. `oxlint` and `oxfmt` have the same versions that `vite-plus` uses. | Dependabot cannot change an npm alias or `overrides`. With a different Oxlint, `vp check` and `ultracite check` can give different results. | Dependabot can change an alias and `overrides`. |

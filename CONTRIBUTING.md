@@ -86,6 +86,17 @@ Tern loads a linked plugin again on each change of a file in its folder, also in
 
 `vp run lint:prose` checks Markdown and TypeScript with Vale and the ASD-STE100 rules of `styles/Simplify/`. Write short sentences in the active voice with the terms of the glossary. CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`. `patches/@vvago%2Fvale@3.24.0.patch` sends `GITHUB_TOKEN` with the download of the vale binary. A vale update needs a new patch (`bun patch @vvago/vale`).
 
+## Dependencies
+
+Each week, Dependabot opens pull requests into `develop` for new versions of the npm packages and the GitHub Actions. It skips a version from the last 3 days. GitHub reads `.github/dependabot.yml` only from `main`, so a change of that file has no effect before the next release.
+
+- A `vite-plus` pull request fails until you run `vp migrate` on its branch and push the result. Dependabot cannot change the `vite` alias and the `overrides`, which must have the same version.
+- Dependabot ignores `vitest`, `@vitest/coverage-v8`, `oxlint` and `oxfmt`, because they change with `vite-plus`. It ignores `@vvago/vale`, because each version needs a new patch.
+- GitHub does not read `bun.lock`, so it gives no alert for an indirect package. `bun audit` shows these advisories, and `bun audit fix` installs the corrected versions that the ranges permit.
+- A security pull request for a GitHub Action goes into `main`, and the ruleset of `main` refuses it. Close it and make the change on `develop`.
+
+To update a package manually, change `package.json` and run `bun install --minimum-release-age=259200`. The number is 3 days in seconds.
+
 ## Releases
 
 The repository uses [git-flow-next](https://git-flow.sh/) with the settings of `.gitflow`. `main` holds the released code and is the default branch, so `tern plugin install` gets it. After you clone the repository, run `git remote set-head origin develop`. `tern-wt` then starts each new branch at `origin/develop`, and `gh pr create` in the worktree uses `develop` as the base. `develop` holds the next release. A release branch starts from `develop` and changes only `*.md` files and `plugin.toml`. A fix goes into `develop` first, then into the release branch. The tag is the bare version, for example `0.5.0`.
