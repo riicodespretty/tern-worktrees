@@ -20,7 +20,7 @@ updates:
         patterns:
           - "@stryker-mutator/*"
     ignore:
-      # NOTE: `vp migrate` moves these packages with vite-plus.
+      # NOTE: vite-plus sets the versions of these packages.
       - dependency-name: vitest
       - dependency-name: "@vitest/coverage-v8"
       - dependency-name: oxlint
