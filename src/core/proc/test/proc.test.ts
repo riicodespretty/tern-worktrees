@@ -1,25 +1,28 @@
-import { accessSync, mkdirSync, readlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { mkdirSync, readlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { useHome } from "@test/harness/repo.ts";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vite-plus/test";
 
-import { gitProgram, isExecutableFile, run } from "@/core/proc/proc.ts";
+import {
+  gitProgram,
+  isExecutableFile,
+  run,
+  useSpawner,
+} from "@/core/proc/proc.ts";
 import type { DiskReader } from "@/core/proc/proc.ts";
 
 const XCODE = "/Applications/Xcode.app/Contents/Developer/usr/bin/git";
 const TOOLS = "/Library/Developer/CommandLineTools/usr/bin/git";
 const SELECT_LINK = "/var/db/xcode_select_link";
-
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  const spied = {
-    accessSync: vi.fn<typeof actual.accessSync>(actual.accessSync),
-  };
-
-  return { ...actual, ...spied, default: { ...actual, ...spied } };
-});
 
 const fakeDisk = (files: string[], selected: string | null) =>
   ({
@@ -41,12 +44,6 @@ const script = (dir: string, text: string) => {
     mode: 0o755,
   });
 };
-
-const gitReads = () =>
-  vi
-    .mocked(accessSync)
-    .mock.calls.filter(([file]) => path.basename(String(file)) === "git")
-    .length;
 
 const shimFirst = process.env.PATH?.split(path.delimiter)
   .map((dir) => path.join(dir, "git"))
@@ -188,18 +185,58 @@ describe(gitProgram, () => {
   });
 
   it("finds the git again only when PATH or DEVELOPER_DIR changes", async () => {
-    script(path.join(user.home, "fake"), "fake");
-    vi.stubEnv("PATH", path.join(user.home, "fake"));
-    const fake = await run(["git", "x"]);
-    const reads = gitReads();
-    await run(["git", "y"]);
+    onPlatform("darwin");
+    const firstDir = path.join(user.home, "p1");
+    mkdirSync(firstDir, { recursive: true });
+    script(path.join(user.home, "d", "usr", "bin"), "developer");
+    vi.stubEnv("PATH", `${firstDir}:/usr/bin`);
+    vi.stubEnv("DEVELOPER_DIR", path.join(user.home, "d"));
+    const first = await run(["git", "a"]);
+    script(firstDir, "p1");
+    const cached = await run(["git", "b"]);
 
-    expect(fake.stdout).toBe("fake x\n");
-    expect(gitReads()).toBe(reads);
+    expect(first.stdout).toBe("developer a\n");
+    expect(cached.stdout).toBe("developer b\n");
 
-    vi.stubEnv("DEVELOPER_DIR", user.home);
-    await run(["git", "z"]);
-    expect(gitReads()).toBeGreaterThan(reads);
+    vi.stubEnv("DEVELOPER_DIR", path.join(user.home, "d2"));
+    const updatedDev = await run(["git", "c"]);
+
+    expect(updatedDev.stdout).toBe("p1 c\n");
+
+    script(path.join(user.home, "p2"), "p2");
+    vi.stubEnv("PATH", path.join(user.home, "p2"));
+    const updatedPath = await run(["git", "d"]);
+
+    expect(updatedPath.stdout).toBe("p2 d\n");
+  });
+
+  describe(useSpawner, () => {
+    const seen: string[] = [];
+
+    beforeAll(async () => {
+      // SAFETY: delegates directly to real `spawn` after recording the command.
+      const restore = useSpawner(((
+        command: string,
+        args: readonly string[] = [],
+        options: Parameters<typeof spawn>[2] = {}
+      ) => {
+        seen.push(command);
+
+        return spawn(command, args, options);
+      }) as typeof spawn);
+
+      try {
+        await run(["/bin/echo", "hi"]);
+      } finally {
+        restore();
+      }
+
+      await run(["/bin/echo", "after"]);
+    });
+
+    it("replaces and puts back the process spawner", () => {
+      expect(seen).toStrictEqual(["/bin/echo"]);
+    });
   });
 });
 

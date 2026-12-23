@@ -18,40 +18,51 @@ const refused = (kind: string, ...paths: string[]) =>
   `${kind}: ${paths.length} paths are not permitted\n${paths.join("\n")}\n`;
 
 const ROWS = [
-  { kind: "release", changes: ["CHANGELOG.md", "plugin.toml"], stdout: "" },
-  { kind: "release", changes: ["docs/adr/x.md"], stdout: "" },
+  {
+    kind: "release",
+    changes: ["CHANGELOG.md", "plugin.toml"],
+    stdout: "",
+    status: 0,
+  },
+  { kind: "release", changes: ["docs/adr/x.md"], stdout: "", status: 0 },
   {
     kind: "release",
     changes: ["src/a.ts"],
     stdout: refused("release", "src/a.ts"),
+    status: 1,
   },
   {
     kind: "release",
     changes: ["lib/a.luau"],
     stdout: refused("release", "lib/a.luau"),
+    status: 1,
   },
   {
     kind: "release",
     changes: ["CHANGELOG.md", "src/a.ts", "src/b.ts"],
     stdout: refused("release", "src/a.ts", "src/b.ts"),
+    status: 1,
   },
-  { kind: "wiki-sync", changes: ["docs/Usage.md"], stdout: "" },
+  { kind: "wiki-sync", changes: ["docs/Usage.md"], stdout: "", status: 0 },
   {
     kind: "wiki-sync",
     changes: ["README.md"],
     stdout: refused("wiki-sync", "README.md"),
+    status: 1,
   },
-  { kind: "release", changes: [], stdout: "" },
-  { kind: "wiki-sync", changes: [], stdout: "" },
+  { kind: "release", changes: [], stdout: "", status: 0 },
+  { kind: "wiki-sync", changes: [], stdout: "", status: 0 },
   {
     kind: "release",
     changes: ["src/a.ts>src/a.md"],
     stdout: refused("release", "src/a.ts"),
+    status: 1,
   },
   {
     kind: "wiki-sync",
     changes: ["src/a.ts>docs/a.ts"],
     stdout: refused("wiki-sync", "src/a.ts"),
+    status: 1,
   },
 ] as const;
 
@@ -110,14 +121,10 @@ describe("the paths that a release branch and wiki-sync can change", () => {
 
   it.concurrent.each(ROWS.map((row, i) => ({ ...row, i })))(
     "$kind with the changes $changes prints $stdout",
-    async ({ i, kind, stdout }) => {
+    async ({ i, kind, status, stdout }) => {
       await expect(
         run([kind, "base", `refs/rows/${i}`])
-      ).resolves.toStrictEqual({
-        status: stdout === "" ? 0 : 1,
-        stderr: "",
-        stdout,
-      });
+      ).resolves.toStrictEqual({ status, stdout, stderr: "" });
     }
   );
 

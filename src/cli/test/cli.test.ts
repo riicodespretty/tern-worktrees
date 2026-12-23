@@ -2,36 +2,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { useHome } from "@test/harness/repo.ts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
+import { main } from "@/cli/cli.ts";
 import { COMMAND_USAGE } from "@/cli/usage.ts";
 import { TEARDOWNS } from "@/config/config.ts";
 import { CliError } from "@/core/proc/proc.ts";
-
-interface Thrown {
-  value: unknown;
-}
-
-const thrown = vi.hoisted(() => {
-  const state: Thrown = { value: null };
-
-  return state;
-});
-
-vi.mock(import("@/commands/repos/repos.ts"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  return {
-    run: async (args: string[]) => {
-      if (thrown.value !== null) {
-        // oxlint-disable-next-line typescript/only-throw-error -- a command can throw a value that is not an Error.
-        throw thrown.value;
-      }
-
-      return await actual.run(args);
-    },
-  };
-});
 
 const PACKAGE = path.resolve(import.meta.dirname, "..", "..", "..");
 const read = (file: string) => readFileSync(path.join(PACKAGE, file), "utf-8");
@@ -197,12 +173,14 @@ describe("cli", () => {
   ])(
     "puts the throw %s of a command into the envelope",
     async (cause, code, message, extra) => {
-      thrown.value = cause;
+      const result = await main(["issue-ref", "--stdin"], () => {
+        // oxlint-disable-next-line typescript/only-throw-error -- a command can throw a value that is not an Error.
+        throw cause;
+      });
 
-      const result = await user.cli("repos");
-      thrown.value = null;
+      const json: unknown = JSON.parse(result.stdout);
 
-      expect(result).toStrictEqual(failed(code, message, extra));
+      expect({ ...result, json }).toStrictEqual(failed(code, message, extra));
     }
   );
 
@@ -239,6 +217,7 @@ describe("cli", () => {
 
   it("prints the options file with each default filled in", async () => {
     user.config({ teardown: "worktree" });
+
     await expect(user.cli("config")).resolves.toMatchObject({
       code: 0,
       stdout: `${JSON.stringify({
@@ -256,6 +235,7 @@ describe("cli", () => {
 
   it("keeps the defaults and teardown values of lib/ equal to the options file", async () => {
     const { json } = await user.cli("config");
+
     expect(json).toMatchObject({
       hotkeys: { new: luauKeys("lib/hotkeys.luau", "DEFAULT_KEYS", LIST_ITEM) },
     });

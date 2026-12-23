@@ -2,6 +2,20 @@
 
 The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases) hold the notes of each version before 0.4.3.
 
+## [0.6.1](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.6.1 "2026-12-23")
+
+### Config
+
+- Add `.github/dependabot.yml` for weekly updates of the npm packages and GitHub Actions into `develop`, with a 3-day cooldown
+- Upgrade the npm packages and `create-pull-request` to the newest compatible versions from at least 3 days before
+- Move CI and `@types/node` to Node 26, and move the Vale patch to 3.25.1
+- Add `test/ci/toolchain.test.ts` to check that `package.json` holds the versions that `vite-plus` uses
+- Keep all `landmines` rules on with no exceptions: replace test mocks and cold starts with seams
+
+### Docs
+
+- Record the Dependabot rules, the `vite-plus` update steps, and the test seams in `CONTRIBUTING.md` and `docs/decisions.md`
+
 ## [0.6.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.6.0 "2026-12-21")
 
 ### Feature

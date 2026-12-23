@@ -78,6 +78,7 @@ describe(issueBranchName, () => {
     (type, labels, fixLabels, prefix) => {
       const issueType = type === null ? null : { name: type };
       const named = labels.map((name) => ({ name }));
+
       expect(issueBranchName(12, "Crash", issueType, named, fixLabels)).toBe(
         `${prefix}/12-crash`
       );
@@ -111,6 +112,7 @@ describe(issueStart, () => {
 
   it("gives the pull request of a pull request URL with no warning", async () => {
     await useIssue("OPEN");
+
     await expect(
       start({ issue: "https://github.com/me/app/pull/7", repo: repo.root })
     ).resolves.toStrictEqual({
@@ -127,6 +129,7 @@ describe(issueStart, () => {
     await repo.git("config", "branch.feat/12-old.ternIssue", "#12");
     await repo.git("branch", "fix/12");
     await repo.git("config", "branch.fix/12.ternIssue", other);
+
     await expect(
       start({ issue: "12", repo: repo.root, suggest: true })
     ).resolves.toStrictEqual({
@@ -143,6 +146,7 @@ describe(issueStart, () => {
     await useIssue("CLOSED");
     await repo.git("branch", "fix/12");
     failGit((args) => args.includes("--get"), " broken \n", 3);
+
     await expect(
       start({ issue: "12", repo: repo.root, suggest: true })
     ).rejects.toStrictEqual(new CliError("git_failed", "broken"));
@@ -175,6 +179,7 @@ describe("GitHub reads", () => {
     ["../elsewhere.git", { github: null, present: true }],
   ])("reads the origin %s", async (url, origin) => {
     await repo.git("remote", "set-url", "origin", url);
+
     await expect(readOrigin(repo.root)).resolves.toStrictEqual({
       ...origin,
       url,
@@ -183,6 +188,7 @@ describe("GitHub reads", () => {
 
   it("reads no origin without the remote", async () => {
     await repo.git("remote", "remove", "origin");
+
     await expect(readOrigin(repo.root)).resolves.toStrictEqual({
       github: null,
       present: false,
@@ -192,12 +198,17 @@ describe("GitHub reads", () => {
 
   it("gives origin/HEAD, else the GitHub answer, else the current branch", async () => {
     const gh = fakeTool("gh", () => ({ stdout: "trunk\n" }));
+
     await expect(defaultBranch(repo.root, ME_APP)).resolves.toBe("main");
+
     await repo.git("remote", "set-head", "origin", "-d");
     await repo.git("switch", "-q", "-c", "here");
+
     await expect(defaultBranch(repo.root, ME_APP)).resolves.toBe("trunk");
     await expect(defaultBranch(repo.root, null)).resolves.toBe("here");
+
     const jq = "--jq .defaultBranchRef.name";
+
     expect(gh.calls).toStrictEqual([
       `repo view me/app --json defaultBranchRef ${jq}`.split(" "),
     ]);
@@ -206,6 +217,7 @@ describe("GitHub reads", () => {
   it("fails with gh_failed and git_failed when neither answers", async () => {
     fakeTool("gh", () => ({ status: 1, stderr: "offline\n" }));
     await repo.git("remote", "set-head", "origin", "-d");
+
     await expect(defaultBranch(repo.root, ME_APP)).rejects.toStrictEqual(
       new CliError("gh_failed", "offline")
     );
@@ -287,6 +299,7 @@ describe("clone paths", () => {
     repo.config({ cloneRoot: path.join(repo.home, "src") });
     mkdirSync(path.join(repo.home, "src", "me", "app"), { recursive: true });
     const root = path.join(repo.home, "src", "me", "app");
+
     await expect(cloneDestination(ME_APP)).rejects.toStrictEqual(
       new CliError(
         "path_conflict",
@@ -316,7 +329,9 @@ describe("clone paths", () => {
     expect(gh.calls).toStrictEqual([
       ["repo", "clone", "me/app", at("me", "app")],
     ]);
+
     await makeClone(at("me", "lib"), "https://github.com/me/lib");
+
     await expect(
       cloneRepo({ name: "lib", owner: "me" })
     ).resolves.toStrictEqual({ cloned: false, root: at("me", "lib") });
@@ -329,11 +344,13 @@ describe("clone paths", () => {
     repo.config({ cloneRoot: path.join(home, "clones") });
     fakeTool("gh", () => ({}));
     await cloneRepo(ME_APP);
+
     expect(statSync(home).mode.toString(8).slice(-3)).toBe("700");
   });
 
   it("fails with gh_failed when the clone fails", async () => {
     fakeTool("gh", () => ({ status: 1, stderr: "denied" }));
+
     await expect(cloneRepo(ME_APP)).rejects.toStrictEqual(
       new CliError("gh_failed", "denied")
     );

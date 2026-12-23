@@ -25,9 +25,12 @@ describe("omp", () => {
     symlinkSync(omp, path.join(bin, "link"));
     vi.stubEnv("TERN_WT_OMP", path.join(bin, "link"));
     vi.stubEnv("PATH", ["relative", "/nowhere", bin].join(path.delimiter));
+
     expect(findOmp()).toBe(path.join(bin, "link"));
+
     vi.stubEnv("TERN_WT_OMP", "");
     vi.stubEnv("X_TOOL", undefined);
+
     expect([findOmp(), findExecutable("X_TOOL", "omp")]).toStrictEqual([
       omp,
       omp,
@@ -37,9 +40,13 @@ describe("omp", () => {
       findExecutable("X_TOOL", "dir"),
       isExecutableFile(path.join(bin, "missing")),
     ]).toStrictEqual([null, null, false]);
+
     vi.stubEnv("PATH", path.relative(process.cwd(), bin));
+
     expect(findOmp()).toBeNull();
+
     vi.stubEnv("PATH", undefined);
+
     expect(findOmp()).toBeNull();
   });
 
@@ -60,6 +67,7 @@ describe("omp", () => {
     "reads the omp settings of %s in the folder",
     async (stdout, base, clone) => {
       const omp = fakeTool("omp", () => ({ stdout }));
+
       await expect(ompSettings(user.home)).resolves.toStrictEqual({
         omp: process.env.TERN_WT_OMP,
         settings: { base, clone },
@@ -78,6 +86,7 @@ describe("omp", () => {
 
     const omp = fakeTool("omp", () => answers.shift() ?? {});
     const bin = process.env.TERN_WT_OMP ?? "";
+
     await expect(ompWorktreeAdd(bin, "/r", ["b"])).resolves.toStrictEqual([
       "omp: clone fell back",
       "omp: other",

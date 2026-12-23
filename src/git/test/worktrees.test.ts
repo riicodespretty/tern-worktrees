@@ -11,7 +11,13 @@ import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
 import { failGit, spawned } from "@test/harness/tools.ts";
-import { describe, expect, it, onTestFinished } from "vite-plus/test";
+import {
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { checkoutAt, repoRoot } from "@/git/layout/layout.ts";
@@ -55,6 +61,7 @@ describe("the layout of a submodule", () => {
 
   it("gives no main checkout in a submodule folder", async () => {
     const sub = path.join(repo.root, "sub");
+
     await expect(
       Promise.all([repoRoot(sub), checkoutAt(sub)])
     ).resolves.toStrictEqual([null, null]);
@@ -62,16 +69,21 @@ describe("the layout of a submodule", () => {
 
   it("lists the gitlinks and the submodules, and tells which recorded commit a ref holds", async () => {
     const sub = path.join(repo.root, "sub");
+
     await expect(gitlinks(repo.root)).resolves.toStrictEqual(["sub"]);
     await expect(submodules(repo.root)).resolves.toStrictEqual(["sub"]);
+
     const head = await repo.git("-C", sub, "rev-parse", "HEAD");
     const recorded = head.trim();
+
     await expect(
       recordedSubmoduleCommit(repo.root, "HEAD", "sub")
     ).resolves.toBe(recorded);
+
     await repo.git("-C", sub, "commit", "-q", "--allow-empty", "-m", "lost");
     await repo.git("commit", "-q", "-am", "record lost");
     await repo.git("-C", sub, "reset", "-q", "--hard", "HEAD~1");
+
     await expect(
       recordedSubmoduleCommit(repo.root, "HEAD", "sub")
     ).resolves.toBeNull();
@@ -80,26 +92,32 @@ describe("the layout of a submodule", () => {
     ).resolves.toBeNull();
   });
 
-  it("throws git_failed for a gitlink path that is not UTF-8", async () => {
-    execFileSync(
-      "/bin/sh",
-      [
-        "-c",
-        "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),$(printf 'x\\377')",
-      ],
-      { cwd: repo.root }
-    );
-    await expect(gitlinks(repo.root)).rejects.toStrictEqual(
-      new CliError(
-        "git_failed",
-        "A path name cannot be decoded as UTF-8 without loss"
-      )
-    );
+  describe("a non-UTF-8 gitlink", () => {
+    beforeEach(() => {
+      execFileSync(
+        "/bin/sh",
+        [
+          "-c",
+          "git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),$(printf 'x\\377')",
+        ],
+        { cwd: repo.root }
+      );
+    });
+
+    it("throws git_failed for a gitlink path that is not UTF-8", async () => {
+      await expect(gitlinks(repo.root)).rejects.toStrictEqual(
+        new CliError(
+          "git_failed",
+          "A path name cannot be decoded as UTF-8 without loss"
+        )
+      );
+    });
   });
 
   it("initializes the submodules of a worktree and repairs the .git files that point nowhere", async () => {
     const wt = path.join(path.dirname(repo.root), "wt");
     await repo.git("worktree", "add", "-q", "-b", "wt", wt);
+
     await expect(updateSubmodules(repo.root, wt)).resolves.toStrictEqual([]);
     expect(existsSync(path.join(wt, "sub", "lib.txt"))).toBeTruthy();
 
@@ -115,6 +133,7 @@ describe("the layout of a submodule", () => {
       path.join(other, ".gitmodules"),
       '[submodule "valid"]\n\tpath = valid\n[submodule "gone"]\n\tpath = gone\n\turl = decoy\n'
     );
+
     await expect(updateSubmodules(repo.root, other)).resolves.toStrictEqual([]);
     expect(existsSync(path.join(other, "sub", "lib.txt"))).toBeTruthy();
     expect(
@@ -127,10 +146,13 @@ describe("the layout of a submodule", () => {
     await repo.git("worktree", "add", "-q", "-b", "wt", wt);
     write(path.join(wt, "sub", ".git"), "gitdir: ../nowhere\n");
     failGit((args) => args.includes("update"), "boom");
+
     await expect(updateSubmodules(repo.root, wt)).resolves.toStrictEqual([
       "submodule update failed: boom",
     ]);
+
     const copied = path.join(repo.root, ".git", "worktrees", "wt", "modules");
+
     expect(existsSync(path.join(copied, "sub", "HEAD"))).toBeTruthy();
     expect(existsSync(path.join(wt, "sub", ".git"))).toBeFalsy();
   });
@@ -141,6 +163,7 @@ describe("the layout of a submodule", () => {
     await repo.git("worktree", "add", "-q", "-b", "wt", wt);
     write(path.join(wt, "sub", ".git"), "gitdir: ../nowhere\n");
     failGit((args) => args.includes("update"), " boom \n");
+
     await expect(updateSubmodules(sub, wt)).resolves.toStrictEqual([
       `submodule repair failed: ENOENT: no such file or directory, lstat '${path.join(sub, ".git", "modules")}'`,
       "submodule update failed: boom",
@@ -175,25 +198,25 @@ describe(parseWorktrees, () => {
   const ROOT = "/r/.trash/root";
 
   it.each([
-    ["/wt/a", "detached\0locked", { locked: "" }],
+    ["/wt/a", "detached\0locked", [{ locked: "" }]],
     [
       "/wt/b",
       "branch refs/heads/feat/x\0locked why\0prunable gitdir is gone",
-      { branch: "feat/x", locked: "why", prunable: true },
+      [{ branch: "feat/x", locked: "why", prunable: true }],
     ],
-    ["/x/.pool/r", "detached", {}],
-    ["/wt/.trash/slug", "detached", {}],
-    [`/wt/${UUID}`, "detached", {}],
-    [`/wt/.trash/x${UUID}`, "detached", {}],
-    [`/wt/.trash/${UUID}x`, "detached", {}],
-    ["/wt/.pool/r", "detached", null],
-    [`/wt/.trash/${UUID}`, "detached", null],
+    ["/x/.pool/r", "detached", [{}]],
+    ["/wt/.trash/slug", "detached", [{}]],
+    [`/wt/${UUID}`, "detached", [{}]],
+    [`/wt/.trash/x${UUID}`, "detached", [{}]],
+    [`/wt/.trash/${UUID}x`, "detached", [{}]],
+    ["/wt/.pool/r", "detached", []],
+    [`/wt/.trash/${UUID}`, "detached", []],
   ])("reads the worktree %s with %j", (dir, fields, expected) => {
     const output = `${MAIN}\0worktree ${dir}\0HEAD bbb\0${fields}\0\0`;
 
     expect(parseWorktrees(output, ROOT, "/wt")).toStrictEqual([
       entry({ branch: "main", head: "aaa", main: true, path: ROOT }),
-      ...(expected ? [entry({ head: "bbb", path: dir, ...expected })] : []),
+      ...expected.map((over) => entry({ head: "bbb", path: dir, ...over })),
     ]);
   });
 
@@ -228,6 +251,7 @@ describe("worktree reads", () => {
     await repo.git(...add, "-b", "a", path.join(base, "a"));
     await repo.git(...add, "--detach", path.join(base, ".pool", "repo"));
     const listed = await worktrees(repo.root, base);
+
     expect(
       listed.map((worktree) => [worktree.path, worktree.branch])
     ).toStrictEqual([
@@ -244,19 +268,24 @@ describe("worktree reads", () => {
   it("gives the branch and the changes with one git status, and counts without submodules when git fails", async () => {
     write(path.join(repo.root, "new.txt"));
     write(path.join(repo.root, "README.md"), "changed\n");
+
     await expect(worktreeStatus(repo.root)).resolves.toStrictEqual({
       branch: "main",
       count: 2,
       error: null,
     });
     expect(gitCalls()).toHaveLength(1);
+
     failGit((args) => args.includes("--ignore-submodules=none"), " broke \n");
+
     await expect(worktreeStatus(repo.root)).resolves.toStrictEqual({
       branch: "main",
       count: 2,
       error: "broke",
     });
+
     failGit((args) => args.includes("status"), "all broke");
+
     await expect(worktreeStatus(repo.root)).resolves.toStrictEqual({
       branch: "main",
       count: 0,
@@ -267,6 +296,7 @@ describe("worktree reads", () => {
   it("lists the changed and untracked files although the config hides untracked files", async () => {
     await repo.git("config", "status.showUntrackedFiles", "no");
     write(path.join(repo.root, "dir", "new.txt"));
+
     await expect(dirtyFiles(repo.root)).resolves.toStrictEqual([
       "?? dir/new.txt",
     ]);
@@ -275,48 +305,55 @@ describe("worktree reads", () => {
     });
   });
 
-  it("lists the files of the ignored folders and skips the rebuildable segments", async () => {
-    write(
-      path.join(repo.root, ".gitignore"),
-      "*.log\nbuild/\nnode_modules/\ncache/\n!cache/keep/\n"
-    );
+  describe("ignored files with a fifo", () => {
+    beforeEach(() => {
+      mkdirSync(path.join(repo.root, "build"), { recursive: true });
+      execFileSync("/usr/bin/mkfifo", [path.join(repo.root, "build", "fifo")]);
+    });
 
-    for (const file of [
-      "build/a.txt",
-      "build/sub/b.txt",
-      "build/nested/.git/HEAD",
-      "deep/node_modules/y.log",
-      "node_modules/z",
-      "cache/keep/k",
-      "x.log",
-      "logs/a.log",
-      "logs/b.log",
-    ]) {
-      write(path.join(repo.root, file));
-    }
+    it("lists the files of the ignored folders and skips the rebuildable segments", async () => {
+      write(
+        path.join(repo.root, ".gitignore"),
+        "*.log\nbuild/\nnode_modules/\ncache/\n!cache/keep/\n"
+      );
 
-    symlinkSync("a.txt", path.join(repo.root, "build", "link"));
-    execFileSync("/usr/bin/mkfifo", [path.join(repo.root, "build", "fifo")]);
-    const entries = await ignoredEntries(repo.root, ["node_modules"]);
-    expect(entries.toSorted()).toStrictEqual([
-      "build/a.txt",
-      "build/link",
-      "build/nested/",
-      "build/sub/b.txt",
-      "cache/keep/k",
-      "logs/a.log",
-      "logs/b.log",
-      "x.log",
-    ]);
-    await expect(
-      ignoredEntries(repo.root, [
-        "build",
-        "cache",
-        "logs",
+      for (const file of [
+        "build/a.txt",
+        "build/sub/b.txt",
+        "build/nested/.git/HEAD",
+        "deep/node_modules/y.log",
+        "node_modules/z",
+        "cache/keep/k",
         "x.log",
-        "node_modules",
-      ])
-    ).resolves.toStrictEqual([]);
+        "logs/a.log",
+        "logs/b.log",
+      ]) {
+        write(path.join(repo.root, file));
+      }
+
+      symlinkSync("a.txt", path.join(repo.root, "build", "link"));
+      const entries = await ignoredEntries(repo.root, ["node_modules"]);
+
+      expect(entries.toSorted()).toStrictEqual([
+        "build/a.txt",
+        "build/link",
+        "build/nested/",
+        "build/sub/b.txt",
+        "cache/keep/k",
+        "logs/a.log",
+        "logs/b.log",
+        "x.log",
+      ]);
+      await expect(
+        ignoredEntries(repo.root, [
+          "build",
+          "cache",
+          "logs",
+          "x.log",
+          "node_modules",
+        ])
+      ).resolves.toStrictEqual([]);
+    });
   });
 
   it.skipIf(process.getuid?.() === 0)(
@@ -328,6 +365,7 @@ describe("worktree reads", () => {
       onTestFinished(() => {
         chmodSync(path.join(repo.root, "build"), 0o755);
       });
+
       await expect(ignoredEntries(repo.root, [])).resolves.toStrictEqual([
         "build/",
       ]);

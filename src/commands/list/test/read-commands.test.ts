@@ -111,10 +111,13 @@ describe("branches", () => {
       path.join(wtRoot(repo), ".pool", "app")
     );
     const run = await repo.cli("branches", "--repo", path.join(app, "src"));
+
     expect(run.json).toStrictEqual(
       contract("branches", { repo: app, worktree })
     );
+
     const json = "--json number,title,headRefName,isCrossRepository";
+
     expect(gh.calls).toStrictEqual([
       `pr list --repo me/app --state open --limit 200 ${json}`.split(" "),
     ]);
@@ -125,16 +128,19 @@ describe("branches", () => {
 
   it("gives the contract fixtures offline with no fetch, and when gh fails", async () => {
     const { app, bare } = await appWithX();
+
     await expect(
       repo.cli("branches", "--repo", app, "--offline")
     ).resolves.toMatchObject({
       json: contract("branches-offline", { repo: app }),
     });
     expect(gitCalls().some((call) => call.includes("fetch"))).toBeFalsy();
+
     await useGithubOrigin(repo, app, bare);
     fakeTool("gh", () => ({ status: 1, stderr: "fake gh: no fixture\n" }));
     const worktree = path.join(wtRoot(repo), "app", "x");
     await addWorktree(repo, app, worktree, "x");
+
     await expect(repo.cli("branches", "--repo", app)).resolves.toMatchObject({
       json: contract("branches-pr-list-failed", { repo: app, worktree }),
     });
@@ -142,6 +148,7 @@ describe("branches", () => {
 
   it("warns for a failed fetch, and lists local branches newest first without an origin", async () => {
     failGit((args) => args.includes("fetch"), " no network \n");
+
     await expect(
       repo.cli("branches", "--repo", repo.root)
     ).resolves.toMatchObject({
@@ -151,11 +158,13 @@ describe("branches", () => {
         warnings: ["fetch failed: no network"],
       },
     });
+
     await repo.git("remote", "remove", "origin");
     await repo.git("tag", "v1");
     await repo.git("switch", "-q", "-c", "new");
     await datedCommit(repo, repo.root, "2030-01-01T00:00:00Z");
     const run = await repo.cli("branches", "--repo", repo.root);
+
     expect(run.json).toMatchObject({
       branches: ["new", "main"],
       default: "new",
@@ -169,6 +178,7 @@ describe("branches", () => {
     await addWorktree(repo, repo.root, "-b", "o", path.join(root, "o", "deep"));
     await addWorktree(repo, repo.root, "-b", "e", path.join(repo.home, "else"));
     const run = await repo.cli("branches", "--repo", repo.root, "--offline");
+
     expect(run.json).toMatchObject({
       branches: ["e", "main", "o", "t"],
       worktrees: [
@@ -191,6 +201,7 @@ describe("branches", () => {
 
   it("fails with git_failed when git cannot list the branches", async () => {
     failGit((args) => args.includes("for-each-ref"), "broken refs");
+
     await expect(
       repo.cli("branches", "--repo", repo.root, "--offline")
     ).resolves.toMatchObject(failed("git_failed", "broken refs"));
@@ -253,6 +264,7 @@ describe("branches and list with ovnfs checkouts", () => {
     await datedCommit(repo, first, "2031-01-01T00:00:00Z");
     await datedCommit(repo, checkout(), "2030-01-01T00:00:00Z");
     const branches = await repo.cli("branches", "--repo", checkout());
+
     expect(branches.json).toMatchObject({
       branches: ["feature", "main"],
       repo: repo.root,
@@ -269,7 +281,9 @@ describe("branches and list with ovnfs checkouts", () => {
         },
       ],
     });
+
     spawned().length = 0;
+
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: {
         worktrees: [
@@ -303,6 +317,7 @@ describe("branches and list with ovnfs checkouts", () => {
     await repo.git("-C", checkout(), "switch", "-q", "-c", "fix");
     writeFileSync(path.join(checkout(), "new.txt"), "");
     const run = await repo.cli("list", "--repo", checkout());
+
     expect(run.json).toStrictEqual(
       contract("list-all-checkout", {
         feat,
@@ -318,6 +333,7 @@ describe("branches and list with ovnfs checkouts", () => {
   it("warns when ovnfs status fails and takes the folder of the first checkout", async () => {
     fakeOvnfs(repo, "status");
     const run = await repo.cli("list");
+
     expect(run.json).toMatchObject({
       checkoutRoot: path.dirname(checkout()),
       warnings: ["ovnfs status failed: fake ovnfs: status failed"],
@@ -327,14 +343,17 @@ describe("branches and list with ovnfs checkouts", () => {
   it("leaves out a checkout whose source is gone and runs no ovnfs with checkout linked", async () => {
     fakeOvnfs(repo);
     rmSync(path.join(repo.root, ".git"), { force: true, recursive: true });
+
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: { worktrees: [] },
     });
     await expect(repo.cli("resolve", checkout())).resolves.toMatchObject({
       json: { repos: [{ root: null }] },
     });
+
     repo.config({ checkout: "linked" });
     const ovnfs = fakeOvnfs(repo);
+
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: { checkoutRoot: null, worktrees: [] },
     });
@@ -344,6 +363,7 @@ describe("branches and list with ovnfs checkouts", () => {
   it("fails with ovnfs_failed when ovnfs ls fails", async () => {
     fakeOvnfs(repo, "ls");
     const expected = failed("ovnfs_failed", "fake ovnfs: ls failed");
+
     await expect(repo.cli("list")).resolves.toMatchObject(expected);
     await expect(
       repo.cli("branches", "--repo", repo.root)
@@ -375,6 +395,7 @@ describe("list", () => {
 
     spawned().length = 0;
     const run = await repo.cli("list", "--all");
+
     expect(run.json).toStrictEqual(
       contract("list-all", { feat, omp, root, repo: app })
     );
@@ -388,6 +409,7 @@ describe("list", () => {
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: { root: wtRoot(repo), worktrees: [] },
     });
+
     const other = path.join(path.dirname(repo.root), "other", "repo");
     const at = (...parts: string[]) => path.join(wtRoot(repo), ...parts);
     await repo.git("clone", "-q", repo.root, other);
@@ -397,6 +419,7 @@ describe("list", () => {
     await addWorktree(repo, repo.root, "-b", "d", at("repo", "C"));
     spawned().length = 0;
     const all = await repo.cli("list", "--all");
+
     expect(all.json).toMatchObject({
       worktrees: [
         { branch: "a" },
@@ -405,11 +428,13 @@ describe("list", () => {
       ],
     });
     expect(gitCalls()).toHaveLength(3);
+
     const zz = path.join(path.dirname(repo.root), "zz");
     await repo.git("clone", "-q", repo.root, zz);
     await addWorktree(repo, zz, "-b", "z", at("zz", "z"));
     spawned().length = 0;
     const run = await repo.cli("list", "--repo", repo.root);
+
     expect(run.json).toMatchObject({
       worktrees: [{ branch: "a", repo: repo.root }, { branch: "d" }],
     });
@@ -418,6 +443,7 @@ describe("list", () => {
 
   it("gives no checkout root when ovnfs status fails and lists no checkout", async () => {
     fakeOvnfs(repo, "status");
+
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: {
         checkoutRoot: null,
@@ -433,6 +459,7 @@ describe("list", () => {
       (args) => args.includes("--ignore-submodules=none"),
       "broken sub\n"
     );
+
     await expect(repo.cli("list")).resolves.toMatchObject({
       json: {
         warnings: [`changed files not counted in ${dir}: broken sub`],

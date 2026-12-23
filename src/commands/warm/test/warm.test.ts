@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,13 +14,18 @@ import path from "node:path";
 import { exec } from "@test/harness/global-setup.ts";
 import { useRepo } from "@test/harness/repo.ts";
 import {
+  beforeGit,
+  clearGitFails,
   failGit,
   fakeOvnfs,
   fakeTool,
-  harnessState,
+  onSleep,
+  sleeps,
   spawned,
 } from "@test/harness/tools.ts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+import { useSleeper } from "@/commands/warm/warm.ts";
 
 const SECOND_MS = 1000;
 const LATE_MS = 300;
@@ -76,7 +80,7 @@ describe("warm", () => {
       async () => {
         await warm();
         await pushCommit();
-        harnessState.sleeps.length = 0;
+        sleeps().length = 0;
       },
     ],
   ] as const;
@@ -87,13 +91,13 @@ describe("warm", () => {
       await arrange();
       const lockAtSleep: string[] = [];
 
-      harnessState.onSleep = () => {
+      onSleep(() => {
         for (const file of [...poolFiles(), path.join(gitDir(), "index")]) {
           utimesSync(file, AGED, AGED);
         }
 
         lockAtSleep.push(readFileSync(lockFile(), "utf-8"));
-      };
+      });
 
       const hooks = path.join(repo.root, ".git", "hooks");
       mkdirSync(hooks, { recursive: true });
@@ -111,7 +115,7 @@ describe("warm", () => {
         head: await headOf(pool()),
         locked: existsSync(lockFile()),
         racy: poolFiles().filter((file) => secondOf(file) >= secondOf(index)),
-        waits: harnessState.sleeps,
+        waits: sleeps(),
       }).toStrictEqual({
         head: await headOf(repo.root, "origin/main"),
         json: { reason, warmed: pool() },
@@ -127,9 +131,9 @@ describe("warm", () => {
     "%s the pool and unlocks it when the index settle throws",
     async (_name, _reason, arrange) => {
       await arrange();
-      harnessState.onSleep = () => {
+      onSleep(() => {
         throw new Error("settle failed");
-      };
+      });
 
       await expect(warm()).resolves.toMatchObject({ code: 1 });
       expect(existsSync(lockFile())).toBeFalsy();
@@ -160,6 +164,7 @@ describe("warm", () => {
     rmSync(ternWt(), { recursive: true });
     await repo.git("commit", "-q", "--allow-empty", "-m", "local");
     await warm();
+
     await expect(headOf(pool())).resolves.toBe(
       await headOf(repo.root, "origin/HEAD")
     );
@@ -225,22 +230,14 @@ describe("warm", () => {
     "gives ready and keeps the lock of a running warm that %s the pool between the checks and the write of this warm",
     async (_name, word, arrange, other) => {
       await arrange();
-      harnessState.spawned.length = 0;
+      spawned().length = 0;
       const commit = await headOf(repo.root, "origin/HEAD");
-      let done = false;
-      failGit((args) => {
-        if (!done && args.includes("worktree") && args.includes(word)) {
-          done = true;
-          execFileSync("/usr/bin/git", [
-            "-C",
-            repo.root,
-            "worktree",
-            ...other(commit),
-          ]);
+      beforeGit(
+        (args) => args.includes("worktree") && args.includes(word),
+        async () => {
+          await repo.git("worktree", ...other(commit));
         }
-
-        return false;
-      }, "");
+      );
 
       await expect(warm()).resolves.toMatchObject({
         code: 0,
@@ -253,12 +250,15 @@ describe("warm", () => {
 
   it("fails with the error of its own failed add, unlocks nothing, and the next warm adds the pool without --force", async () => {
     failGit((args) => args.includes("add"), "fatal: no space\n");
+
     await expect(warm()).resolves.toMatchObject({
       code: 1,
       json: { error: { code: "git_failed", message: "fatal: no space" } },
     });
     expect(gitCalls("unlock")).toStrictEqual([]);
-    harnessState.gitFails.length = 0;
+
+    clearGitFails();
+
     await expect(warm()).resolves.toMatchObject({
       json: { reason: "created", warmed: pool() },
     });
@@ -307,7 +307,8 @@ describe("warm", () => {
   it("passes --force to git worktree add when git keeps the record of a pool folder that is gone", async () => {
     await warm();
     rmSync(pool(), { recursive: true });
-    harnessState.spawned.length = 0;
+    spawned().length = 0;
+
     await expect(warm()).resolves.toMatchObject({
       json: { reason: "created", warmed: pool() },
     });
@@ -354,6 +355,7 @@ describe("warm", () => {
       }
 
       change();
+
       await expect(warm()).resolves.toMatchObject({
         json: { reason, warmed: null },
       });
@@ -369,6 +371,24 @@ describe("warm", () => {
       json: { error: { code: "bad_args", message: "--repo is required" } },
     });
   });
+
+  it("replaces and puts back the wait function through useSleeper", async () => {
+    const customWaits: number[] = [];
+
+    const restore = useSleeper(async (ms) => {
+      customWaits.push(ms);
+      await Promise.resolve();
+    });
+
+    onTestFinished(restore);
+    await warm();
+    restore();
+    await pushCommit();
+    await warm();
+
+    expect(customWaits).toHaveLength(1);
+    expect(sleeps()).toHaveLength(1);
+  });
 });
 
 describe("warm without origin", () => {
@@ -378,7 +398,9 @@ describe("warm without origin", () => {
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
       json: { reason: "created" },
     });
+
     const dir = path.join(repo.home, "tern-wt", "worktrees", ".pool", "repo");
+
     await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
       await repo.git("rev-parse", "HEAD")
     );

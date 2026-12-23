@@ -103,6 +103,7 @@ describe("create", () => {
       await pushCommit();
       await pushOnly("feature/x");
       await repo.git("reset", "-q", "--hard", "HEAD~");
+
       await expect(create("--branch", branch, ...flags)).resolves.toMatchObject(
         {
           code: 0,
@@ -110,7 +111,9 @@ describe("create", () => {
         }
       );
       expect(background()).toStrictEqual(warmed());
+
       const dir = wt(branch.replace("/", "-"));
+
       await expect(branchOf(dir)).resolves.toStrictEqual({
         commit: await at(repo.root, "rev-parse", start),
         head: branch,
@@ -144,6 +147,7 @@ describe("create", () => {
       await repo.git("branch", "feature");
       await create("--branch", "feature");
       vi.useRealTimers();
+
       expect(gitCalls("for-each-ref")).toHaveLength(count + 1);
       expect(gitCalls("fetch")).toStrictEqual(
         Array.from({ length: count }, () => [
@@ -163,12 +167,15 @@ describe("create", () => {
     await repo.git("commit", "-q", "--allow-empty", "-m", "side");
     await repo.git("push", "-q", "origin", "side");
     await create("--branch", "n", "--new");
+
     await expect(branchOf(wt("n"))).resolves.toMatchObject({
       upstream: "origin/main",
     });
+
     await repo.git("config", "remote.origin.followRemoteHEAD", "never");
     await repo.git("remote", "set-head", "origin", "-d");
     await create("--branch", "m", "--new");
+
     await expect(branchOf(wt("m"))).resolves.toMatchObject({
       upstream: "origin/side",
     });
@@ -177,6 +184,7 @@ describe("create", () => {
   it("warns when the fetch fails and goes on", async () => {
     await repo.git("remote", "set-url", "origin", path.join(repo.home, "none"));
     await repo.git("branch", "feature");
+
     await expect(create("--branch", "feature")).resolves.toMatchObject({
       json: {
         status: "created",
@@ -189,6 +197,7 @@ describe("create", () => {
     await repo.cli("warm", "--repo", repo.root);
     await pushCommit();
     spawned().length = 0;
+
     await expect(create("--branch", "p", "--new")).resolves.toMatchObject({
       json: created("p", "p"),
     });
@@ -205,12 +214,19 @@ describe("create", () => {
   });
 
   it.for([
-    ["a new branch", "p", ["--new"], "origin/main", "files"],
-    ["a branch only on origin", "feature/x", [], "origin/feature/x", "files"],
-    ["a new branch", "p", ["--new"], "origin/main", "reftable"],
-  ] satisfies [string, string, string[], string, string][])(
+    ["a new branch", "p", ["--new"], "origin/main", "files", 0],
+    [
+      "a branch only on origin",
+      "feature/x",
+      [],
+      "origin/feature/x",
+      "files",
+      0,
+    ],
+    ["a new branch", "p", ["--new"], "origin/main", "reftable", 1],
+  ] satisfies [string, string, string[], string, string, number][])(
     "claims a pool at the start commit of %s with no switch and the %s ref format, gives the upstream of git switch, and asks git for the pool HEAD only when its file names a ref",
-    async ([, branch, flags, upstream, format], { skip }) => {
+    async ([, branch, flags, upstream, format, headReads], { skip }) => {
       if (format === "reftable") {
         const migrated = await repo
           .git("refs", "migrate", "--ref-format=reftable")
@@ -233,12 +249,12 @@ describe("create", () => {
         poolLeft: existsSync(pool()),
         switches: gitCalls("switch"),
       }).toStrictEqual({
+        headReads,
         branch: {
           commit: await at(repo.root, "rev-parse", upstream),
           head: branch,
           upstream,
         },
-        headReads: format === "reftable" ? 1 : 0,
         poolLeft: false,
         switches: [],
       });
@@ -248,6 +264,7 @@ describe("create", () => {
   it("adds with git while a warm writes the pool and its HEAD is not there yet", async () => {
     await repo.cli("warm", "--repo", repo.root);
     rmSync(path.join(await at(pool(), "rev-parse", "--git-dir"), "HEAD"));
+
     await expect(create("--branch", "n", "--new")).resolves.toMatchObject({
       json: created("n", "n"),
     });
@@ -257,6 +274,7 @@ describe("create", () => {
   it("leaves the background warm after a claim, which makes the pool again", async () => {
     await repo.cli("warm", "--repo", repo.root);
     await create("--branch", "p", "--new");
+
     expect(background()).toStrictEqual(warmed());
     await expect(repo.cli("warm", "--repo", repo.root)).resolves.toMatchObject({
       json: { reason: "created", warmed: pool() },
@@ -298,6 +316,7 @@ describe("create", () => {
   it("adds with git when the pool folder is not a worktree, and warm refuses that folder", async () => {
     mkdirSync(pool(), { recursive: true });
     writeFileSync(path.join(pool(), "x"), "");
+
     await expect(create("--branch", "p", "--new")).resolves.toMatchObject({
       json: created("p", "p"),
     });
@@ -339,6 +358,7 @@ describe("create", () => {
   it("starts no warm and no ps with the key pool false", async () => {
     repo.config({ pool: false });
     await create("--branch", "p", "--new");
+
     expect(background()).toStrictEqual([]);
     expect(spawned().filter(([name]) => name === "ps")).toStrictEqual([]);
   });
@@ -347,8 +367,10 @@ describe("create", () => {
     await expect(create("--branch", "main")).resolves.toMatchObject({
       json: { kind: null, owner: "main", path: repo.root, status: "reused" },
     });
+
     const elsewhere = path.join(repo.home, "elsewhere");
     await repo.git("worktree", "add", "-q", "-b", "e", elsewhere);
+
     await expect(create("--branch", "e")).resolves.toMatchObject({
       json: contract("create-elsewhere", {
         branch: "e",
@@ -366,6 +388,7 @@ describe("create", () => {
     const gone = path.join(repo.home, "gone");
     await repo.git("worktree", "add", "-q", "-b", "g", gone);
     rmSync(gone, { recursive: true });
+
     await expect(create("--branch", "g")).resolves.toMatchObject({
       json: created("g", "g"),
     });
@@ -389,11 +412,13 @@ describe("create", () => {
     [["--branch", "a..b"], "bad branch name a..b", true],
   ])("refuses %j with bad_args", async (args, message, withRepo) => {
     const run = withRepo ? create(...args) : repo.cli("create", ...args);
+
     await expect(run).resolves.toMatchObject(failed("bad_args", message));
   });
 
   it("refuses a taken path, a folder outside a repository and a failed worktree list", async () => {
     mkdirSync(wt("taken"), { recursive: true });
+
     await expect(create("--branch", "taken", "--new")).resolves.toMatchObject(
       failed(
         "path_conflict",
@@ -403,13 +428,17 @@ describe("create", () => {
         }
       )
     );
+
     const outside = path.dirname(repo.root);
+
     await expect(
       repo.cli("create", "--repo", outside, "--branch", "x")
     ).resolves.toMatchObject(
       failed("not_a_repo", `${outside} is not in a git repository`)
     );
+
     failGit((args) => args.includes("list"), "fatal: no list\n");
+
     await expect(create("--branch", "x", "--new")).resolves.toMatchObject(
       failed("git_failed", "fatal: no list")
     );
@@ -438,14 +467,18 @@ describe("create without origin", () => {
         ["fetch", "--show-current", "--get"].some((word) => call.includes(word))
       )
     ).toStrictEqual([]);
+
     const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "n");
+
     await expect(repo.git("-C", dir, "rev-parse", "HEAD")).resolves.toBe(
       await repo.git("rev-parse", "base")
     );
+
     const sep = path.join(repo.home, "sep");
     const meta = path.join(repo.home, "meta");
     await repo.git("init", "-q", "--separate-git-dir", meta, sep);
     await repo.git("-C", sep, "commit", "-q", "--allow-empty", "-m", "i");
+
     await expect(
       repo.cli("create", "--repo", sep, "--branch", "s", "--new", "--no-tab")
     ).resolves.toMatchObject(
@@ -458,6 +491,7 @@ describe("create without origin", () => {
 
   it("refuses a new branch when the main checkout has a detached HEAD and no origin", async () => {
     await repo.git("switch", "-q", "--detach");
+
     await expect(
       repo.cli(
         "create",
@@ -486,6 +520,7 @@ describe("create with submodules", () => {
       "--no-tab"
     );
     const dir = path.join(repo.home, "tern-wt", "worktrees", "repo", "s");
+
     expect(existsSync(path.join(dir, "sub", "lib.txt"))).toBeTruthy();
     expect(background()).toStrictEqual([]);
   });
@@ -516,10 +551,13 @@ describe("create: a claim after the start moved", () => {
     }
 
     mkdirSync(path.dirname(facts.target.path), { recursive: true });
+
     await expect(runPlan(created.plan)).resolves.toMatchObject({
       used: "fallback",
     });
+
     const dir = facts.target.path;
+
     await expect(repo.git("-C", dir, "status", "--porcelain")).resolves.toBe(
       ""
     );

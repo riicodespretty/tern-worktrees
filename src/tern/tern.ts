@@ -70,10 +70,8 @@ const ternExe = () => {
  *
  * @returns The path or the name of the Tern binary to run.
  */
-export const ternBin = () =>
-  envVar("TERN_BIN") ??
-  ternExe() ??
-  (existsSync(TERN_APP_BIN) ? TERN_APP_BIN : "tern");
+export const ternBin = (appBin = TERN_APP_BIN) =>
+  envVar("TERN_BIN") ?? ternExe() ?? (existsSync(appBin) ? appBin : "tern");
 
 const tern = async (args: string[]) =>
   await must([ternBin(), ...args, "--json"], "tern_failed");

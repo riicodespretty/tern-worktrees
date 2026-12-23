@@ -206,6 +206,7 @@ describe("the layout of a folder", () => {
 
   it("reads the whole layout with one git process", async () => {
     const layout = await readLayout(repo.root);
+
     expect([layout.fetchHead, layout.superproject ?? null]).toStrictEqual([
       path.join(repo.root, ".git", "FETCH_HEAD"),
       null,
@@ -228,6 +229,7 @@ describe("ref and commit reads", () => {
     await repo.git("commit", "-q", "--allow-empty", "-m", "two");
     const tip = await rev("HEAD");
     const { root } = repo;
+
     await expect(
       Promise.all([
         hasRef(root, "refs/heads/main"),
@@ -257,8 +259,10 @@ describe("ref and commit reads", () => {
     await expect(requireBranchName(root, "bad..name")).rejects.toStrictEqual(
       new CliError("bad_args", "bad branch name bad..name")
     );
+
     await repo.git("tag", "main");
     await repo.git("switch", "-q", "--detach");
+
     await expect(currentBranch(root)).resolves.toBeNull();
   });
 
@@ -271,7 +275,9 @@ describe("ref and commit reads", () => {
         .map((call) => call.slice(3).join(" "))
         .toSorted()
     ).toStrictEqual(["fetch --prune origin", "fetch origin"]);
+
     failGit((args) => args.includes("fetch"), " no network \n");
+
     await expect(fetchOrigin(repo.root, true)).resolves.toBe(
       "fetch failed: no network"
     );
@@ -279,8 +285,11 @@ describe("ref and commit reads", () => {
 
   it("tells if a fetch of origin writes a ref by the refspecs of the repository", async () => {
     const ref = "refs/remotes/origin/x";
+
     await expect(originFetches(repo.root, ref)).resolves.toBeTruthy();
+
     await repo.git("config", "--add", "remote.origin.fetch", "^refs/heads/x");
+
     await expect(originFetches(repo.root, ref)).resolves.toBeFalsy();
   });
 
@@ -292,6 +301,7 @@ describe("ref and commit reads", () => {
     write(path.join(repo.root, "README.md"), "stash me\n");
     await repo.git("stash", "-q");
     const stash = await rev("stash@{0}");
+
     await expect(
       Promise.all([
         remoteTips(repo.root),
@@ -319,6 +329,7 @@ describe("ref and commit reads", () => {
 
     const loose = out.trim();
     const off = await commitsOffRemotes(repo.root, [loose]);
+
     expect(off.map(({ hash }) => hash).toSorted()).toStrictEqual(
       [local, loose].toSorted()
     );
@@ -331,10 +342,13 @@ describe("ref and commit reads", () => {
     await repo.git("update-ref", "refs/remotes/ovnfs/c/main", leaving);
     await repo.git("reset", "-q", "--hard", head);
     const tree = await rev("HEAD^{tree}");
+
     await expect(
       heldCommits(repo.root, [head, leaving, tree, "f".repeat(40)])
     ).resolves.toStrictEqual(new Set([head]));
+
     spawned().length = 0;
+
     await expect(heldCommits(repo.root, [])).resolves.toStrictEqual(new Set());
     expect(spawned()).toStrictEqual([]);
   });

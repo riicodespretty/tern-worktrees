@@ -1,4 +1,5 @@
 import {
+  accessSync,
   chmodSync,
   existsSync,
   lstatSync,
@@ -13,38 +14,29 @@ import {
 import path from "node:path";
 
 import { contract, useHome } from "@test/harness/repo.ts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
-import { run as setup } from "@/commands/setup/setup.ts";
+import { run as setup, setupLinks } from "@/commands/setup/setup.ts";
+import type { SetupFs } from "@/commands/setup/setup.ts";
 
-const race = vi.hoisted(() => {
-  const before = new Map<string, () => void>();
+const before = new Map<string, () => void>();
 
-  const fire = (call: string) => {
-    const effect = before.get(call);
-    before.delete(call);
-    effect?.();
-  };
+const fire = (call: string) => {
+  const effect = before.get(call);
+  before.delete(call);
+  effect?.();
+};
 
-  return { before, fire };
-});
-
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  const racing = {
-    accessSync: ((target, mode) => {
-      race.fire("access");
-      actual.accessSync(target, mode);
-    }) satisfies typeof actual.accessSync,
-    symlinkSync: ((target, link) => {
-      race.fire("symlink");
-      actual.symlinkSync(target, link);
-    }) satisfies typeof actual.symlinkSync,
-  };
-
-  return { ...actual, ...racing, default: { ...actual, ...racing } };
-});
+const racingFs: SetupFs = {
+  accessSync: (target, mode) => {
+    fire("access");
+    accessSync(target, mode);
+  },
+  symlinkSync: (target, link) => {
+    fire("symlink");
+    symlinkSync(target, link);
+  },
+};
 
 const PACKAGE = realpathSync(
   path.resolve(import.meta.dirname, "..", "..", "..", "..")
@@ -77,8 +69,10 @@ const content = (link: string) =>
     ? readlinkSync(link)
     : readFileSync(link, "utf-8");
 
-const conflict = async (blocked: string, reason: string) => {
-  const failure = Promise.resolve([]).then(setup);
+const conflict = async (blocked: string, reason: string, fs?: SetupFs) => {
+  const failure = Promise.resolve().then(() =>
+    fs ? setupLinks([], fs) : setup([])
+  );
 
   await expect(failure).rejects.toMatchObject({
     code: "path_conflict",
@@ -117,15 +111,17 @@ describe(setup, () => {
     await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("created") },
     });
-    race.before.set("symlink", () => {
+
+    before.set("symlink", () => {
       throw new Error("setup made a link that it keeps");
     });
-    await expect(user.cli("setup")).resolves.toMatchObject({
-      json: { links: links("kept") },
-    });
-    race.before.clear();
+
+    expect(setupLinks([], racingFs)).toStrictEqual({ links: links("kept") });
+
+    before.clear();
     place(binLink(), linkTo(OTHER));
     place(skillLink(), linkTo(OTHER));
+
     await expect(user.cli("setup")).resolves.toMatchObject({
       json: { links: links("replaced") },
     });
@@ -142,16 +138,17 @@ describe(setup, () => {
     [true, "symlink"],
   ])(
     "keeps the CLI link when a second setup links it first, with a link before %s, at %s",
-    async (linkedBefore, call) => {
+    (linkedBefore, call) => {
       if (linkedBefore) {
         place(binLink(), linkTo(OTHER));
       }
 
-      race.before.set(call, () => {
+      before.set(call, () => {
         place(binLink(), linkTo(BIN_TARGET));
       });
-      await expect(user.cli("setup")).resolves.toMatchObject({
-        json: { links: links("kept", "created") },
+
+      expect(setupLinks([], racingFs)).toStrictEqual({
+        links: links("kept", "created"),
       });
     }
   );
@@ -196,10 +193,11 @@ describe(setup, () => {
         place(binLink(), linkTo(OTHER));
       }
 
-      race.before.set(call, () => {
+      before.set(call, () => {
         place(binLink(), occupy);
       });
-      await conflict(binLink(), reason);
+      await conflict(binLink(), reason, racingFs);
+
       expect([content(binLink()), existsSync(skillLink())]).toStrictEqual([
         left,
         false,
@@ -208,11 +206,12 @@ describe(setup, () => {
   );
 
   it("refuses with the error of the link for a different cause", async () => {
-    race.before.set("symlink", () => {
+    before.set("symlink", () => {
       chmodSync(path.dirname(binLink()), 0o500);
     });
-    await conflict(binLink(), "cannot be used: Error: EACCES");
+    await conflict(binLink(), "cannot be used: Error: EACCES", racingFs);
     chmodSync(path.dirname(binLink()), 0o700);
+
     expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
       false,
       false,
@@ -225,6 +224,7 @@ describe(setup, () => {
   ])("refuses %s and changes nothing", async (_name, link, occupy) => {
     place(link(), occupy);
     await conflict(link(), "exists and is not a symbolic link");
+
     expect(
       [binLink(), skillLink()].map(
         (at) =>
@@ -271,6 +271,7 @@ describe(setup, () => {
       const at = path.join(user.home, blocked);
       place(at, occupy);
       await conflict(at, reason);
+
       expect([existsSync(binLink()), existsSync(skillLink())]).toStrictEqual([
         false,
         false,
@@ -283,14 +284,17 @@ describe(setup, () => {
     mkdirSync(real);
     symlinkSync(real, path.join(user.home, ".agents"));
     await user.cli("setup");
+
     expect(readlinkSync(path.join(real, "skills", "tern-worktrees"))).toBe(
       SKILL_TARGET
     );
+
     chmodSync(path.dirname(binLink()), 0o500);
     chmodSync(path.join(real, "skills"), 0o500);
     const second = await user.cli("setup");
     chmodSync(path.dirname(binLink()), 0o700);
     chmodSync(path.join(real, "skills"), 0o700);
+
     expect(second.json).toStrictEqual({ links: links("kept") });
   });
 
@@ -354,6 +358,7 @@ describe(setup, () => {
     place(oldLink(), occupy());
 
     const { json } = await user.cli("setup", "--remove-old-skill-link");
+
     expect(json).toStrictEqual({ links: links("created") });
     expect(
       existsSync(oldLink()) || lstatSync(oldLink()).isSymbolicLink()
@@ -371,6 +376,7 @@ describe(setup, () => {
     mkdirSync(to, { recursive: true });
     place(from, linkTo(to));
     place(skillLink(), linkTo(skillFolder("old", true)));
+
     await expect(
       user.cli("setup", "--remove-old-skill-link")
     ).resolves.toMatchObject({

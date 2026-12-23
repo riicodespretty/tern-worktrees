@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
+import { setImmediate } from "node:timers/promises";
 
 import { contract, useRepo } from "@test/harness/repo.ts";
 import { failGit, fakeOvnfs, fakeTool, spawned } from "@test/harness/tools.ts";
@@ -17,10 +17,13 @@ describe("create of an ovnfs checkout", () => {
 
   it("reuses the checkout of the branch, opens a new one, and finishes one that a create left", async () => {
     const ovnfs = fakeOvnfs(repo);
+
     await expect(create("--branch", "feature")).resolves.toMatchObject({
       json: { kind: "checkout", path: mount("repo-feature"), status: "reused" },
     });
+
     await repo.git("branch", "other");
+
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: contract("create-checkout", {
         branch: "other",
@@ -28,8 +31,10 @@ describe("create of an ovnfs checkout", () => {
         worktree: mount("repo-other"),
       }),
     });
+
     await repo.git("-C", mount("repo-other"), "switch", "-q", "--detach");
     ovnfs.calls.length = 0;
+
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: { path: mount("repo-other"), status: "created" },
     });
@@ -64,11 +69,14 @@ describe("create of an ovnfs checkout", () => {
 
   it("opens a new checkout with the one listing of the run and the start commit of the listed worktrees", async () => {
     const ovnfs = fakeOvnfs(repo);
+
     await expect(create("--branch", "n", "--new")).resolves.toMatchObject({
       json: { path: mount("repo-n"), status: "created" },
     });
     expect(ovnfs.calls.map(([verb]) => verb)).toStrictEqual(["ls", "new"]);
+
     const main = await repo.git("rev-parse", "main");
+
     expect(`${ovnfs.calls[1].at(-1)}\n`).toBe(main);
     expect(spawned().filter((call) => call.includes("--verify"))).toStrictEqual(
       []
@@ -78,6 +86,7 @@ describe("create of an ovnfs checkout", () => {
   it("gives the ovnfs error of a new checkout with no second listing when the name is free", async () => {
     const ovnfs = fakeOvnfs(repo, "new");
     await repo.git("branch", "other");
+
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: {
         error: { code: "ovnfs_failed", message: "fake ovnfs: new failed" },
@@ -97,6 +106,7 @@ describe("create of an ovnfs checkout", () => {
     );
 
     await repo.git("branch", "other");
+
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: { error: { code: "ovnfs_failed", message: refused } },
     });
@@ -123,6 +133,7 @@ describe("create of an ovnfs checkout", () => {
     });
 
     await repo.git("branch", "other");
+
     await expect(create("--branch", "other")).resolves.toMatchObject({
       json: { path: mount("repo-other"), status: "created" },
     });
@@ -137,6 +148,7 @@ describe("create of an ovnfs checkout", () => {
     await repo.git("branch", "other");
     failGit((args) => args.includes("switch"), "fatal: no switch");
     const run = await create("--branch", "other");
+
     expect(run.json).toMatchObject({
       error: {
         code: "git_failed",
@@ -159,12 +171,14 @@ describe("create of an ovnfs checkout", () => {
     });
     await repo.git("branch", "other");
     await create("--branch", "other");
+
     expect(held).toStrictEqual([`${process.pid}\nT`]);
   });
 
   it("reads the repository of a --repo in a checkout", async () => {
     fakeOvnfs(repo);
     await repo.git("branch", "other");
+
     await expect(
       repo.cli(
         "create",
@@ -182,7 +196,7 @@ describe("create of an ovnfs checkout", () => {
   it("gives not_a_repo for a folder outside a repository while ovnfs lists its checkouts", async () => {
     const { handler } = fakeOvnfs(repo);
     fakeTool("ovnfs", async (args, cwd, input) => {
-      await delay(100);
+      await setImmediate();
 
       return await handler(args, cwd, input);
     });
@@ -192,6 +206,7 @@ describe("create of an ovnfs checkout", () => {
       (args) => args[1] === outside && args.includes("--show-toplevel"),
       "fatal: not a git repository"
     );
+
     await expect(
       repo.cli("create", "--repo", outside, "--branch", "x", "--no-tab")
     ).resolves.toMatchObject({
@@ -206,6 +221,7 @@ describe("create of an ovnfs checkout", () => {
     await repo.git("-C", mount("repo-n"), "switch", "-q", "--detach");
     await repo.git("-C", mount("repo-n"), "branch", "-q", "-D", "n");
     await repo.git("commit", "-q", "--allow-empty", "-m", "next");
+
     await expect(create("--branch", "n", "--new")).resolves.toMatchObject({
       json: { path: mount("repo-n"), status: "created" },
     });
@@ -228,6 +244,7 @@ describe("create of an ovnfs checkout", () => {
     await repo.git("-C", mount("repo-r"), "branch", "-f", "r", "main");
     const main = await repo.git("rev-parse", "main");
     const tip = main.trim();
+
     await expect(create("--branch", "r")).resolves.toMatchObject({
       json: {
         status: "created",
@@ -263,6 +280,7 @@ describe("create of an ovnfs checkout", () => {
 
     await create("--pr", "7");
     await repo.git("-C", mount("repo-pr-7"), "switch", "-q", "--detach");
+
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "pr-7", path: mount("repo-pr-7"), status: "created" },
     });

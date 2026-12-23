@@ -1,15 +1,16 @@
-import { spawn } from "node:child_process";
-import type * as ChildProcessModule from "node:child_process";
+import { ChildProcess, spawn } from "node:child_process";
+import type { SpawnOptions } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
 import path from "node:path";
 import { PassThrough, Writable } from "node:stream";
-import type * as TimersModule from "node:timers/promises";
 
-import { afterAll, afterEach, vi } from "vite-plus/test";
+import { afterAll, afterEach } from "vite-plus/test";
 
+import { useSleeper } from "@/commands/warm/warm.ts";
 import { inOrder } from "@/core/in-order.ts";
+import { useSpawner } from "@/core/proc/proc.ts";
 
 import { FAKES, gitRunner, ovnfsNew, removeDetached } from "./global-setup.ts";
 import type { FakeName } from "./global-setup.ts";
@@ -19,22 +20,6 @@ process.env.GIT_CEILING_DIRECTORIES = path.dirname(process.cwd());
 process.env.TERN_BIN = "/usr/bin/false";
 
 process.env.TERN_EXE = "/usr/bin/false";
-
-const state = vi.hoisted(() => {
-  const initial: HarnessState = {
-    active: false,
-    copies: [],
-    fakes: new Map(),
-    background: [],
-    gitFails: [],
-    onFake: null,
-    onSleep: null,
-    sleeps: [],
-    spawned: [],
-  };
-
-  return initial;
-});
 
 /** What a fake tool answers: its exit status (default 0), standard output and standard error. */
 export interface Answer {
@@ -60,6 +45,11 @@ export interface HarnessState {
   fakes: Map<string, { handler: Handler; calls: string[][]; cwds: string[] }>;
   /** The command and arguments of each detached process that started while `useRepo` holds a copy. They run only in {@link settle}. */
   background: string[][];
+  /** One-shot actions that run right before matching real git calls. */
+  gitBefores: {
+    match: (args: string[]) => boolean;
+    action: () => Promise<void> | void;
+  }[];
   /** The git calls that fail on purpose, and their exit status. */
   gitFails: {
     match: (args: string[]) => boolean;
@@ -70,14 +60,25 @@ export interface HarnessState {
   spawned: string[][];
   /** Runs when a test fakes a tool, so `useRepo` can point `TERN_WT_OMP` or `TERN_WT_OVNFS` at the stub. */
   onFake: ((name: string) => void) | null;
-  /** The time of each wait of `node:timers/promises` in the test, which ends at once: no test waits for the clock. */
+  /** The time of each wait of `warm` in the test, which ends at once: no test waits for the clock. */
   sleeps: number[];
   /** Runs at each wait, as a replacement for the time that can pass, for example to make files older. */
   onSleep: (() => void) | null;
 }
 
 /** The state of the spawn wrapper, which `useRepo` also sets. */
-export const harnessState = state;
+export const harnessState: HarnessState = {
+  active: false,
+  background: [],
+  copies: [],
+  fakes: new Map(),
+  gitBefores: [],
+  gitFails: [],
+  onFake: null,
+  onSleep: null,
+  sleeps: [],
+  spawned: [],
+};
 
 const FAKE_NAMES: ReadonlySet<string> = new Set(FAKES);
 
@@ -108,7 +109,7 @@ const handlerOf = (program: string, args: string[], cwd: string) => {
 };
 
 const fakeChild = (
-  child: ChildProcessModule.ChildProcess,
+  child: ChildProcess,
   run: (stdin: string) => Answer | Promise<Answer>
 ) => {
   const stdout = new PassThrough();
@@ -141,58 +142,127 @@ const fakeChild = (
   return Object.assign(child, { stderr, stdin, stdout });
 };
 
-vi.mock("node:child_process", async (importOriginal) => {
-  const actual = await importOriginal<typeof ChildProcessModule>();
+const ignoreClosedPipe = (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE") {
+    throw error;
+  }
+};
 
-  const fakeSpawn = (
-    command: string,
-    args: readonly string[] = [],
-    options: ChildProcessModule.SpawnOptions = {}
-  ) => {
-    const program = path.basename(command);
-    const cwd = String(options.cwd ?? process.cwd());
-    const held = harnessState.active && options.detached === true;
-    harnessState.spawned.push([program, ...args]);
-
-    if (held) {
-      harnessState.background.push([command, ...args]);
-    }
-
-    const handler: Handler | null = held
-      ? () => ({})
-      : handlerOf(program, [...args], cwd);
-
-    if (!handler) {
-      return actual.spawn(command, args, options);
-    }
-
-    const child = fakeChild(
-      new actual.ChildProcess(),
-      async (stdin) => await handler([...args], cwd, stdin)
-    );
-
-    if (options.stdio === "ignore" || options.stdio?.[0] === "ignore") {
-      child.stdin.end();
-    }
-
-    return child;
-  };
+const runReal = async (
+  command: string,
+  args: readonly string[],
+  options: SpawnOptions,
+  stdin: string
+) => {
+  const real = spawn(command, args, options);
+  const out: Buffer[] = [];
+  const err: Buffer[] = [];
+  real.stdout?.on("data", (chunk: Buffer) => {
+    out.push(chunk);
+  });
+  real.stderr?.on("data", (chunk: Buffer) => {
+    err.push(chunk);
+  });
+  real.stdin?.on("error", ignoreClosedPipe);
+  real.stdin?.end(stdin);
+  await once(real, "close");
 
   return {
-    ...actual,
-    default: { ...actual, spawn: fakeSpawn },
-    spawn: fakeSpawn,
+    status: real.exitCode ?? 1,
+    stderr: Buffer.concat(err).toString(),
+    stdout: Buffer.concat(out).toString(),
   };
-});
+};
 
-vi.mock("node:timers/promises", async (importOriginal) => ({
-  ...(await importOriginal<typeof TimersModule>()),
-  setTimeout: async (ms: number) => {
-    harnessState.sleeps.push(ms);
-    harnessState.onSleep?.();
-    await Promise.resolve();
-  },
-}));
+const takeBefore = (program: string, args: string[]) => {
+  if (program !== "git") {
+    return null;
+  }
+
+  const index = harnessState.gitBefores.findIndex(({ match }) => match(args));
+
+  if (index === -1) {
+    return null;
+  }
+
+  return harnessState.gitBefores.splice(index, 1)[0].action;
+};
+
+const resolveHandler = (
+  command: string,
+  args: readonly string[],
+  options: SpawnOptions,
+  program: string,
+  cwd: string,
+  held: boolean
+) => {
+  if (held) {
+    return (() => ({})) satisfies Handler;
+  }
+
+  const before = takeBefore(program, [...args]);
+
+  if (!before) {
+    return handlerOf(program, [...args], cwd);
+  }
+
+  return (async (callArgs, callCwd, stdin) => {
+    await before();
+    const intercepted = handlerOf(program, callArgs, callCwd);
+
+    return intercepted
+      ? await intercepted(callArgs, callCwd, stdin)
+      : await runReal(command, args, options, stdin);
+  }) satisfies Handler;
+};
+
+// SAFETY: `harnessSpawn` returns a `ChildProcess` matching the Node `spawn` overloads that `proc.ts` calls.
+const harnessSpawn = ((
+  command: string,
+  args: readonly string[] = [],
+  options: SpawnOptions = {}
+) => {
+  const program = path.basename(command);
+  const cwd = String(options.cwd ?? process.cwd());
+  const held = harnessState.active && options.detached === true;
+  harnessState.spawned.push([program, ...args]);
+
+  if (held) {
+    harnessState.background.push([command, ...args]);
+  }
+
+  const handler: Handler | null = resolveHandler(
+    command,
+    args,
+    options,
+    program,
+    cwd,
+    held
+  );
+
+  if (!handler) {
+    return spawn(command, args, options);
+  }
+
+  const child = fakeChild(
+    new ChildProcess(),
+    async (stdin) => await handler([...args], cwd, stdin)
+  );
+
+  if (options.stdio === "ignore" || options.stdio?.[0] === "ignore") {
+    child.stdin.end();
+  }
+
+  return child;
+}) as typeof spawn;
+
+useSpawner(harnessSpawn);
+
+useSleeper(async (ms: number) => {
+  harnessState.sleeps.push(ms);
+  harnessState.onSleep?.();
+  await Promise.resolve();
+});
 
 afterAll(() => {
   if (harnessState.copies.length > 0) {
@@ -204,6 +274,7 @@ afterEach(() => {
   harnessState.sleeps.length = 0;
   harnessState.onSleep = null;
   harnessState.fakes.clear();
+  harnessState.gitBefores.length = 0;
   harnessState.gitFails.length = 0;
   harnessState.spawned.length = 0;
   harnessState.background.length = 0;
@@ -218,6 +289,9 @@ export const background = () => harnessState.background;
 
 /** Runs a function on each item in order, for the setup of a test whose git calls cannot overlap. */
 export { inOrder } from "@/core/in-order.ts";
+
+/** Runs or detaches one process through the harness spawner. */
+export { detach, run as runProcess } from "@/core/proc/proc.ts";
 
 /** Runs each detached process of the test for real with the env of the test, one at a time, and waits for each to exit. */
 export const settle = async () => {
@@ -267,6 +341,35 @@ export const failGit = (
  * @returns The live list of the test.
  */
 export const spawned = () => harnessState.spawned;
+
+/**
+ * The time of each wait of `node:timers/promises` in the test, in order.
+ *
+ * @returns The live list of the test.
+ */
+export const sleeps = () => harnessState.sleeps;
+
+/**
+ * Runs `effect` at each wait until the end of the test, as a replacement for the time that can pass, for example to make files older.
+ *
+ * @param effect - Runs at each wait.
+ */
+export const onSleep = (effect: () => void) => {
+  harnessState.onSleep = effect;
+};
+
+/** Runs `action` one time right before the first git call that `match` accepts. */
+export const beforeGit = (
+  match: (args: string[]) => boolean,
+  action: () => Promise<void> | void
+) => {
+  harnessState.gitBefores.push({ action, match });
+};
+
+/** Ends the failures of {@link failGit} before the end of the test, so that each subsequent git call runs for real. */
+export const clearGitFails = () => {
+  harnessState.gitFails.length = 0;
+};
 
 const git = gitRunner("git", () => process.env);
 

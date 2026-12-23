@@ -56,6 +56,7 @@ describe("create of a pull request", () => {
     await repo.git("update-ref", "-d", "refs/remotes/origin/feature");
     await repo.git("push", "-q", "origin", "HEAD:refs/heads/feature");
     const gh = fakeGh({ "pr view": pr("feature", false) });
+
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "feature", path: wt("feature"), status: "created" },
     });
@@ -79,18 +80,21 @@ describe("create of a pull request", () => {
   it("checks out a fork pull request as pr-<n>, and removes the worktree when gh pr checkout fails", async () => {
     await useGithubOrigin(repo);
     fakeGh({ "pr checkout": {}, "pr view": pr("x", true) });
+
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "pr-7", path: wt("pr-7"), status: "created" },
     });
     await expect(
       repo.git("-C", wt("pr-7"), "rev-parse", "--abbrev-ref", "HEAD")
     ).resolves.toBe("pr-7\n");
+
     fakeGh({
       "pr checkout": { status: 1, stderr: "no fork" },
       "pr view": pr("x", true),
     });
     await repo.git("worktree", "remove", "--force", wt("pr-7"));
     await repo.git("branch", "-D", "pr-7");
+
     await expect(create("--pr", "7")).resolves.toMatchObject(
       failed("gh_failed", "no fork")
     );
@@ -111,6 +115,7 @@ describe("create of a pull request", () => {
     await repo.git("branch", "old");
     await create("--branch", "old");
     await create("--branch", "n", "--new");
+
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "pr-7", status: "created" },
     });
@@ -120,7 +125,9 @@ describe("create of a pull request", () => {
       "repo view",
       "pr checkout",
     ]);
+
     fakeGh({ "repo view": { status: 1, stderr: "gh down" } });
+
     await expect(create("--branch", "m", "--new")).resolves.toMatchObject(
       failed("gh_failed", "gh down")
     );
@@ -144,10 +151,14 @@ describe("create of a pull request", () => {
     };
 
     await expect(create("--pr", "7")).resolves.toMatchObject(reused);
+
     await repo.git("config", "branch.pr-7.ompPrHeadRef", "feature");
+
     await expect(create("--pr", "7")).resolves.toMatchObject(reused);
+
     await repo.git("config", "branch.pr-7.ompPrHeadRef", "other");
     await repo.git("branch", "feature");
+
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "feature", status: "created" },
     });
@@ -192,6 +203,7 @@ describe("create in omp clone mode", () => {
       await repo.git("push", "-q", "origin", "HEAD:refs/heads/o");
       const omp = useClone();
       const dir = path.join(ompRoot(), "repo", branch);
+
       await expect(create("--branch", branch, ...flags)).resolves.toMatchObject(
         {
           json: {
@@ -228,6 +240,7 @@ describe("create in omp clone mode", () => {
     const omp = useClone();
     const dir = path.join(ompRoot(), "repo", "local");
     await create("--branch", "local");
+
     expect(omp.calls.at(-1)).toStrictEqual([
       "worktree",
       "add",
@@ -237,7 +250,9 @@ describe("create in omp clone mode", () => {
       dir,
       "local",
     ]);
+
     useClone({ status: 1, stderr: "omp broke" });
+
     await expect(create("--branch", "n", "--new")).resolves.toMatchObject(
       failed("git_failed", "omp broke")
     );
@@ -257,6 +272,7 @@ describe("create in omp clone mode", () => {
 
       return {};
     });
+
     await expect(create("--pr", "7")).resolves.toMatchObject({
       json: { branch: "pr-7", path: dir },
     });
@@ -270,11 +286,13 @@ describe("create in omp clone mode", () => {
       dir,
       "origin/main",
     ]);
+
     await repo.git("worktree", "remove", "--force", dir);
     await repo.git("branch", "-D", "pr-7");
     fakeTool("gh", (args) =>
       args[1] === "view" ? pr("x", true) : { status: 1, stderr: "no" }
     );
+
     await expect(create("--pr", "7")).resolves.toMatchObject(
       failed("gh_failed", "no")
     );
@@ -478,6 +496,7 @@ describe("create with a tab", () => {
 
   it("warns when Tern fails, gives no setup to a repository without GitHub origin, and passes on other errors", async () => {
     useTern({ status: 1, stderr: "tern down" });
+
     await expect(create("--new")).resolves.toMatchObject({
       json: {
         setup: null,
@@ -486,7 +505,9 @@ describe("create with a tab", () => {
         warnings: ["tab not opened: tern down"],
       },
     });
+
     useTern({ stdout: "{" });
+
     await expect(
       repo.cli("create", "--repo", repo.root, "--branch", "n")
     ).resolves.toMatchObject({
@@ -496,6 +517,7 @@ describe("create with a tab", () => {
 
   it("leaves the setup line to the caller with --no-tab, and gives none to a reused worktree", async () => {
     await withSetup();
+
     await expect(create("--new", "--no-tab")).resolves.toMatchObject({
       json: contract("create-setup-no-tab", {
         branch: "n",

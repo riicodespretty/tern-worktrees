@@ -1,8 +1,10 @@
 import {
   chmodSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -16,37 +18,31 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { holdCheckout } from "@/ovnfs/checkout-place.ts";
+import type { LockFs } from "@/ovnfs/checkout-place.ts";
 
-const race = vi.hoisted(() => ({
+const race = {
   before: (_call: string, _file: string) => null,
-}));
+};
 
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const actual = await importOriginal();
+const racingFs: LockFs = {
+  linkSync: (from, to) => {
+    race.before("link", String(to));
+    linkSync(from, to);
+  },
+  readText: (file) => {
+    race.before("read", file);
 
-  const hooked = {
-    linkSync: ((from, to) => {
-      race.before("link", String(to));
-      actual.linkSync(from, to);
-    }) satisfies typeof actual.linkSync,
-    // SAFETY: the wrapper passes its arguments to `readFileSync` and gives its result.
-    readFileSync: ((file, options) => {
-      race.before("read", String(file));
-
-      return actual.readFileSync(file, options);
-    }) as typeof actual.readFileSync,
-    renameSync: ((from, to) => {
-      race.before("rename", String(from));
-      actual.renameSync(from, to);
-    }) satisfies typeof actual.renameSync,
-    rmSync: ((file, options) => {
-      race.before("rm", String(file));
-      actual.rmSync(file, options);
-    }) satisfies typeof actual.rmSync,
-  };
-
-  return { ...actual, ...hooked, default: { ...actual, ...hooked } };
-});
+    return readFileSync(file, "utf-8");
+  },
+  renameSync: (from, to) => {
+    race.before("rename", String(from));
+    renameSync(from, to);
+  },
+  rmSync: (file, options) => {
+    race.before("rm", String(file));
+    rmSync(file, options);
+  },
+};
 
 const onceBefore = (
   call: string,
@@ -70,7 +66,7 @@ const onceBefore = (
 };
 
 const hold = async <T>(work: () => Promise<T>) =>
-  await holdCheckout("repo-b", work);
+  await holdCheckout("repo-b", work, undefined, racingFs);
 
 const useClock = (starts: Record<string, string>) =>
   fakeTool("ps", (args) => {
@@ -101,17 +97,24 @@ describe(holdCheckout, () => {
   it("refuses the checkout to a live holder, and removes its own lock when the work ends, also on a failure", async () => {
     useClock({ [process.pid]: "T", 99: "S" });
 
+    await expect(
+      holdCheckout("repo-b", async () => await Promise.resolve("default-fs"))
+    ).resolves.toBe("default-fs");
+
     await hold(async () => {
       expect(readFileSync(lock(), "utf-8")).toBe(`${process.pid}\nT`);
       await expect(
         hold(async () => await Promise.resolve(1))
       ).rejects.toStrictEqual(conflict(`the tern-wt process ${process.pid}`));
     });
+
     await expect(
       hold(async () => await Promise.reject(new Error("x")))
     ).rejects.toThrow("x");
     expect(readdirSync(locks())).toStrictEqual([]);
+
     write("99\nS");
+
     await expect(
       hold(async () => await Promise.resolve(1))
     ).rejects.toStrictEqual(conflict("the tern-wt process 99"));
@@ -123,6 +126,7 @@ describe(holdCheckout, () => {
     onceBefore("link", lock(), () => {
       throw Object.assign(new Error("no access"), { code: "EACCES" });
     });
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "no access"
     );
@@ -134,8 +138,11 @@ describe(holdCheckout, () => {
     onceBefore("rm", lock(), () => {
       rmSync(lock());
     });
+
     await expect(hold(async () => await Promise.resolve(1))).resolves.toBe(1);
+
     write("99\n");
+
     await expect(hold(async () => await Promise.resolve(2))).resolves.toBe(2);
     expect(ps.calls[0]).toStrictEqual([
       "-o",
@@ -148,18 +155,23 @@ describe(holdCheckout, () => {
   it("takes a stale lock, and one that goes away while it reads or moves it", async () => {
     useClock({ 99: "S" });
     write("99\nOLD");
+
     await expect(hold(async () => await Promise.resolve("held"))).resolves.toBe(
       "held"
     );
+
     write("99\nOLD");
     onceBefore("read", lock(), () => {
       rmSync(lock());
     });
+
     await expect(hold(async () => await Promise.resolve(2))).resolves.toBe(2);
+
     write("99\nOLD");
     onceBefore("rename", lock(), () => {
       rmSync(lock());
     });
+
     await expect(hold(async () => await Promise.resolve(3))).resolves.toBe(3);
     expect(readdirSync(locks())).toStrictEqual([]);
   });
@@ -171,6 +183,7 @@ describe(holdCheckout, () => {
       "98\nR",
       "",
       "the tern-wt process 98",
+      "98\nR",
     ],
     [
       "a third create takes the lock before the put-back",
@@ -178,6 +191,7 @@ describe(holdCheckout, () => {
       "98\nR",
       "97\nQ",
       "a different tern-wt process",
+      "97\nQ",
     ],
     [
       "the stale lock comes back with the same text",
@@ -185,37 +199,45 @@ describe(holdCheckout, () => {
       "99\nOLD",
       "",
       "a different tern-wt process",
+      "99\nOLD",
     ],
-  ])("gives one holder when %s", async (_name, call, other, third, holder) => {
-    useClock({ 98: "R", 99: "S" });
-    write("99\nOLD");
-    onceBefore(
-      call,
-      lock(),
-      () => {
-        writeFileSync(lock(), other);
+  ])(
+    "gives one holder when %s",
+    async (_name, call, other, third, holder, kept) => {
+      useClock({ 98: "R", 99: "S" });
+      write("99\nOLD");
+      onceBefore(
+        call,
+        lock(),
+        () => {
+          writeFileSync(lock(), other);
 
-        if (third !== "") {
-          onceBefore("link", lock(), () => {
-            writeFileSync(lock(), third);
-          });
-        }
-      },
-      call === "link" ? 1 : 0
-    );
-    await expect(
-      hold(async () => await Promise.resolve(1))
-    ).rejects.toStrictEqual(conflict(holder));
-    expect(readFileSync(lock(), "utf-8")).toBe(third === "" ? other : third);
-  });
+          if (third !== "") {
+            onceBefore("link", lock(), () => {
+              writeFileSync(lock(), third);
+            });
+          }
+        },
+        call === "link" ? 1 : 0
+      );
+
+      await expect(
+        hold(async () => await Promise.resolve(1))
+      ).rejects.toStrictEqual(conflict(holder));
+      expect(readFileSync(lock(), "utf-8")).toBe(kept);
+    }
+  );
 
   it("leaves a lock that a different holder wrote, and a lock that is gone, at the end of the work", async () => {
     await hold(async () => {
       writeFileSync(lock(), "98\nR");
       await Promise.resolve();
     });
+
     expect(readFileSync(lock(), "utf-8")).toBe("98\nR");
+
     rmSync(lock());
+
     await expect(
       hold(async () => {
         rmSync(lock());
@@ -226,10 +248,13 @@ describe(holdCheckout, () => {
 
   it("throws the errors of the file system other than a missing or an existing lock", async () => {
     mkdirSync(lock(), { recursive: true });
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "EISDIR"
     );
+
     rmSync(lock(), { recursive: true });
+
     await expect(
       hold(async () => {
         rmSync(lock());
@@ -237,6 +262,7 @@ describe(holdCheckout, () => {
         await Promise.resolve();
       })
     ).rejects.toThrow("EISDIR");
+
     rmSync(lock(), { recursive: true });
     useClock({ 99: "S" });
     write("99\nOLD");
@@ -252,11 +278,14 @@ describe(holdCheckout, () => {
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "EACCES"
     );
+
     chmodSync(locks(), 0o500);
     rmSync(lock(), { force: true });
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "EACCES"
     );
+
     chmodSync(locks(), 0o700);
   });
 
@@ -308,6 +337,7 @@ describe(holdCheckout, () => {
     const home = path.join(repo.home, "tern-wt");
     spoil(home);
     const folder = process.env.TERN_WT_HOME ?? "";
+
     await expect(
       hold(async () => await Promise.resolve(1))
     ).rejects.toStrictEqual(
@@ -323,6 +353,7 @@ describe(holdCheckout, () => {
     "refuses a tern-wt folder of another owner",
     async () => {
       vi.stubEnv("TERN_WT_HOME", "/usr");
+
       await expect(
         hold(async () => await Promise.resolve(1))
       ).rejects.toMatchObject({
@@ -336,24 +367,30 @@ describe(holdCheckout, () => {
     const fresh = path.join(repo.home, "a", "b");
     vi.stubEnv("TERN_WT_HOME", fresh);
     await hold(async () => await Promise.resolve(1));
+
     expect(
       [fresh, path.join(fresh, "locks")].map((dir) =>
         statSync(dir).mode.toString(8).slice(-3)
       )
     ).toStrictEqual(["700", "700"]);
+
     const linked = path.join(repo.home, "linked");
     symlinkSync(fresh, linked);
     vi.stubEnv("TERN_WT_HOME", linked);
     await hold(async () => {
       expect(readdirSync(path.join(fresh, "locks"))).toContain("repo-b.lock");
+
       await Promise.resolve();
     });
     vi.stubEnv("TERN_WT_HOME", undefined);
     await hold(async () => await Promise.resolve(1));
+
     expect(
       statSync(path.join(repo.home, ".tern-wt", "locks")).isDirectory()
     ).toBeTruthy();
+
     vi.stubEnv("TERN_WT_HOME", path.join(repo.home, "x".repeat(300)));
+
     await expect(hold(async () => await Promise.resolve(1))).rejects.toThrow(
       "ENAMETOOLONG"
     );

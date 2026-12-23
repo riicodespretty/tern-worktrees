@@ -40,3 +40,6 @@ omp
 ovnfs
 refspecs?
 [Hh]otfix(?:es)?
+Dependabot
+npm
+Lune
