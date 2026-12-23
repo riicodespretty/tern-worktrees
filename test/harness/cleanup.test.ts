@@ -1,8 +1,8 @@
-import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -25,10 +25,30 @@ import {
 
 const HOUR_MS = 60 * 60 * 1000;
 
+const unlockTree = (entry: string) => {
+  const stat = lstatSync(entry);
+
+  if (stat.isSymbolicLink()) {
+    return;
+  }
+
+  if (stat.isDirectory()) {
+    chmodSync(entry, 0o700);
+
+    for (const name of readdirSync(entry)) {
+      unlockTree(path.join(entry, name));
+    }
+
+    return;
+  }
+
+  chmodSync(entry, 0o600);
+};
+
 const scratch = () => {
   const dir = mkdtempSync(path.join(tmpdir(), "cleanup-"));
   onTestFinished(() => {
-    execFileSync("/bin/chmod", ["-R", "u+rwX", dir]);
+    unlockTree(dir);
     rmSync(dir, { force: true, recursive: true });
   });
 

@@ -38,7 +38,7 @@ const parse = (line: string) => {
   }
 };
 
-const answer = async (line: string) => {
+const answer = async (line: string, dispatch: typeof main) => {
   const { argv, id, input } = parse(line);
   // SAFETY: a safe integer is a number.
   const known = Number.isSafeInteger(id) ? (id as number) : null;
@@ -47,13 +47,13 @@ const answer = async (line: string) => {
     return { code: 1, id: known, stderr: "", stdout: BAD_REQUEST };
   }
 
-  const result = await main(argv, () => (isString(input) ? input : ""));
+  const result = await dispatch(argv, () => (isString(input) ? input : ""));
 
   return { id: known, ...result };
 };
 
-const respond = async (line: string) => {
-  const reply = await answer(line);
+const respond = async (line: string, dispatch: typeof main) => {
+  const reply = await answer(line, dispatch);
   process.stdout.write(
     `${JSON.stringify(reply, ["id", "code", "stdout", "stderr"])}\n`
   );
@@ -78,20 +78,14 @@ export const runningSet = () => {
   };
 };
 
-/**
- * `serve`: reads one request `{ id, argv, input? }` for each line of standard input, runs them at the same time, and writes one line
- * `{ id, code, stdout, stderr }` for each. At the end of standard input it ends when it answered each request it holds, and at the
- * latest after {@link GRACE_MS}: it then ends with SIGTERM each process that a request waits for, and exits with status 124, as
- * `timeout(1)` does, with no answer for those requests. Detached processes, for example the trash sweep or `warm`, continue.
- */
-export const run = async (args: string[]) => {
-  parseArgs({ args, options: {} });
+/** Runs the request loop of `serve` and passes each valid request to `dispatch`. */
+export const serve = async (dispatch = main) => {
   const answers = runningSet();
   const cut = new AbortController();
   endWhen(cut.signal);
 
   for await (const line of createInterface({ input: process.stdin })) {
-    answers.add(respond(line));
+    answers.add(respond(line, dispatch));
   }
 
   const grace = setTimeout(() => {
@@ -103,4 +97,16 @@ export const run = async (args: string[]) => {
   clearTimeout(grace);
 
   return null;
+};
+
+/**
+ * `serve`: reads one request `{ id, argv, input? }` for each line of standard input, runs them at the same time, and writes one line
+ * `{ id, code, stdout, stderr }` for each. At the end of standard input it ends when it answered each request it holds, and at the
+ * latest after {@link GRACE_MS}: it then ends with SIGTERM each process that a request waits for, and exits with status 124, as
+ * `timeout(1)` does, with no answer for those requests. Detached processes, for example the trash sweep or `warm`, continue.
+ */
+export const run = async (args: string[]) => {
+  parseArgs({ args, options: {} });
+
+  return await serve();
 };

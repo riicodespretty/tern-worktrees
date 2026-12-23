@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -15,6 +14,7 @@ import path from "node:path";
 import { exec } from "@test/harness/global-setup.ts";
 import { useRepo } from "@test/harness/repo.ts";
 import {
+  beforeGit,
   clearGitFails,
   failGit,
   fakeOvnfs,
@@ -23,7 +23,9 @@ import {
   sleeps,
   spawned,
 } from "@test/harness/tools.ts";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
+
+import { useSleeper } from "@/commands/warm/warm.ts";
 
 const SECOND_MS = 1000;
 const LATE_MS = 300;
@@ -230,20 +232,12 @@ describe("warm", () => {
       await arrange();
       spawned().length = 0;
       const commit = await headOf(repo.root, "origin/HEAD");
-      let done = false;
-      failGit((args) => {
-        if (!done && args.includes("worktree") && args.includes(word)) {
-          done = true;
-          execFileSync("/usr/bin/git", [
-            "-C",
-            repo.root,
-            "worktree",
-            ...other(commit),
-          ]);
+      beforeGit(
+        (args) => args.includes("worktree") && args.includes(word),
+        async () => {
+          await repo.git("worktree", ...other(commit));
         }
-
-        return false;
-      }, "");
+      );
 
       await expect(warm()).resolves.toMatchObject({
         code: 0,
@@ -376,6 +370,24 @@ describe("warm", () => {
       code: 1,
       json: { error: { code: "bad_args", message: "--repo is required" } },
     });
+  });
+
+  it("replaces and puts back the wait function through useSleeper", async () => {
+    const customWaits: number[] = [];
+
+    const restore = useSleeper(async (ms) => {
+      customWaits.push(ms);
+      await Promise.resolve();
+    });
+
+    onTestFinished(restore);
+    await warm();
+    restore();
+    await pushCommit();
+    await warm();
+
+    expect(customWaits).toHaveLength(1);
+    expect(sleeps()).toHaveLength(1);
   });
 });
 

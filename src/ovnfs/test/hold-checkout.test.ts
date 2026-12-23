@@ -1,14 +1,15 @@
 import {
   chmodSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import type { PathOrFileDescriptor, ReadFileSyncOptions } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
@@ -17,40 +18,31 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { CliError } from "@/core/proc/proc.ts";
 import { holdCheckout } from "@/ovnfs/checkout-place.ts";
+import type { LockFs } from "@/ovnfs/checkout-place.ts";
 
-const race = vi.hoisted(() => ({
+const race = {
   before: (_call: string, _file: string) => null,
-}));
+};
 
-vi.mock(import("node:fs"), async (importOriginal) => {
-  const actual = await importOriginal();
+const racingFs: LockFs = {
+  linkSync: (from, to) => {
+    race.before("link", String(to));
+    linkSync(from, to);
+  },
+  readText: (file) => {
+    race.before("read", file);
 
-  const hooked = {
-    linkSync: ((from, to) => {
-      race.before("link", String(to));
-      actual.linkSync(from, to);
-    }) satisfies typeof actual.linkSync,
-    // SAFETY: the wrapper passes its arguments to `readFileSync` and gives its result.
-    readFileSync: ((
-      file: PathOrFileDescriptor,
-      options: ReadFileSyncOptions
-    ) => {
-      race.before("read", String(file));
-
-      return actual.readFileSync(file, options);
-    }) as typeof actual.readFileSync,
-    renameSync: ((from, to) => {
-      race.before("rename", String(from));
-      actual.renameSync(from, to);
-    }) satisfies typeof actual.renameSync,
-    rmSync: ((file, options) => {
-      race.before("rm", String(file));
-      actual.rmSync(file, options);
-    }) satisfies typeof actual.rmSync,
-  };
-
-  return { ...actual, ...hooked, default: { ...actual, ...hooked } };
-});
+    return readFileSync(file, "utf-8");
+  },
+  renameSync: (from, to) => {
+    race.before("rename", String(from));
+    renameSync(from, to);
+  },
+  rmSync: (file, options) => {
+    race.before("rm", String(file));
+    rmSync(file, options);
+  },
+};
 
 const onceBefore = (
   call: string,
@@ -74,7 +66,7 @@ const onceBefore = (
 };
 
 const hold = async <T>(work: () => Promise<T>) =>
-  await holdCheckout("repo-b", work);
+  await holdCheckout("repo-b", work, undefined, racingFs);
 
 const useClock = (starts: Record<string, string>) =>
   fakeTool("ps", (args) => {
@@ -104,6 +96,10 @@ describe(holdCheckout, () => {
 
   it("refuses the checkout to a live holder, and removes its own lock when the work ends, also on a failure", async () => {
     useClock({ [process.pid]: "T", 99: "S" });
+
+    await expect(
+      holdCheckout("repo-b", async () => await Promise.resolve("default-fs"))
+    ).resolves.toBe("default-fs");
 
     await hold(async () => {
       expect(readFileSync(lock(), "utf-8")).toBe(`${process.pid}\nT`);

@@ -14,22 +14,49 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { text } from "node:stream/consumers";
 
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 const BIN = path.resolve(import.meta.dirname, "..", "bin", "tern-wt");
 const HOMEBREW_BUN = existsSync("/opt/homebrew/bin/bun");
 
 const RESOLVED = `${JSON.stringify({ repos: [{ dir: "/tmp", name: null, origin: null, owner: null, root: null }] })}\n`;
 
-let home = "";
+interface LaunchResult {
+  status: number | null;
+  stderr: string;
+  stdout: string;
+}
 
-const newHome = () => {
-  home = mkdtempSync(path.join(realpathSync(tmpdir()), "tern-wt-launcher-"));
+interface PathOrder {
+  caller: boolean;
+  fallback: boolean;
+  status: number | null;
+}
 
-  return home;
+interface BunProbe {
+  expectedPath: string;
+  expectedRan: string;
+  path: string;
+  ran: string;
+  status: number | null;
+}
+
+const makeHome = (homes: string[]) => {
+  const dir = mkdtempSync(
+    path.join(realpathSync(tmpdir()), "tern-wt-launcher-")
+  );
+
+  homes.push(dir);
+
+  return dir;
 };
 
-const launch = async (bin: string, env: Record<string, string>, cwd = "/") => {
+const launch = async (
+  home: string,
+  bin: string,
+  env: Record<string, string>,
+  cwd = "/"
+) => {
   const child = spawn(bin, ["resolve", "/tmp"], {
     cwd,
     env: {
@@ -60,21 +87,14 @@ const script = (dir: string, name: string, body: string) => {
   return file;
 };
 
-const fakeBun = (folder: string, marker: string) =>
+const fakeBun = (home: string, folder: string, marker: string) =>
   script(
     path.join(home, folder),
     "bun",
     `printf '%s\\n%s\\n' "$0" "$PATH" > '${marker}'`
   );
 
-const withoutBun = async (marker: string) => {
-  const { status } = await launch(BIN, { PATH: "/usr/bin:/bin" });
-  const [ran = "", pathLine = ""] = readFileSync(marker, "utf-8").split("\n");
-
-  return { path: pathLine, ran, status };
-};
-
-const fallbackPath = () =>
+const fallbackPath = (home: string) =>
   [
     "/usr/bin",
     "/bin",
@@ -87,15 +107,67 @@ const fallbackPath = () =>
     `${home}/.local/share/mise/shims`,
   ].join(":");
 
-describe("bin/tern-wt launcher", () => {
-  afterEach(() => {
-    rmSync(home, { force: true, recursive: true });
-  });
+const probeWithoutBun = async (homes: string[], folders: readonly string[]) => {
+  const home = makeHome(homes);
+  const marker = path.join(home, "ran");
+  const bins = folders.map((folder) => fakeBun(home, folder, marker));
+  const { status } = await launch(home, BIN, { PATH: "/usr/bin:/bin" });
+  const [ran = "", pathLine = ""] = readFileSync(marker, "utf-8").split("\n");
 
-  it.each(["the file", "a link", "a link to a link"] as const)(
-    "runs from a different folder through %s",
-    async (kind) => {
-      const dir = newHome();
+  return {
+    expectedPath: fallbackPath(home),
+    expectedRan: bins[0],
+    path: pathLine,
+    ran,
+    status,
+  } satisfies BunProbe;
+};
+
+const LINK_KINDS = ["the file", "a link", "a link to a link"] as const;
+
+describe("bin/tern-wt launcher", () => {
+  const homes: string[] = [];
+  const linkRuns = new Map<(typeof LINK_KINDS)[number], LaunchResult>();
+
+  let pathOrder: PathOrder = {
+    caller: false,
+    fallback: true,
+    status: -1,
+  };
+
+  let vitePlusBun: BunProbe = {
+    expectedPath: "",
+    expectedRan: "",
+    path: "",
+    ran: "",
+    status: null,
+  };
+
+  let userBun: BunProbe = {
+    expectedPath: "",
+    expectedRan: "",
+    path: "",
+    ran: "",
+    status: null,
+  };
+
+  let miseBun: BunProbe = {
+    expectedPath: "",
+    expectedRan: "",
+    path: "",
+    ran: "",
+    status: null,
+  };
+
+  let noBun: LaunchResult = { status: null, stderr: "", stdout: "" };
+
+  beforeAll(async () => {
+    const realGit = execFileSync("/bin/sh", ["-c", "command -v git"], {
+      encoding: "utf-8",
+    }).trim();
+
+    const runLinkKind = async (kind: (typeof LINK_KINDS)[number]) => {
+      const dir = makeHome(homes);
       const link = path.join(dir, "tern-wt");
       const linkToLink = path.join(dir, "bin", "tern-wt");
       symlinkSync(BIN, link);
@@ -108,77 +180,120 @@ describe("bin/tern-wt launcher", () => {
         "the file": BIN,
       };
 
-      await expect(launch(bins[kind], {}, dir)).resolves.toStrictEqual({
-        status: 0,
-        stderr: "",
-        stdout: RESOLVED,
+      linkRuns.set(kind, await launch(dir, bins[kind], {}, dir));
+    };
+
+    const runPathOrder = async () => {
+      const home = makeHome(homes);
+
+      const mark = (name: string) =>
+        `: > '${path.join(home, name)}'; exec '${realGit}' "$@"`;
+
+      script(path.join(home, ".local", "bin"), "git", mark("fallback-ran"));
+      const caller = path.join(home, "caller");
+      script(caller, "git", mark("caller-ran"));
+
+      const { status } = await launch(home, BIN, {
+        PATH: `${caller}:${process.env.PATH}`,
       });
+
+      pathOrder = {
+        caller: existsSync(path.join(home, "caller-ran")),
+        fallback: existsSync(path.join(home, "fallback-ran")),
+        status,
+      };
+    };
+
+    await Promise.all([
+      ...LINK_KINDS.map(runLinkKind),
+      runPathOrder(),
+      (async () => {
+        vitePlusBun = await probeWithoutBun(homes, [
+          ".vite-plus/bin",
+          ".bun/bin",
+          ".local/share/mise/shims",
+        ]);
+      })(),
+      ...(HOMEBREW_BUN
+        ? []
+        : [
+            (async () => {
+              userBun = await probeWithoutBun(homes, [
+                ".bun/bin",
+                ".local/share/mise/shims",
+              ]);
+            })(),
+            (async () => {
+              miseBun = await probeWithoutBun(homes, [
+                ".local/share/mise/shims",
+              ]);
+            })(),
+            (async () => {
+              noBun = await launch(makeHome(homes), BIN, {
+                PATH: "/usr/bin:/bin",
+              });
+            })(),
+          ]),
+    ]);
+  });
+
+  afterAll(() => {
+    for (const dir of homes) {
+      rmSync(dir, { force: true, recursive: true });
     }
-  );
+  });
 
-  it("keeps the PATH of the caller ahead of the fallback dirs of the shim", async () => {
-    newHome();
-
-    const realGit = execFileSync("/bin/sh", ["-c", "command -v git"], {
-      encoding: "utf-8",
-    }).trim();
-
-    const mark = (name: string) =>
-      `: > '${path.join(home, name)}'; exec '${realGit}' "$@"`;
-
-    script(path.join(home, ".local", "bin"), "git", mark("fallback-ran"));
-    const caller = path.join(home, "caller");
-    script(caller, "git", mark("caller-ran"));
-
-    const { status } = await launch(BIN, {
-      PATH: `${caller}:${process.env.PATH}`,
+  it.each(LINK_KINDS)("runs from a different folder through %s", (kind) => {
+    expect(linkRuns.get(kind)).toStrictEqual({
+      status: 0,
+      stderr: "",
+      stdout: RESOLVED,
     });
+  });
 
-    expect({
-      caller: existsSync(path.join(home, "caller-ran")),
-      fallback: existsSync(path.join(home, "fallback-ran")),
-      status,
-    }).toStrictEqual({ caller: true, fallback: false, status: 0 });
+  it("keeps the PATH of the caller ahead of the fallback dirs of the shim", () => {
+    expect(pathOrder).toStrictEqual({
+      caller: true,
+      fallback: false,
+      status: 0,
+    });
   });
 
   describe("without Bun on the PATH of the caller", () => {
-    it("prefers ~/.vite-plus/bin/bun to the other fallbacks, and gives Bun the fallback folders in order", async () => {
-      const marker = path.join(newHome(), "ran");
-      const bun = fakeBun(".vite-plus/bin", marker);
-      fakeBun(".bun/bin", marker);
-      fakeBun(".local/share/mise/shims", marker);
+    it("prefers ~/.vite-plus/bin/bun to the other fallbacks, and gives Bun the fallback folders in order", () => {
+      expect({
+        path: vitePlusBun.path,
+        ran: vitePlusBun.ran,
+        status: vitePlusBun.status,
+      }).toStrictEqual({
+        path: vitePlusBun.expectedPath,
+        ran: vitePlusBun.expectedRan,
+        status: 0,
+      });
+    });
 
-      await expect(withoutBun(marker)).resolves.toStrictEqual({
-        path: fallbackPath(),
-        ran: bun,
+    it.skipIf(HOMEBREW_BUN)("prefers ~/.bun/bin/bun to a mise shim", () => {
+      expect({
+        path: userBun.path,
+        ran: userBun.ran,
+        status: userBun.status,
+      }).toStrictEqual({
+        path: userBun.expectedPath,
+        ran: userBun.expectedRan,
         status: 0,
       });
     });
 
     it.skipIf(HOMEBREW_BUN)(
-      "prefers ~/.bun/bin/bun to a mise shim",
-      async () => {
-        const marker = path.join(newHome(), "ran");
-        const bun = fakeBun(".bun/bin", marker);
-        fakeBun(".local/share/mise/shims", marker);
-
-        await expect(withoutBun(marker)).resolves.toStrictEqual({
-          path: fallbackPath(),
-          ran: bun,
-          status: 0,
-        });
-      }
-    );
-
-    it.skipIf(HOMEBREW_BUN)(
       "uses the mise shim when it is the only Bun, and puts the shims last on PATH",
-      async () => {
-        const marker = path.join(newHome(), "ran");
-        const shim = fakeBun(".local/share/mise/shims", marker);
-
-        await expect(withoutBun(marker)).resolves.toStrictEqual({
-          path: fallbackPath(),
-          ran: shim,
+      () => {
+        expect({
+          path: miseBun.path,
+          ran: miseBun.ran,
+          status: miseBun.status,
+        }).toStrictEqual({
+          path: miseBun.expectedPath,
+          ran: miseBun.expectedRan,
           status: 0,
         });
       }
@@ -186,10 +301,8 @@ describe("bin/tern-wt launcher", () => {
 
     it.skipIf(HOMEBREW_BUN)(
       "prints bun not found and exits 1 when it finds no Bun",
-      async () => {
-        await expect(
-          launch(BIN, { HOME: newHome(), PATH: "/usr/bin:/bin" })
-        ).resolves.toStrictEqual({
+      () => {
+        expect(noBun).toStrictEqual({
           status: 1,
           stderr: "bun not found\n",
           stdout: `${JSON.stringify({ error: { code: "bad_args", message: "bun not found" } })}\n`,

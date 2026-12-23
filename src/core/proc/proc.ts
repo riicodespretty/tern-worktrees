@@ -240,11 +240,23 @@ const release = () => {
   }
 };
 
+let spawnProcess = spawn;
+
+/** Replaces the process spawner of {@link run} and {@link detach}, and returns a function that puts the earlier one back. */
+export const useSpawner = (next: typeof spawn) => {
+  const previous = spawnProcess;
+  spawnProcess = next;
+
+  return () => {
+    spawnProcess = previous;
+  };
+};
+
 const collect = async (argv: string[], opts: RunOptions) => {
   const [command, ...args] = argv;
   const env = { ...process.env, ...opts.env };
 
-  const child = spawn(command === "git" ? gitFor(env) : command, args, {
+  const child = spawnProcess(command === "git" ? gitFor(env) : command, args, {
     cwd: opts.cwd,
     signal: ending,
     env,
@@ -324,5 +336,5 @@ export const tool = (program: string, code: ErrorCode) => ({
 /** Starts `argv` in its own process group with no standard streams, and does not wait for it. */
 export const detach = (argv: string[]) => {
   const [command, ...args] = argv;
-  spawn(command, args, { detached: true, stdio: "ignore" }).unref();
+  spawnProcess(command, args, { detached: true, stdio: "ignore" }).unref();
 };

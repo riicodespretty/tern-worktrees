@@ -12,7 +12,7 @@ import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   GRACE_MS,
   runningSet,
-  run as serveRun,
+  serve as runServe,
 } from "@/commands/serve/serve.ts";
 import { detach, run as runProcess } from "@/core/proc/proc.ts";
 
@@ -25,42 +25,14 @@ const PLUGIN_TIMEOUT_MS = Number(
   )?.groups?.ms
 );
 
-interface Answered {
-  code: 0 | 1;
-  stderr: string;
-  stdout: string;
-}
+type Dispatch = Parameters<typeof runServe>[0];
 
-type StandIn = (
-  argv: string[],
-  input: () => string
-) => Answered | Promise<Answered>;
-
-interface StandInSlot {
-  main: StandIn | null;
-}
-
-const standIn = vi.hoisted(() => {
-  const holder: StandInSlot = { main: null };
-
-  return holder;
-});
-
-vi.mock(import("@/cli/cli.ts"), async (importOriginal) => {
-  const actual = await importOriginal();
-
-  return {
-    main: async (argv: string[], input: () => string) =>
-      await (standIn.main ?? actual.main)(argv, input),
-  };
-});
-
-const useStandIn = (main: StandIn) => {
-  standIn.main = main;
-  onTestFinished(() => {
-    standIn.main = null;
+const echoInput: Dispatch = async (_argv, input) =>
+  await Promise.resolve({
+    code: 0,
+    stderr: "",
+    stdout: input(),
   });
-};
 
 const BAD = '{"error":{"code":"bad_args","message":"serve: bad request"}}\n';
 
@@ -156,16 +128,10 @@ describe("serve", () => {
   });
 
   it("gives each command the input of its request, or an empty text", async () => {
-    useStandIn((_argv, input) => ({
-      code: 0,
-      stderr: "",
-      stdout: input(),
-    }));
-
     const { replies } = await serve(
       ['{"id":1,"argv":["x"]}', '{"id":2,"argv":["x"],"input":"x"}'],
       new PassThrough(),
-      async () => await serveRun([])
+      async () => await runServe(echoInput)
     );
 
     expect(replies).toStrictEqual([
@@ -226,7 +192,7 @@ const graceSet = async () => {
   }
 };
 
-const startServe = () => {
+const startServe = (dispatch: Dispatch) => {
   const input = new PassThrough();
   const out = new PassThrough();
   const lines: string[] = [];
@@ -246,7 +212,7 @@ const startServe = () => {
     rmSync(dir, { force: true, recursive: true });
   });
 
-  const serving = serveRun([]);
+  const serving = runServe(dispatch);
 
   const send = (id: number, argv: string[]) => {
     input.write(`${JSON.stringify({ argv, id })}\n`);
@@ -263,19 +229,23 @@ const startServe = () => {
 
 describe("serve after the end of its input", () => {
   it("ends the processes that its requests wait for and exits 124 when the grace ends, after the plugin timeout, and leaves detached processes", async () => {
-    const { dir, endInput, exits, send, serving } = startServe();
-    const stuckPid = path.join(dir, "stuck");
-    const sweepPid = path.join(dir, "sweep");
+    let stuckPid = "";
+    let sweepPid = "";
 
-    useStandIn(async ([name]) => {
-      if (name === "sweep") {
-        detach(["sh", "-c", stopAt(sweepPid)]);
-      } else {
-        await runProcess(["sh", "-c", stopAt(stuckPid)]);
+    const { dir, endInput, exits, send, serving } = startServe(
+      async ([name]) => {
+        if (name === "sweep") {
+          detach(["sh", "-c", stopAt(sweepPid)]);
+        } else {
+          await runProcess(["sh", "-c", stopAt(stuckPid)]);
+        }
+
+        return { code: 0, stderr: "", stdout: `${name}\n` };
       }
+    );
 
-      return { code: 0, stderr: "", stdout: `${name}\n` };
-    });
+    stuckPid = path.join(dir, "stuck");
+    sweepPid = path.join(dir, "sweep");
     send(1, ["sweep"]);
     const sweep = await pidIn(sweepPid);
 
@@ -312,14 +282,14 @@ describe("serve after the end of its input", () => {
   });
 
   it("exits at once when its requests answer after the end of its input", async () => {
-    const { endInput, exits, lines, send, serving } = startServe();
     const gate = new EventTarget();
 
-    useStandIn(async () => {
+    const { endInput, exits, lines, send, serving } = startServe(async () => {
       await once(gate, "open");
 
       return { code: 0, stderr: "", stdout: "late\n" };
     });
+
     send(1, ["late"]);
     await endInput();
     gate.dispatchEvent(new Event("open"));
