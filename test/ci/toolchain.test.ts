@@ -12,6 +12,7 @@ describe("package.json", () => {
         "@vitest/coverage-v8": vitest,
         oxfmt: oxfmt.replace("=", ""),
         oxlint: oxlint.replace("=", ""),
+        "vite-plus": vitePlus.version,
         vite,
         vitest,
       },
