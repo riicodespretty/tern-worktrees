@@ -6,7 +6,7 @@ This page tells you how to change `tern-worktrees`: the tools, the gates, CI, th
 
 | Tool | Version | Install |
 | --- | --- | --- |
-| Vite+ (`vp`) | The version of `vite-plus` in `package.json` | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs the bun 1.4.2 of `devEngines` in `package.json`. |
+| Vite+ (`vp`) | The version of `vite-plus` in `package.json` | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs the bun version of `devEngines` in `package.json`. |
 | git and `gh` | A current release | Homebrew. |
 | StyLua, luau-lsp, Lune, `selene` | 2.7.0, 1.71.0, 0.11.0, 0.33.0 | The release of each tag. Homebrew has only Lune 0.10.5. |
 
@@ -55,7 +55,7 @@ The `develop` ruleset needs `ci`, and the `main` ruleset needs `Release gate`. T
 
 ## Lint rules
 
-`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first. The Tests table of `docs/decisions.md` gives the cause of each approved exception.
+`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first. The Tests table of `docs/decisions.md` gives the cause of the `landmines` exceptions.
 
 ## Tests
 
