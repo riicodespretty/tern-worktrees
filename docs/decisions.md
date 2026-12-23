@@ -71,3 +71,5 @@ Each row is a design decision in force, why the project made it, and the event t
 | Decision | Why | Reopen when |
 | --- | --- | --- |
 | Dependabot opens its version updates into `develop`. A `vite-plus` pull request is a reminder, and `vp migrate` on its branch completes it. `oxlint` and `oxfmt` have the same versions that `vite-plus` uses. | Dependabot cannot change an npm alias or `overrides`. With a different Oxlint, `vp check` and `ultracite check` can give different results. | Dependabot can change an alias and `overrides`. |
+| `typescript` stays below 6. | `eslint-plugin-tsdoc` uses a version of `@typescript-eslint/utils` that does not accept TypeScript 6. | A release of `eslint-plugin-tsdoc` accepts TypeScript 6. |
+| CI runs Node 26, and `@types/node` has the same major version. | The CLI runs on bun, and bun 1.4.2 has the API of Node 26. | bun has the API of a newer Node major version. |

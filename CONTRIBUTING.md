@@ -6,7 +6,7 @@ This page tells you how to change `tern-worktrees`: the tools, the gates, CI, th
 
 | Tool | Version | Install |
 | --- | --- | --- |
-| Vite+ (`vp`) | 1.11.0 | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs the bun 1.4.2 of `devEngines` in `package.json`. |
+| Vite+ (`vp`) | The version of `vite-plus` in `package.json` | The [Vite+ guide](https://viteplus.dev/guide/). `vp` runs the bun 1.4.2 of `devEngines` in `package.json`. |
 | git and `gh` | A current release | Homebrew. |
 | StyLua, luau-lsp, Lune, `selene` | 2.7.0, 1.71.0, 0.11.0, 0.33.0 | The release of each tag. Homebrew has only Lune 0.10.5. |
 
@@ -84,7 +84,7 @@ Tern loads a linked plugin again on each change of a file in its folder, also in
 
 ## Docs
 
-`vp run lint:prose` checks Markdown and TypeScript with Vale and the ASD-STE100 rules of `styles/Simplify/`. Write short sentences in the active voice with the terms of the glossary. CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`. `patches/@vvago%2Fvale@3.24.0.patch` sends `GITHUB_TOKEN` with the download of the vale binary. A vale update needs a new patch (`bun patch @vvago/vale`).
+`vp run lint:prose` checks Markdown and TypeScript with Vale and the ASD-STE100 rules of `styles/Simplify/`. Write short sentences in the active voice with the terms of the glossary. CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`. The patch in `patches/` sends `GITHUB_TOKEN` with the download of the vale binary. A vale update needs a new patch (`bun patch @vvago/vale`).
 
 ## Dependencies
 

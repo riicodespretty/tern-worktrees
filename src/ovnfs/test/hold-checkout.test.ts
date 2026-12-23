@@ -8,6 +8,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import type { PathOrFileDescriptor, ReadFileSyncOptions } from "node:fs";
 import path from "node:path";
 
 import { useRepo } from "@test/harness/repo.ts";
@@ -30,7 +31,10 @@ vi.mock(import("node:fs"), async (importOriginal) => {
       actual.linkSync(from, to);
     }) satisfies typeof actual.linkSync,
     // SAFETY: the wrapper passes its arguments to `readFileSync` and gives its result.
-    readFileSync: ((file, options) => {
+    readFileSync: ((
+      file: PathOrFileDescriptor,
+      options: ReadFileSyncOptions
+    ) => {
       race.before("read", String(file));
 
       return actual.readFileSync(file, options);
