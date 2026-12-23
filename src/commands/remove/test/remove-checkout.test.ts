@@ -21,6 +21,18 @@ const fetches = () =>
 const ancestors = () =>
   spawned().filter((call) => call[0] === "git" && call.includes("merge-base"));
 
+const stepOf = ([program, ...args]: string[]) => {
+  if (program === "git" && args.includes("fetch")) {
+    return ["fetch"];
+  }
+
+  if (program === "git" && args.includes("merge-base")) {
+    return ["merge-base"];
+  }
+
+  return program === "ovnfs" && args[0] === "rm" ? ["rm"] : [];
+};
+
 const refused = (message: string) => ({
   error: { code: "not_managed", message },
 });
@@ -99,9 +111,11 @@ describe("remove of a checkout", () => {
     );
     expect({
       fetches: fetches().map((call) => call[2]),
+      order: spawned().flatMap(stepOf),
       rm: ovnfs.calls.filter(([verb]) => verb === "rm"),
     }).toStrictEqual({
       fetches: [checkout()],
+      order: ["merge-base", "fetch", "merge-base", "rm"],
       rm: [["rm", "--force", NAME]],
     });
   });
