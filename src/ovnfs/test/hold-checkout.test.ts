@@ -187,6 +187,7 @@ describe(holdCheckout, () => {
       "98\nR",
       "",
       "the tern-wt process 98",
+      "98\nR",
     ],
     [
       "a third create takes the lock before the put-back",
@@ -194,6 +195,7 @@ describe(holdCheckout, () => {
       "98\nR",
       "97\nQ",
       "a different tern-wt process",
+      "97\nQ",
     ],
     [
       "the stale lock comes back with the same text",
@@ -201,30 +203,34 @@ describe(holdCheckout, () => {
       "99\nOLD",
       "",
       "a different tern-wt process",
+      "99\nOLD",
     ],
-  ])("gives one holder when %s", async (_name, call, other, third, holder) => {
-    useClock({ 98: "R", 99: "S" });
-    write("99\nOLD");
-    onceBefore(
-      call,
-      lock(),
-      () => {
-        writeFileSync(lock(), other);
+  ])(
+    "gives one holder when %s",
+    async (_name, call, other, third, holder, kept) => {
+      useClock({ 98: "R", 99: "S" });
+      write("99\nOLD");
+      onceBefore(
+        call,
+        lock(),
+        () => {
+          writeFileSync(lock(), other);
 
-        if (third !== "") {
-          onceBefore("link", lock(), () => {
-            writeFileSync(lock(), third);
-          });
-        }
-      },
-      call === "link" ? 1 : 0
-    );
+          if (third !== "") {
+            onceBefore("link", lock(), () => {
+              writeFileSync(lock(), third);
+            });
+          }
+        },
+        call === "link" ? 1 : 0
+      );
 
-    await expect(
-      hold(async () => await Promise.resolve(1))
-    ).rejects.toStrictEqual(conflict(holder));
-    expect(readFileSync(lock(), "utf-8")).toBe(third === "" ? other : third);
-  });
+      await expect(
+        hold(async () => await Promise.resolve(1))
+      ).rejects.toStrictEqual(conflict(holder));
+      expect(readFileSync(lock(), "utf-8")).toBe(kept);
+    }
+  );
 
   it("leaves a lock that a different holder wrote, and a lock that is gone, at the end of the work", async () => {
     await hold(async () => {

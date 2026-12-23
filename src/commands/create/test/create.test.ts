@@ -214,12 +214,19 @@ describe("create", () => {
   });
 
   it.for([
-    ["a new branch", "p", ["--new"], "origin/main", "files"],
-    ["a branch only on origin", "feature/x", [], "origin/feature/x", "files"],
-    ["a new branch", "p", ["--new"], "origin/main", "reftable"],
-  ] satisfies [string, string, string[], string, string][])(
+    ["a new branch", "p", ["--new"], "origin/main", "files", 0],
+    [
+      "a branch only on origin",
+      "feature/x",
+      [],
+      "origin/feature/x",
+      "files",
+      0,
+    ],
+    ["a new branch", "p", ["--new"], "origin/main", "reftable", 1],
+  ] satisfies [string, string, string[], string, string, number][])(
     "claims a pool at the start commit of %s with no switch and the %s ref format, gives the upstream of git switch, and asks git for the pool HEAD only when its file names a ref",
-    async ([, branch, flags, upstream, format], { skip }) => {
+    async ([, branch, flags, upstream, format, headReads], { skip }) => {
       if (format === "reftable") {
         const migrated = await repo
           .git("refs", "migrate", "--ref-format=reftable")
@@ -242,12 +249,12 @@ describe("create", () => {
         poolLeft: existsSync(pool()),
         switches: gitCalls("switch"),
       }).toStrictEqual({
+        headReads,
         branch: {
           commit: await at(repo.root, "rev-parse", upstream),
           head: branch,
           upstream,
         },
-        headReads: format === "reftable" ? 1 : 0,
         poolLeft: false,
         switches: [],
       });

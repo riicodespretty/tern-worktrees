@@ -268,6 +268,27 @@ export const failGit = (
  */
 export const spawned = () => harnessState.spawned;
 
+/**
+ * The time of each wait of `node:timers/promises` in the test, in order.
+ *
+ * @returns The live list of the test.
+ */
+export const sleeps = () => harnessState.sleeps;
+
+/**
+ * Runs `effect` at each wait until the end of the test, as a replacement for the time that can pass, for example to make files older.
+ *
+ * @param effect - Runs at each wait.
+ */
+export const onSleep = (effect: () => void) => {
+  harnessState.onSleep = effect;
+};
+
+/** Ends the failures of {@link failGit} before the end of the test, so that each subsequent git call runs for real. */
+export const clearGitFails = () => {
+  harnessState.gitFails.length = 0;
+};
+
 const git = gitRunner("git", () => process.env);
 
 const LISTED = {

@@ -188,25 +188,25 @@ describe(parseWorktrees, () => {
   const ROOT = "/r/.trash/root";
 
   it.each([
-    ["/wt/a", "detached\0locked", { locked: "" }],
+    ["/wt/a", "detached\0locked", [{ locked: "" }]],
     [
       "/wt/b",
       "branch refs/heads/feat/x\0locked why\0prunable gitdir is gone",
-      { branch: "feat/x", locked: "why", prunable: true },
+      [{ branch: "feat/x", locked: "why", prunable: true }],
     ],
-    ["/x/.pool/r", "detached", {}],
-    ["/wt/.trash/slug", "detached", {}],
-    [`/wt/${UUID}`, "detached", {}],
-    [`/wt/.trash/x${UUID}`, "detached", {}],
-    [`/wt/.trash/${UUID}x`, "detached", {}],
-    ["/wt/.pool/r", "detached", null],
-    [`/wt/.trash/${UUID}`, "detached", null],
+    ["/x/.pool/r", "detached", [{}]],
+    ["/wt/.trash/slug", "detached", [{}]],
+    [`/wt/${UUID}`, "detached", [{}]],
+    [`/wt/.trash/x${UUID}`, "detached", [{}]],
+    [`/wt/.trash/${UUID}x`, "detached", [{}]],
+    ["/wt/.pool/r", "detached", []],
+    [`/wt/.trash/${UUID}`, "detached", []],
   ])("reads the worktree %s with %j", (dir, fields, expected) => {
     const output = `${MAIN}\0worktree ${dir}\0HEAD bbb\0${fields}\0\0`;
 
     expect(parseWorktrees(output, ROOT, "/wt")).toStrictEqual([
       entry({ branch: "main", head: "aaa", main: true, path: ROOT }),
-      ...(expected ? [entry({ head: "bbb", path: dir, ...expected })] : []),
+      ...expected.map((over) => entry({ head: "bbb", path: dir, ...over })),
     ]);
   });
 

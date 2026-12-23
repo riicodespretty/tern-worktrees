@@ -191,20 +191,22 @@ describe("remove of a linked worktree", () => {
   });
 
   it.each([
-    ["worktree", "remove-kept-policy", true, []],
-    ["worktree+branch", null, false, ["--verify"]],
+    [
+      "worktree",
+      true,
+      [],
+      (worktree: string) =>
+        contract("remove-kept-policy", { repo: repo.root, worktree }),
+    ],
+    ["worktree+branch", false, ["--verify"], () => removed()],
   ])(
     "applies the policy %s with no merge check, and reads the branch tip only to delete it",
-    async (teardown, fixture, kept, reads) => {
+    async (teardown, kept, reads, expected) => {
       repo.config({ teardown });
       const dir = await add();
       await commitIn(dir);
 
-      await expect(remove(dir)).resolves.toStrictEqual(
-        fixture === null
-          ? removed()
-          : contract(fixture, { repo: repo.root, worktree: dir })
-      );
+      await expect(remove(dir)).resolves.toStrictEqual(expected(dir));
       await expect(hasBranch()).resolves.toBe(kept);
       expect(
         ["merge-base", "symbolic-ref", "--verify"].filter(
