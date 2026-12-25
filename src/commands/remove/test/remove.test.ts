@@ -30,6 +30,11 @@ import type { Override } from "@/commands/remove/test/linked.fixture.ts";
 
 const leave = async () => await Promise.resolve("");
 
+const write = (dir: string, file: string) => {
+  mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+  writeFileSync(path.join(dir, file), "x\n");
+};
+
 describe("remove of a linked worktree", () => {
   const repo = useRepo("origin");
 
@@ -303,6 +308,36 @@ describe("remove of a linked worktree", () => {
     await expect(hasBranch()).resolves.toBeTruthy();
   });
 
+  it("refuses a changed tracked dot file, then a nested repository in a dot folder, and lists no untracked dot file", async () => {
+    const dir = await add();
+
+    const refusal = (...changes: string[]) =>
+      failed("dirty_worktree", `${dir} has work that removing it would lose`, {
+        changes,
+        existing: dir,
+        files: changes,
+        hardToRebuild: [],
+      });
+
+    write(dir, ".foo");
+    write(dir, "junk.txt");
+
+    await expect(remove(dir)).resolves.toStrictEqual(refusal("?? junk.txt"));
+
+    rmSync(path.join(dir, "junk.txt"));
+    const nested = path.join(dir, ".tool-repo");
+    await repo.git("init", "-q", nested);
+    await commitIn(nested);
+
+    await expect(remove(dir)).resolves.toStrictEqual(refusal("?? .tool-repo/"));
+
+    rmSync(nested, { recursive: true });
+    write(dir, ".gitignore");
+
+    await expect(remove(dir)).resolves.toStrictEqual(refusal(" M .gitignore"));
+    expect(existsSync(path.join(dir, ".foo"))).toBeTruthy();
+  });
+
   it("removes build output, copies of files of the main checkout and the segments of the options file without --force", async () => {
     await useGithubOrigin(repo);
     repo.config({ rebuildable: { "Me/Repo": ["cache"] } });
@@ -378,6 +413,23 @@ describe("remove of a linked worktree", () => {
       head: `refs/heads/${BRANCH}`,
       trash: false,
     });
+  });
+
+  it("gives git_failed for a locked worktree with an untracked dot file, and keeps the file and the lock", async () => {
+    const dir = await add();
+    write(dir, ".foo");
+    await lock(dir);
+
+    await expect(remove(dir)).resolves.toMatchObject({
+      error: { code: "git_failed" },
+    });
+
+    const worktrees = await repo.git("worktree", "list", "--porcelain");
+
+    expect({
+      file: existsSync(path.join(dir, ".foo")),
+      locked: worktrees.includes("\nlocked"),
+    }).toStrictEqual({ file: true, locked: true });
   });
 
   it("puts HEAD back and falls back to git worktree remove when git refuses the move", async () => {
@@ -495,7 +547,7 @@ describe("remove of a linked worktree", () => {
 
 describe("remove of a linked worktree with a submodule", () => {
   const repo = useRepo("submodule");
-  const { add, removed } = useWorktrees(repo);
+  const { add, listed, removed } = useWorktrees(repo);
 
   it("removes it with git worktree remove and its --force retry, with no trash", async () => {
     const dir = await add();
@@ -508,4 +560,26 @@ describe("remove of a linked worktree with a submodule", () => {
     );
     expect(gitCalls("move")).toStrictEqual([]);
   });
+
+  it.each([
+    ["in an initialized submodule", true, "sub/.foo"],
+    ["beside a submodule that is not initialized", false, ".foo"],
+  ])(
+    "removes a worktree with an untracked dot file %s",
+    async (_name, initialized, file) => {
+      const dir = await add();
+
+      if (initialized) {
+        await repo.git("-C", dir, "submodule", "-q", "update", "--init");
+      }
+
+      write(dir, file);
+
+      const run = await repo.cli("remove", dir, "--keep-tab");
+
+      expect(run.json).toMatchObject({ removed: dir });
+      expect(existsSync(dir)).toBeFalsy();
+      await expect(listed()).resolves.toStrictEqual([`worktree ${repo.root}`]);
+    }
+  );
 });

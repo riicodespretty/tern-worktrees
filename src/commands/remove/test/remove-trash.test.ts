@@ -19,6 +19,7 @@ import {
   BRANCH,
   failed,
   gitCalls,
+  notMerged,
   useWorktrees,
 } from "@/commands/remove/test/linked.fixture.ts";
 
@@ -232,6 +233,148 @@ describe("remove: the trash folder", () => {
       });
     }
   );
+
+  it("removes a worktree with only untracked dot files, also in a dry run, and leaves no trash", async () => {
+    const dir = await add();
+
+    for (const file of [
+      ".DS_Store",
+      ".claude/a.json",
+      "src/.cache/x",
+      ".dot dir/file.txt",
+    ]) {
+      mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      writeFileSync(path.join(dir, file), "x");
+    }
+
+    await expect(remove(dir, "--dry-run")).resolves.toStrictEqual(
+      removed({ branchDeleted: false, dryRun: true })
+    );
+    await expect(remove(dir)).resolves.toStrictEqual(removed());
+
+    await settle();
+
+    expect({
+      gone: existsSync(dir),
+      listed: await listed(),
+      trash: readdirSync(trash()),
+    }).toStrictEqual({
+      gone: false,
+      listed: [`worktree ${repo.root}`],
+      trash: [],
+    });
+  });
+
+  it("removes a worktree with an untracked dot file on an unborn branch, and one whose move git refuses", async () => {
+    await repo.git("worktree", "add", "-q", "--orphan", "-b", BRANCH, wt());
+    writeFileSync(path.join(wt(), ".foo"), "x");
+
+    await expect(remove(wt())).resolves.toStrictEqual(removed(notMerged()));
+    expect(existsSync(wt())).toBeFalsy();
+
+    const dir = await add("main");
+    writeFileSync(path.join(dir, ".foo"), "x");
+    failGit(has("move"), "fatal: different file system\n");
+
+    await expect(remove(dir)).resolves.toStrictEqual(removed());
+    expect(existsSync(dir)).toBeFalsy();
+    await expect(listed()).resolves.toStrictEqual([`worktree ${repo.root}`]);
+  });
+
+  it("refuses a moved worktree with a nested worktree whose record git pruned, and keeps its file", async () => {
+    const old = await add();
+    const nested = path.join(".claude", "worktrees", "g");
+    await repo.git("-C", old, "worktree", "add", "-q", "--detach", nested);
+    writeFileSync(path.join(old, nested, "app.ts"), "work\n");
+    const dir = wt("moved");
+    await repo.git("worktree", "move", old, dir);
+    await repo.git("worktree", "prune");
+    const changes = [`?? ${nested}/`];
+
+    await expect(remove(dir)).resolves.toStrictEqual(
+      failed("dirty_worktree", `${dir} has work that removing it would lose`, {
+        changes,
+        existing: dir,
+        files: changes,
+        hardToRebuild: [],
+      })
+    );
+    expect(existsSync(path.join(dir, nested, "app.ts"))).toBeTruthy();
+  });
+
+  it.each([
+    ["alone", false, "", {}],
+    [
+      "with a late commit",
+      true,
+      "late\n",
+      {
+        branchDeleted: false,
+        branchKept: "not_deleted",
+        warnings: [
+          `branch ${BRANCH} not deleted: it moved during the teardown`,
+        ],
+      },
+    ],
+  ])(
+    "removes a worktree with a dot file written right before the move, %s",
+    async (_name, commits, tip, over) => {
+      const dir = await add();
+      beforeGit(has("move"), async () => {
+        writeFileSync(path.join(dir, ".late"), "x");
+
+        if (commits) {
+          await lateCommit(dir)();
+        }
+      });
+
+      await expect(remove(dir)).resolves.toStrictEqual(removed(over));
+
+      await settle();
+
+      expect({
+        branch: await repo.git(
+          "for-each-ref",
+          "--format=%(subject)",
+          `refs/heads/${BRANCH}`
+        ),
+        exists: existsSync(dir),
+        listed: await listed(),
+        trash: readdirSync(trash()),
+      }).toStrictEqual({
+        branch: tip,
+        exists: false,
+        listed: [`worktree ${repo.root}`],
+        trash: [],
+      });
+    }
+  );
+
+  it("keeps a stale entry that holds only an untracked dot file, also when the worktree of this run has one", async () => {
+    const stale = path.join(trash(), UUID);
+    await repo.git("worktree", "add", "-q", "--detach", stale);
+    writeFileSync(path.join(stale, ".foo"), "x");
+    const dir = await add();
+    writeFileSync(path.join(dir, ".foo"), "x");
+
+    vi.useFakeTimers({ now: Date.now() + TRASH_GRACE_MS, toFake: ["Date"] });
+    await remove(dir);
+    vi.useRealTimers();
+    const sweeps = background().flat().join(" ").split("--git-dir").length - 1;
+    await settle();
+
+    expect({
+      kept: existsSync(path.join(stale, ".foo")),
+      listed: await listed(),
+      swept: sweeps,
+      trash: readdirSync(trash()),
+    }).toStrictEqual({
+      kept: true,
+      listed: [repo.root, stale].map((entry) => `worktree ${entry}`),
+      swept: 2,
+      trash: [UUID],
+    });
+  });
 
   it.each([
     [

@@ -22,7 +22,7 @@ Git worktrees shown as Tern tabs, for the user and for agents, without Orca.
 - **Worktree index**: The list of each worktree in the worktree root and each managed checkout, with its main checkout, branch, number of changed files, owner and type. The plugin keeps it in Tern for the worktree variables, the segment and the widget. _Avoid_: Worktree cache, worktree map
 - **Relocate**: To move the worktree of a branch into the worktree root from a directory that is not in the root. When the worktree must be made again, the ignored files that are hard to rebuild come along. _Avoid_: Adopt, migrate, import
 - **Hard-to-rebuild file**: A file that a delete of the worktree loses for good: an ignored file that is not build, install or tool output (the [Options file](Options-file.md) gives that list), or a file in a submodule folder that is not initialized. At teardown, a copy with the bytes of the file at the same path in the main checkout does not count. _Avoid_: Secret file, precious file
-- **Work to lose**: The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. For a checkout, also the commits and the stash entries that only the checkout holds. _Avoid_: Dirty files, losses
+- **Work to lose**: The changes, the new files that git does not track, the submodule commits that no remote branch holds, and the hard-to-rebuild files that a delete of a worktree destroys. At teardown, a new file does not count when its name or a folder in its path starts with a dot, but a nested repository does. For a checkout, also the commits and the stash entries that only the checkout holds. _Avoid_: Dirty files, losses
 
 ### Teardown
 

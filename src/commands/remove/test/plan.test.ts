@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { RemoveFacts } from "@/commands/remove/facts.ts";
-import { planRemove } from "@/commands/remove/plan.ts";
+import { planRemove, sweepStep } from "@/commands/remove/plan.ts";
 import type { Config, Teardown } from "@/config/config.ts";
 import type { BackgroundStep, Step } from "@/core/plan.ts";
 import { CliError } from "@/core/proc/proc.ts";
@@ -18,6 +18,7 @@ const WORK = {
   changes: [],
   fetchWarning: null,
   links: [],
+  untrackedDots: false,
 };
 
 const TRASH = { dir: "/w/.trash", entries: [], next: "/w/.trash/n" };
@@ -109,7 +110,6 @@ const outcome = ({
             `lock ${line(check.lock)}`,
             `back ${line(check.back)}`,
             ...check.restore.map((step) => `restore ${line(step)}`),
-            ...check.refuse.map((step) => `refuse ${line(step)}`),
           ]
         : []),
       ...sweep.map((step) => `sweep ${text(step)}`),
@@ -123,6 +123,8 @@ const outcome = ({
 
 const REMOVE =
   "git -C /r -c status.showUntrackedFiles=all worktree remove /w/r/b | retry on working trees containing submodules cannot be moved or removed: -C /r worktree remove --force /w/r/b";
+
+const FORCED = "git -C /r worktree remove --force /w/r/b";
 
 const DETACH =
   "step git -C /w/r/b update-ref --no-deref HEAD c1 c1 | undo git -C /w/r/b symbolic-ref HEAD refs/heads/b";
@@ -146,18 +148,16 @@ const CHECK = [
   BACK,
   UNLOCK,
   "restore git -C /w/r/b symbolic-ref HEAD refs/heads/b",
-  `refuse ${REMOVE}`,
 ];
 
 const RESULT = 'result b /w/r/b /r ["tabs not closed: x"]';
 
-const TRASHED = [
-  DETACH,
-  MOVE,
-  `fallback ${REMOVE}`,
-  ...CHECK,
-  sweep("/w/.trash/n"),
-];
+const TRASHED = [DETACH, MOVE, `fallback ${REMOVE}`, ...CHECK];
+
+const DOTS: Row = {
+  trash: { ...TRASH, entries: [OLD] },
+  work: { ...WORK, untrackedDots: true },
+};
 
 const NOT_HELD =
   "branch b not deleted: the main checkout has commits on it that the checkout does not hold";
@@ -223,7 +223,6 @@ const ROWS: [string, Row, unknown][] = [
       `fallback ${REMOVE}`,
       ...CHECK,
       sweep("/w/.trash/o"),
-      sweep("/w/.trash/n"),
       "branch ask-remote c1 test c1",
       RESULT,
     ],
@@ -284,10 +283,46 @@ const ROWS: [string, Row, unknown][] = [
       LOCK,
       BACK,
       UNLOCK,
-      `refuse ${REMOVE}`,
-      sweep("/w/.trash/n"),
       "branch keep null",
       'result null /w/r/b /r ["tabs not closed: x"]',
+    ],
+  ],
+  [
+    "untracked dot files, with a stale trash entry",
+    DOTS,
+    [
+      DETACH,
+      MOVE,
+      `fallback ${FORCED}`,
+      ...CHECK,
+      sweep("/w/.trash/o"),
+      "branch ask-remote c1 test c1",
+      RESULT,
+    ],
+  ],
+  [
+    "untracked dot files in a locked worktree",
+    { ...DOTS, locked: "" },
+    [
+      `step ${FORCED}`,
+      sweep("/w/.trash/o"),
+      "branch ask-remote c1 test c1",
+      RESULT,
+    ],
+  ],
+  [
+    "untracked dot files with a trash folder that is not a plain folder",
+    { ...DOTS, trash: null },
+    [`step ${FORCED}`, "branch ask-remote c1 test c1", RESULT],
+  ],
+  [
+    "untracked dot files on an unborn branch",
+    { ...DOTS, mainTip: null, tip: null },
+    [
+      `step ${FORCED}`,
+      sweep("/w/.trash/o"),
+      "branch ask-remote null test refs/heads/b",
+      RESULT,
     ],
   ],
   [
@@ -352,6 +387,20 @@ const ROWS: [string, Row, unknown][] = [
     [RM, "branch delete c1", 'result b /m/r-b /r ["tabs not closed: x"]'],
   ],
 ];
+
+describe(sweepStep, () => {
+  it.each([
+    [false, sweep("/w/.trash/o")],
+    [
+      true,
+      "sweep (/w/.trash) git --git-dir /w/.trash/o/.git worktree remove --force /w/.trash/o",
+    ],
+  ])("with untracked dot files %s, gives %s", (untrackedDots, expected) => {
+    expect(
+      `sweep ${text(sweepStep("/w/.trash/o", untrackedDots))}`
+    ).toStrictEqual(expected);
+  });
+});
 
 describe(planRemove, () => {
   it.each(ROWS)("plans %s", (_name, row, expected) => {
