@@ -33,6 +33,7 @@ import {
 import {
   dirtyFiles,
   ignoredEntries,
+  newFiles,
   parseStatus,
   parseWorktrees,
   worktrees,
@@ -65,6 +66,17 @@ describe("the layout of a submodule", () => {
     await expect(
       Promise.all([repoRoot(sub), checkoutAt(sub)])
     ).resolves.toStrictEqual([null, null]);
+  });
+
+  it("lists a submodule with a moved HEAD as changed, and not one with only a new file", async () => {
+    const sub = path.join(repo.root, "sub");
+    write(path.join(sub, "new.txt"));
+
+    await expect(dirtyFiles(repo.root)).resolves.toStrictEqual([]);
+
+    await repo.git("-C", sub, "commit", "-q", "--allow-empty", "-m", "moved");
+
+    await expect(dirtyFiles(repo.root)).resolves.toStrictEqual([" M sub"]);
   });
 
   it("lists the gitlinks and the submodules, and tells which recorded commit a ref holds", async () => {
@@ -301,6 +313,19 @@ describe("worktree reads", () => {
       "?? dir/new.txt",
     ]);
     await expect(dirtyFiles(path.dirname(repo.root))).rejects.toMatchObject({
+      code: "git_failed",
+    });
+  });
+
+  it("lists the new files with no quotes, without the ignored and tracked ones", async () => {
+    await expect(newFiles(repo.root)).resolves.toStrictEqual([]);
+
+    for (const file of [".a b/é", "README.md", "x.log"]) {
+      write(path.join(repo.root, file), "x\n");
+    }
+
+    await expect(newFiles(repo.root)).resolves.toStrictEqual([".a b/é"]);
+    await expect(newFiles(path.dirname(repo.root))).rejects.toMatchObject({
       code: "git_failed",
     });
   });

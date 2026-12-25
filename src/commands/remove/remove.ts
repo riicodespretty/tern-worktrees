@@ -11,7 +11,13 @@ import { parseArgs } from "node:util";
 
 import { gatherRemove } from "@/commands/remove/facts.ts";
 import type { RemoveFacts } from "@/commands/remove/facts.ts";
-import { deleteAt, keep, planRemove } from "@/commands/remove/plan.ts";
+import {
+  deleteAt,
+  keep,
+  planRemove,
+  removeStep,
+  sweepStep,
+} from "@/commands/remove/plan.ts";
 import type {
   BranchKept,
   BranchStep,
@@ -176,6 +182,11 @@ const failureOf = async (step: Step) => {
   }
 };
 
+interface Checked {
+  adopted: string | null;
+  sweep: BackgroundStep[];
+}
+
 const confirmClean = async (
   { located, target }: RemoveFacts,
   {
@@ -184,7 +195,6 @@ const confirmClean = async (
     entry,
     headFile,
     lock,
-    refuse,
     restore,
     tip,
   }: NonNullable<RemovePlan["check"]>,
@@ -203,7 +213,12 @@ const confirmClean = async (
   const lost = lostWork(target, "removing", work);
 
   if (!lost && !moved) {
-    return null;
+    const clean: Checked = {
+      adopted: null,
+      sweep: [sweepStep(entry, work.untrackedDots)],
+    };
+
+    return clean;
   }
 
   await runPlan(planOf(moved ? advance : []));
@@ -226,9 +241,11 @@ const confirmClean = async (
     throw lost;
   }
 
-  await runPlan(planOf(refuse));
+  await runPlan(planOf([removeStep(located.root, target, work.untrackedDots)]));
 
-  return head;
+  const adopting: Checked = { adopted: head, sweep: [] };
+
+  return adopting;
 };
 
 const tearDown = async (
@@ -278,15 +295,15 @@ const tearDown = async (
         ? null
         : commitIfAny(located.root, `refs/heads/${facts.branch}`);
 
-    const adopted = checking
+    const checked = checking
       ? await confirmClean(facts, checking, rebuildable)
-      : null;
+      : ({ adopted: null, sweep: [] } satisfies Checked);
 
-    await runPlan(planOf([], sweep));
+    await runPlan(planOf([], [...sweep, ...checked.sweep]));
 
     return {
       closedBlocks: await closeTabs(facts.tabs, warnings),
-      tipRead: adopted ?? tipRead,
+      tipRead: checked.adopted ?? tipRead,
     };
   };
 
@@ -324,7 +341,8 @@ const tearDown = async (
  * no closed block and `dryRun: true`.
  *
  * A linked worktree moves to the trash folder of the worktree root, and a background `git worktree remove` deletes it, or
- * `git worktree remove` runs at once (see {@link planRemove}). After the move, `remove` reads the work to lose of the moved folder again:
+ * `git worktree remove` runs at once (see {@link planRemove}). git refuses each untracked file, so these pass one `--force` when the last read
+ * of the work found an untracked dot file that does not count. After the move, `remove` reads the work to lose of the moved folder again:
  * work written after the first read moves the folder back with its branch on `HEAD`, and gives the `dirty_worktree` refusal of the first
  * read. A commit made on the detached `HEAD` before the move first moves the branch to it in the moved folder, then moves the folder back:
  * `git worktree remove` removes it, and the branch stays as `not_deleted`, as for a branch that moved during the teardown. When a file or

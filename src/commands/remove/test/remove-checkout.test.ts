@@ -192,6 +192,39 @@ describe("remove of a checkout", () => {
     }).toStrictEqual({ fetches: [], verbs: ["ls"] });
   });
 
+  it("removes a checkout with only an untracked dot file, also in a dry run", async () => {
+    fakeOvnfs(repo);
+    mkdirSync(path.join(checkout(), ".claude"));
+    writeFileSync(path.join(checkout(), ".claude", "a.json"), "{}\n");
+
+    await expect(remove(checkout(), "--dry-run")).resolves.toStrictEqual(
+      result({ branchDeleted: false, dryRun: true })
+    );
+    await expect(remove(checkout())).resolves.toStrictEqual(result());
+    expect(existsSync(checkout())).toBeFalsy();
+  });
+
+  it.each([
+    ["a new file with no dot", "new.txt", "?? new.txt"],
+    ["a changed tracked dot file", ".gitignore", " M .gitignore"],
+  ])(
+    "refuses a checkout with %s, also in a dry run",
+    async (_name, file, change) => {
+      fakeOvnfs(repo);
+      writeFileSync(path.join(checkout(), file), "changed\n");
+
+      const refusal = {
+        error: { changes: [change], code: "dirty_worktree" },
+      };
+
+      await expect(remove(checkout(), "--dry-run")).resolves.toMatchObject(
+        refusal
+      );
+      await expect(remove(checkout())).resolves.toMatchObject(refusal);
+      expect(existsSync(checkout())).toBeTruthy();
+    }
+  );
+
   it.each([
     ["rm", true],
     ["ls", true],
