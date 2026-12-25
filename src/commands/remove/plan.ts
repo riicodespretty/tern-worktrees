@@ -49,8 +49,9 @@ export type Planned = Pick<
  * runs `advance`, which moves the branch from `tip` to that commit. When it finds work or that commit, it runs `lock`, so that no sweep
  * removes the entry, then `back`, the move of the locked entry back to the path of the worktree. When a file or folder is at that path or the
  * move fails, the entry stays locked. After the move it runs `restore` (the unlock and the branch back on `HEAD`). Then it refuses the work,
- * or runs `refuse` (the fallback, `git worktree remove`), which removes a worktree that has only the new commit.
- * `sweep` removes the folders of the trash folder in the background once the removal is done.
+ * or runs {@link removeStep}, which removes a worktree that has only the new commit. When it finds no work and no commit, it adds the {@link sweepStep} of
+ * `entry` to `sweep`. Its own read of the work selects the flag of each of these two steps.
+ * `sweep` removes the stale folders of the trash folder in the background once the removal is done.
  */
 export interface RemovePlan {
   plan: Plan<Planned>;
@@ -63,7 +64,6 @@ export interface RemovePlan {
     back: Step;
     lock: Step;
     restore: Step[];
-    refuse: Step[];
   } | null;
   sweep: BackgroundStep[];
 }
@@ -130,6 +130,50 @@ const branchStep = (config: Config, facts: RemoveFacts, warnings: string[]) => {
 const git = (args: string[]) =>
   ({ args, code: "git_failed", tool: "git" }) satisfies Step;
 
+/**
+ * The step that removes the worktree at `target` of the main checkout `root`. git refuses each untracked file, so with `untrackedDots`
+ * ({@link lostWork} found nothing, but the worktree holds untracked dot files) it passes one `--force`, which still refuses a locked worktree.
+ */
+export const removeStep = (
+  root: string,
+  target: string,
+  untrackedDots: boolean
+) => {
+  const forced = ["-C", root, "worktree", "remove", "--force", target];
+
+  const step: Step = untrackedDots
+    ? git(forced)
+    : {
+        ...git([
+          "-C",
+          root,
+          "-c",
+          "status.showUntrackedFiles=all",
+          "worktree",
+          "remove",
+          target,
+        ]),
+        retry: { args: forced, when: SUBMODULE_REFUSAL },
+      };
+
+  return step;
+};
+
+/** The background step that deletes the trash entry `entry`, with one `--force` only for `untrackedDots`, as for {@link removeStep}. */
+export const sweepStep = (entry: string, untrackedDots: boolean) => {
+  const remove = untrackedDots
+    ? ["worktree", "remove", "--force", entry]
+    : ["-c", "status.showUntrackedFiles=all", "worktree", "remove", entry];
+
+  const step: BackgroundStep = {
+    args: ["--git-dir", path.join(entry, ".git"), ...remove],
+    cwd: path.dirname(entry),
+    tool: "git",
+  };
+
+  return step;
+};
+
 const branchSteps = (
   target: string,
   on: { branch: string; tip: string } | null
@@ -182,49 +226,15 @@ const stepsOf = (facts: RemoveFacts) => {
   const trashable =
     trash !== null && movable && (branch === null || on !== null);
 
-  const remove: Step = {
-    ...git([
-      "-C",
-      root,
-      "-c",
-      "status.showUntrackedFiles=all",
-      "worktree",
-      "remove",
-      target,
-    ]),
-    retry: {
-      args: ["-C", root, "worktree", "remove", "--force", target],
-      when: SUBMODULE_REFUSAL,
-    },
-  };
-
+  const remove = removeStep(root, target, facts.work.untrackedDots);
   const { advance, attach, detach, head } = branchSteps(target, on);
 
-  const stale =
+  const sweep =
     trash === null
       ? []
       : trash.entries
           .filter((entry) => entry.age >= TRASH_GRACE_MS)
-          .map((entry) => entry.path);
-
-  const entries = trashable ? [...stale, trash.next] : stale;
-
-  const sweep = entries.map(
-    (entry) =>
-      ({
-        args: [
-          "--git-dir",
-          path.join(entry, ".git"),
-          "-c",
-          "status.showUntrackedFiles=all",
-          "worktree",
-          "remove",
-          entry,
-        ],
-        cwd: path.dirname(entry),
-        tool: "git",
-      }) satisfies BackgroundStep
-  );
+          .map((entry) => sweepStep(entry.path, false));
 
   if (!trashable) {
     return { ...none, fallback: null, steps: [remove], sweep };
@@ -255,7 +265,6 @@ const stepsOf = (facts: RemoveFacts) => {
         `tern-wt remove could not move it back to ${target}`,
         trash.next,
       ]),
-      refuse: [remove],
       restore: [git(["-C", root, "worktree", "unlock", target]), ...attach],
       tip: head,
     },
@@ -273,11 +282,11 @@ const stepsOf = (facts: RemoveFacts) => {
  * work to lose (not with `--force`), then, in a dry run without `--force`, `git_failed` for a locked worktree, which git refuses to remove.
  *
  * A linked worktree goes to `<worktree root>/.trash/<uuid>` with `git worktree move`, after its `HEAD` is detached at its tip so that its
- * branch can be deleted. The sweep then runs `git worktree remove` without `--force` on that folder and on each folder of the trash folder
- * moved there {@link TRASH_GRACE_MS} or more before, which also clears what a stopped run left: git keeps a folder with changes and a
- * locked one. A locked worktree, a worktree with submodule entries, an unborn branch, and a
+ * branch can be deleted. The sweep then runs `git worktree remove` without `--force` on each folder of the trash folder moved there
+ * {@link TRASH_GRACE_MS} or more before, which clears what a stopped run left: git keeps a folder with changes and a locked one. The runner
+ * adds the step for the folder of this run after its check. A locked worktree, a worktree with submodule entries, an unborn branch, and a
  * trash folder that is not a plain folder skip the trash. A refused move (for example to a different file system) puts `HEAD` back and
- * falls back to `git worktree remove`, as does each of them. A checkout runs `ovnfs rm --force <name>`.
+ * falls back to {@link removeStep}, as does each of them. A checkout runs `ovnfs rm --force <name>`.
  *
  * The branch step: a detached `HEAD`, and a checkout branch that only the checkout has, keep nothing. The policy `worktree` keeps the
  * branch. For a checkout, a branch of the main checkout with commits that the checkout does not hold is `not_deleted` with a warning.
