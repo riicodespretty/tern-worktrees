@@ -43,6 +43,8 @@ When you close a worktree tab, a picker opens with the placeholder `Closing work
 
 Teardown deletes ignored build, install and tool output with the worktree. A hard-to-rebuild file stops it, as an uncommitted change does, but a copy does not: a copy has the same bytes as the file at the same path in the main checkout, for example the `.env` that an omp clone copied.
 
+Teardown also deletes the new files that git does not track when their name or a folder in their path starts with a dot, for example `.DS_Store`, the files in `.claude/`, or a new workflow in `.github/workflows/`. To keep such a file, stage or commit it first. A nested repository stops teardown, also in a dot folder. The changed-file count of the worktree segment still includes these files.
+
 Escape keeps the tab and the worktree. The picker has no `⌫` or `⌘⌫` keys: type to filter or use the arrow keys, then press Enter. When the tab closes before the picker opens, for example from the tab bar, the picker reads `Worktree tab closed · <path>` with the same items. This picker gets the focus, so a typed letter can hide Keep worktree.
 
 After the teardown, the toast title tells you what it did with the branch: `Deleted worktree and branch`, `Deleted worktree, kept branch: not merged`, or `Deleted worktree, kept branch`. Its second line names the steps that failed, for example `fetch failed`. When the teardown fails after the tab closed, the toast reads `Teardown failed: <message>`, and the worktree stays.
