@@ -2,6 +2,16 @@
 
 The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases) hold the notes of each version before 0.4.3.
 
+## [0.7.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.7.0 "2026-12-26")
+
+### Feature
+
+- Do not count a new dot file or a file in a dot folder at teardown. This applies to linked worktrees, submodules and checkouts, also to a new, unstaged file in a tracked dot folder, for example `.github/workflows/`. Stage or commit such a file to keep it. Tracked changes, ignored hard-to-rebuild files and nested repositories still stop teardown
+
+### Config
+
+- Upgrade `eslint-plugin-jsdoc` to 65.9.0
+
 ## [0.6.1](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.6.1 "2026-12-23")
 
 ### Config
