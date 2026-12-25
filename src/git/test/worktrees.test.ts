@@ -67,6 +67,17 @@ describe("the layout of a submodule", () => {
     ).resolves.toStrictEqual([null, null]);
   });
 
+  it("lists a submodule with a moved HEAD as changed, and not one with only a new file", async () => {
+    const sub = path.join(repo.root, "sub");
+    write(path.join(sub, "new.txt"));
+
+    await expect(dirtyFiles(repo.root)).resolves.toStrictEqual([]);
+
+    await repo.git("-C", sub, "commit", "-q", "--allow-empty", "-m", "moved");
+
+    await expect(dirtyFiles(repo.root)).resolves.toStrictEqual([" M sub"]);
+  });
+
   it("lists the gitlinks and the submodules, and tells which recorded commit a ref holds", async () => {
     const sub = path.join(repo.root, "sub");
 

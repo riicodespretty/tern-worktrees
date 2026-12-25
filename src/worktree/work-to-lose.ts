@@ -47,6 +47,8 @@ export const REBUILDABLE: readonly string[] = [
 /**
  * What {@link readWork} finds in a worktree: the `changes`, the hard-to-rebuild files that stop the operation (`blocking`), the files that
  * relocate carries, the submodule entries of its index (`links`), and the warning of the fetch of a checkout, null when it did not fail or did not run.
+ * `untrackedDots` is true when teardown found an untracked dot file of the worktree that does not count. A dot file in a submodule does
+ * not set it: git refuses a worktree with an initialized submodule before it looks for untracked files, and the retry then passes `--force`.
  */
 export interface Work {
   changes: string[];
@@ -54,12 +56,21 @@ export interface Work {
   carried: string[];
   links: string[];
   fetchWarning: string | null;
+  untrackedDots: boolean;
 }
+
+const isUntrackedDot = (line: string) =>
+  /^\?\? (?:"|.*\/)?\./u.test(line) && !/\/"?$/u.test(line);
 
 const submodulesOf = async (dir: string, links: string[]) =>
   links.length === 0 ? [] : await submodules(dir);
 
-const nestedChanges = async (dir: string, subs: string[], main: string) => {
+const nestedChanges = async (
+  dir: string,
+  subs: string[],
+  main: string,
+  counts: (line: string) => boolean
+) => {
   const nested = await Promise.all(
     [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
       const subDir = path.join(dir, sub);
@@ -74,7 +85,7 @@ const nestedChanges = async (dir: string, subs: string[], main: string) => {
       ]);
 
       return [
-        ...files.map((file) => `${sub}: ${file}`),
+        ...files.filter(counts).map((file) => `${sub}: ${file}`),
         ...subCommits.map((commit) => `${sub}: unpushed ${commit}`),
       ];
     })
@@ -86,7 +97,8 @@ const nestedChanges = async (dir: string, subs: string[], main: string) => {
 const readSubmodules = async (
   dir: string,
   root: Promise<string>,
-  segments: Promise<readonly string[]>
+  segments: Promise<readonly string[]>,
+  counts: (line: string) => boolean
 ) => {
   const links = await gitlinks(dir);
   const subs = await submodulesOf(dir, links);
@@ -99,7 +111,7 @@ const readSubmodules = async (
   };
 
   const [changes, ignored, uninitialized] = await Promise.all([
-    nestedChanges(dir, subs, main),
+    nestedChanges(dir, subs, main, counts),
     Promise.all(subs.map(ignoredIn)),
     uninitializedFiles(dir, subs, links),
   ]);
@@ -116,6 +128,9 @@ const readSubmodules = async (
  * - Teardown stops on changes and on each hard-to-rebuild file, ignored or in a submodule folder that is not initialized, unless the file at the
  *   same path in `main` has the same bytes. It carries none. For a checkout, it also stops on the commits and stash entries of the checkout
  *   alone. With no `scope`, it fetches `origin` in the checkout first (see {@link ownCommitsIn}). A dry run reads the remote branches as they are.
+ *
+ * Teardown does not stop on an untracked file with a path segment that starts with a dot, relative to its submodule. A nested repository
+ * counts, also in such a folder. Relocate also stops on the untracked file.
  *
  * The hard-to-rebuild files are the ignored entries ({@link ignoredEntries}) of the worktree and of each submodule, less those with a segment
  * in the `rebuildable` segments or a name that ends in `.tsbuildinfo`, and the files in each submodule folder that is not initialized, which no
@@ -138,6 +153,7 @@ export const readWork = async (
 ) => {
   const kind = operation === "recreating" ? null : operation;
   const root = Promise.resolve(main);
+  const counts = (line: string) => kind === null || !isUntrackedDot(line);
 
   const segments = Promise.resolve(rebuildable).then((more) => [
     ...REBUILDABLE,
@@ -149,7 +165,7 @@ export const readWork = async (
     ignoredEntries(dir, segments),
     scope === "top"
       ? { changes: [], ignored: [], links: [], uninitialized: [] }
-      : readSubmodules(dir, root, segments),
+      : readSubmodules(dir, root, segments, counts),
     kind === "checkout" ? ownCommitsIn(dir, root, !scope) : null,
     root,
   ]);
@@ -166,9 +182,14 @@ export const readWork = async (
             (file) => !sameFile(path.join(dir, file), path.join(top, file))
           ),
     carried: kind === null ? ignored : [],
-    changes: [...changed, ...(own?.entries ?? []), ...nested.changes],
+    changes: [
+      ...changed.filter(counts),
+      ...(own?.entries ?? []),
+      ...nested.changes,
+    ],
     fetchWarning: own?.fetchWarning ?? null,
     links: nested.links,
+    untrackedDots: !changed.every(counts),
   };
 
   return work;
@@ -224,7 +245,7 @@ export const guardCheckoutToFinish = async (dir: string, main: string) => {
   const [changed, own, nested] = await Promise.all([
     dirtyFiles(dir),
     ownCommitsIn(dir, main),
-    nestedChanges(dir, subs, main),
+    nestedChanges(dir, subs, main, () => true),
   ]);
 
   const error = lostWork(dir, "finishing", {

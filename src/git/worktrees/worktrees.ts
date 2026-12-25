@@ -101,8 +101,9 @@ export const parseStatus = (output: string) => {
 };
 
 /**
- * The `git status --porcelain=v1` lines of the worktree at `dir`, submodule changes included. It lists each file that git does not track,
- * also when `status.showUntrackedFiles` hides them.
+ * The `git status --porcelain=v1` lines of the worktree at `dir`. It lists each file that git does not track, also when
+ * `status.showUntrackedFiles` hides them. It lists a submodule with changed tracked files or a moved `HEAD`, and not a submodule with only
+ * new files.
  */
 export const dirtyFiles = async (dir: string) =>
   lines(
@@ -110,7 +111,7 @@ export const dirtyFiles = async (dir: string) =>
       "status",
       "--porcelain",
       "--untracked-files=all",
-      "--ignore-submodules=none",
+      "--ignore-submodules=untracked",
     ])
   );
 

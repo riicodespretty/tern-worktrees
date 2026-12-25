@@ -18,6 +18,7 @@ const WORK = {
   changes: [],
   fetchWarning: null,
   links: [],
+  untrackedDots: false,
 };
 
 const TRASH = { dir: "/w/.trash", entries: [], next: "/w/.trash/n" };
