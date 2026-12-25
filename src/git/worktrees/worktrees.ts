@@ -115,6 +115,18 @@ export const dirtyFiles = async (dir: string) =>
     ])
   );
 
+/** The path of each file that git does not track and does not ignore in the worktree at `dir`, relative to `dir` and not quoted. */
+export const newFiles = async (dir: string) => {
+  const output = await gitAt(dir).must([
+    "ls-files",
+    "-z",
+    "--others",
+    "--exclude-standard",
+  ]);
+
+  return output.split("\0").slice(0, -1);
+};
+
 /**
  * The branch and the changed-file count of the worktree at `dir` from one `git status`, with no throw, and `error`, the git error when git
  * cannot count the changes of the submodules. When git fails, for example on a submodule with a broken `.git` file, it counts again without

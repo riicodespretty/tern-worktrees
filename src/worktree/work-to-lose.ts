@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 
 import type { WorktreeKind } from "@/config/paths/paths.ts";
@@ -5,7 +6,11 @@ import { CliError, allDone } from "@/core/proc/proc.ts";
 import { unpushedCommits } from "@/git/commits/history.ts";
 import { gitlinks } from "@/git/submodules/gitlinks/gitlinks.ts";
 import { submodules } from "@/git/submodules/submodules.ts";
-import { dirtyFiles, ignoredEntries } from "@/git/worktrees/worktrees.ts";
+import {
+  dirtyFiles,
+  ignoredEntries,
+  newFiles,
+} from "@/git/worktrees/worktrees.ts";
 import {
   ownCommitsIn,
   retainedCommits,
@@ -62,6 +67,44 @@ export interface Work {
 const isUntrackedDot = (line: string) =>
   /^\?\? (?:"|.*\/)?\./u.test(line) && !/\/"?$/u.test(line);
 
+const listedRepositories = async (dir: string) => {
+  const folders = new Set<string>();
+
+  for (const file of await newFiles(dir)) {
+    for (
+      let folder = path.dirname(file);
+      folder !== ".";
+      folder = path.dirname(folder)
+    ) {
+      folders.add(folder);
+    }
+  }
+
+  const holds = (folder: string, ...names: string[]) =>
+    names.every((name) => existsSync(path.join(dir, folder, name)));
+
+  return [...folders].filter(
+    (folder) =>
+      holds(folder, ".git") || holds(folder, "HEAD", "objects", "refs")
+  );
+};
+
+const countedChanges = async (dir: string, teardown: boolean) => {
+  const changed = await dirtyFiles(dir);
+
+  const counted = teardown
+    ? changed.filter((line) => !isUntrackedDot(line))
+    : changed;
+
+  const untrackedDots = counted.length < changed.length;
+  const repositories = untrackedDots ? await listedRepositories(dir) : [];
+
+  return {
+    changes: [...counted, ...repositories.map((folder) => `?? ${folder}/`)],
+    untrackedDots,
+  };
+};
+
 const submodulesOf = async (dir: string, links: string[]) =>
   links.length === 0 ? [] : await submodules(dir);
 
@@ -69,7 +112,7 @@ const nestedChanges = async (
   dir: string,
   subs: string[],
   main: string,
-  counts: (line: string) => boolean
+  teardown: boolean
 ) => {
   const nested = await Promise.all(
     [...retainedCommits(subs, main)].map(async ([sub, retained]) => {
@@ -79,13 +122,13 @@ const nestedChanges = async (
         (commit): commit is string => commit !== null
       );
 
-      const [files, subCommits] = await Promise.all([
-        dirtyFiles(subDir),
+      const [{ changes }, subCommits] = await Promise.all([
+        countedChanges(subDir, teardown),
         unpushedCommits(subDir, kept),
       ]);
 
       return [
-        ...files.filter(counts).map((file) => `${sub}: ${file}`),
+        ...changes.map((change) => `${sub}: ${change}`),
         ...subCommits.map((commit) => `${sub}: unpushed ${commit}`),
       ];
     })
@@ -98,7 +141,7 @@ const readSubmodules = async (
   dir: string,
   root: Promise<string>,
   segments: Promise<readonly string[]>,
-  counts: (line: string) => boolean
+  teardown: boolean
 ) => {
   const links = await gitlinks(dir);
   const subs = await submodulesOf(dir, links);
@@ -111,7 +154,7 @@ const readSubmodules = async (
   };
 
   const [changes, ignored, uninitialized] = await Promise.all([
-    nestedChanges(dir, subs, main, counts),
+    nestedChanges(dir, subs, main, teardown),
     Promise.all(subs.map(ignoredIn)),
     uninitializedFiles(dir, subs, links),
   ]);
@@ -130,7 +173,9 @@ const readSubmodules = async (
  *   alone. With no `scope`, it fetches `origin` in the checkout first (see {@link ownCommitsIn}). A dry run reads the remote branches as they are.
  *
  * Teardown does not stop on an untracked file with a path segment that starts with a dot, relative to its submodule. A nested repository
- * counts, also in such a folder. Relocate also stops on the untracked file.
+ * counts, also in such a folder. git lists the files of some repositories one by one, for example of a bare one or of a worktree with no
+ * record after `git worktree prune`. Thus, when teardown drops a file, a folder of a new file that has a `.git` entry, or `HEAD`, `objects` and
+ * `refs`, adds the entry `?? <folder>/` with its path not quoted. Relocate also stops on the untracked file.
  *
  * The hard-to-rebuild files are the ignored entries ({@link ignoredEntries}) of the worktree and of each submodule, less those with a segment
  * in the `rebuildable` segments or a name that ends in `.tsbuildinfo`, and the files in each submodule folder that is not initialized, which no
@@ -153,19 +198,19 @@ export const readWork = async (
 ) => {
   const kind = operation === "recreating" ? null : operation;
   const root = Promise.resolve(main);
-  const counts = (line: string) => kind === null || !isUntrackedDot(line);
+  const teardown = kind !== null;
 
   const segments = Promise.resolve(rebuildable).then((more) => [
     ...REBUILDABLE,
     ...more,
   ]);
 
-  const [changed, ownIgnored, nested, own, top] = await allDone([
-    dirtyFiles(dir),
+  const [counted, ownIgnored, nested, own, top] = await allDone([
+    countedChanges(dir, teardown),
     ignoredEntries(dir, segments),
     scope === "top"
       ? { changes: [], ignored: [], links: [], uninitialized: [] }
-      : readSubmodules(dir, root, segments, counts),
+      : readSubmodules(dir, root, segments, teardown),
     kind === "checkout" ? ownCommitsIn(dir, root, !scope) : null,
     root,
   ]);
@@ -182,14 +227,10 @@ export const readWork = async (
             (file) => !sameFile(path.join(dir, file), path.join(top, file))
           ),
     carried: kind === null ? ignored : [],
-    changes: [
-      ...changed.filter(counts),
-      ...(own?.entries ?? []),
-      ...nested.changes,
-    ],
+    changes: [...counted.changes, ...(own?.entries ?? []), ...nested.changes],
     fetchWarning: own?.fetchWarning ?? null,
     links: nested.links,
-    untrackedDots: !changed.every(counts),
+    untrackedDots: counted.untrackedDots,
   };
 
   return work;
@@ -245,7 +286,7 @@ export const guardCheckoutToFinish = async (dir: string, main: string) => {
   const [changed, own, nested] = await Promise.all([
     dirtyFiles(dir),
     ownCommitsIn(dir, main),
-    nestedChanges(dir, subs, main, () => true),
+    nestedChanges(dir, subs, main, false),
   ]);
 
   const error = lostWork(dir, "finishing", {

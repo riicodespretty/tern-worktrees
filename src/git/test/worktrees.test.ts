@@ -33,6 +33,7 @@ import {
 import {
   dirtyFiles,
   ignoredEntries,
+  newFiles,
   parseStatus,
   parseWorktrees,
   worktrees,
@@ -312,6 +313,19 @@ describe("worktree reads", () => {
       "?? dir/new.txt",
     ]);
     await expect(dirtyFiles(path.dirname(repo.root))).rejects.toMatchObject({
+      code: "git_failed",
+    });
+  });
+
+  it("lists the new files with no quotes, without the ignored and tracked ones", async () => {
+    await expect(newFiles(repo.root)).resolves.toStrictEqual([]);
+
+    for (const file of [".a b/é", "README.md", "x.log"]) {
+      write(path.join(repo.root, file), "x\n");
+    }
+
+    await expect(newFiles(repo.root)).resolves.toStrictEqual([".a b/é"]);
+    await expect(newFiles(path.dirname(repo.root))).rejects.toMatchObject({
       code: "git_failed",
     });
   });

@@ -281,11 +281,33 @@ describe("remove: the trash folder", () => {
     await expect(listed()).resolves.toStrictEqual([`worktree ${repo.root}`]);
   });
 
+  it("refuses a moved worktree with a nested worktree whose record git pruned, and keeps its file", async () => {
+    const old = await add();
+    const nested = path.join(".claude", "worktrees", "g");
+    await repo.git("-C", old, "worktree", "add", "-q", "--detach", nested);
+    writeFileSync(path.join(old, nested, "app.ts"), "work\n");
+    const dir = wt("moved");
+    await repo.git("worktree", "move", old, dir);
+    await repo.git("worktree", "prune");
+    const changes = [`?? ${nested}/`];
+
+    await expect(remove(dir)).resolves.toStrictEqual(
+      failed("dirty_worktree", `${dir} has work that removing it would lose`, {
+        changes,
+        existing: dir,
+        files: changes,
+        hardToRebuild: [],
+      })
+    );
+    expect(existsSync(path.join(dir, nested, "app.ts"))).toBeTruthy();
+  });
+
   it.each([
-    ["alone", false, {}],
+    ["alone", false, "", {}],
     [
       "with a late commit",
       true,
+      "late\n",
       {
         branchDeleted: false,
         branchKept: "not_deleted",
@@ -296,7 +318,7 @@ describe("remove: the trash folder", () => {
     ],
   ])(
     "removes a worktree with a dot file written right before the move, %s",
-    async (_name, commits, over) => {
+    async (_name, commits, tip, over) => {
       const dir = await add();
       beforeGit(has("move"), async () => {
         writeFileSync(path.join(dir, ".late"), "x");
@@ -311,12 +333,16 @@ describe("remove: the trash folder", () => {
       await settle();
 
       expect({
-        branch: await hasBranch(),
+        branch: await repo.git(
+          "for-each-ref",
+          "--format=%(subject)",
+          `refs/heads/${BRANCH}`
+        ),
         exists: existsSync(dir),
         listed: await listed(),
         trash: readdirSync(trash()),
       }).toStrictEqual({
-        branch: commits,
+        branch: tip,
         exists: false,
         listed: [`worktree ${repo.root}`],
         trash: [],

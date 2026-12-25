@@ -157,6 +157,76 @@ describe("untracked dot files in a worktree", () => {
     });
   });
 
+  const prunedAt = async (dir: string) => {
+    await repo.git("worktree", "add", "-q", "--detach", dir);
+    rmSync(path.join(repo.root, ".git", "worktrees"), { recursive: true });
+    write(repo.root, `${dir}/app.ts`);
+  };
+
+  it.each([
+    [
+      "a worktree whose record git pruned",
+      async () => {
+        await prunedAt(".claude/worktrees/g");
+      },
+      "?? .claude/worktrees/g/",
+    ],
+    [
+      "a pruned worktree with a space in its path",
+      async () => {
+        await prunedAt(".claude/my trees/g");
+      },
+      "?? .claude/my trees/g/",
+    ],
+    [
+      "a repository in a dot folder with tracked files and a new file",
+      async () => {
+        await commit(".agent/tracked.md");
+        await nestedAt(path.join(repo.root, ".agent"));
+        write(repo.root, ".agent/new.md");
+      },
+      "?? .agent/",
+    ],
+    [
+      "a bare repository",
+      async () => {
+        await repo.git("init", "-q", "--bare", ".store");
+      },
+      "?? .store/",
+    ],
+  ])(
+    "stops the teardown of either type on %s, whose files git lists one by one",
+    async (_name, arrange, change) => {
+      await arrange();
+      const stopped = { changes: [change], untrackedDots: true };
+
+      await expect(read()).resolves.toMatchObject(stopped);
+      await expect(
+        readWork(repo.root, "checkout", repo.root, [], "offline")
+      ).resolves.toMatchObject(stopped);
+    }
+  );
+
+  it.each([
+    ["only HEAD", ["HEAD"]],
+    ["no HEAD", ["objects/a", "refs/a"]],
+    ["no objects", ["HEAD", "refs/a"]],
+    ["no refs", ["HEAD", "objects/a"]],
+  ])(
+    "does not take a dot folder with %s for a bare repository",
+    async (_name, files) => {
+      for (const file of files) {
+        write(repo.root, `.store/${file}`);
+      }
+
+      await expect(read()).resolves.toStrictEqual({
+        blocking: [],
+        changes: [],
+        untrackedDots: true,
+      });
+    }
+  );
+
   it("stops a teardown on an ignored .env, and only lists the entries that count beside an untracked dot file", async () => {
     const info = path.join(repo.root, ".git", "info");
     mkdirSync(info, { recursive: true });
@@ -249,6 +319,16 @@ describe("work to lose in a worktree with a submodule", () => {
     await expect(read()).resolves.toStrictEqual({
       ...clean,
       changes: [" M sub", "sub:  M lib.txt", "sub: ?? new.txt"],
+      links: ["sub"],
+    });
+  });
+
+  it("counts a bare repository in a dot folder of a submodule for a teardown", async () => {
+    await repo.git("init", "-q", "--bare", path.join(sub(), ".store"));
+
+    await expect(read()).resolves.toStrictEqual({
+      ...clean,
+      changes: ["sub: ?? .store/"],
       links: ["sub"],
     });
   });
