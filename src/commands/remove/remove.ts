@@ -365,8 +365,8 @@ const tearDown = async (
  * The network merge check fetches `origin` without `--prune` in the folder where it tests the tip, unless a checkout already
  * fetched it for its own commits. At the same time, it lists the merged pull requests of the branch with gh. The tip is merged
  * when `origin/<default branch>` or the head of a merged pull request contains it. A failed fetch or ref check adds a warning.
- * A failed pull request list adds one only when the ref check ran and did not find the tip merged. A branch that is not merged
- * is kept as `not_merged`, and the warning `kept local branch <branch>: not merged` comes first.
+ * A failed pull request list adds one too, unless the ref check fails or finds the tip merged. A branch that is not merged is
+ * kept as `not_merged`, and the warning `kept local branch <branch>: not merged` comes first.
  */
 export const run = async (args: string[]) => {
   const options = parse(args);
