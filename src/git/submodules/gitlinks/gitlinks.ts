@@ -30,7 +30,7 @@ export const gitlinks = async (dir: string) => {
 
 /**
  * The commit that `revision` of the repository at `dir` records for the submodule `sub`, when it is in the history of a ref or of `HEAD` of the
- * submodule folder `<dir>/<sub>`. Else null: also when that folder holds the commit with no ref on it, because `git gc` can then delete it.
+ * submodule folder `<dir>/<sub>`. Otherwise null, even when that folder holds the commit with no ref on it, because `git gc` can then delete it.
  *
  * @param dir - The directory of the repository.
  * @param revision - The revision that records the submodule commit.

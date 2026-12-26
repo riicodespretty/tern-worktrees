@@ -56,8 +56,8 @@ const aboveGitFolder = (commonDir: string) =>
  * The main checkout of `layout`, or null. The rules apply in this order:
  * 1. A folder in no repository, and a bare repository, have no main checkout.
  * 2. When the common git folder is `<top>/.git`, the main checkout is `<top>`.
- * 3. A linked worktree, or a folder in a git folder, has the folder above its common git folder when that folder has the name `.git`.
- * 4. A submodule folder has none. Each other folder is in a main checkout that keeps its git folder elsewhere.
+ * 3. For a linked worktree, or a folder in a git folder, it is the parent of the common git folder if the common git folder is named `.git`.
+ * 4. A submodule folder has none. Every other folder is in a main checkout that keeps its git folder elsewhere.
  */
 export const mainCheckoutOf = (layout: Layout) => {
   const { bare, commonDir, gitDir, superproject, topLevel } = layout;
@@ -95,7 +95,7 @@ export const requireRepoRoot = async (dir: string) =>
 
 /**
  * The main checkout (`main`, as git reports it) and the role of `dir`, or null where {@link repoRoot} is null. The role is `main` for the top
- * of the main checkout, `linked` for the top of a linked worktree, and `inside` for a different folder in the repository. It compares real paths.
+ * of the main checkout, `linked` for the top of a linked worktree, and `inside` for any other folder in the repository. It compares real paths.
  */
 export const checkoutAt = async (dir: string) => {
   const layout = await readLayout(dir);
@@ -137,8 +137,8 @@ export const linkedGitDirOf = (dir: string) => {
 
 /**
  * The git folder and the main checkout of the linked worktree with the top `dir`, read from its `.git` file and the `commondir` file of its
- * git folder with no process, or null when `dir` is not the top of a linked worktree of a main checkout. `main` is what {@link checkoutAt}
- * gives for a `linked` role.
+ * git folder without starting a process, or null when `dir` is not the top of a linked worktree of a main checkout. `main` is the same as the
+ * `main` that {@link checkoutAt} returns for a `linked` role.
  */
 export const linkedOf = (dir: string) => {
   const gitDir = linkedGitDirOf(dir);

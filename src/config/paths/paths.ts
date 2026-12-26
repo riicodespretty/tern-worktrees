@@ -54,7 +54,7 @@ export const expandHome = (target: string) => {
     : target;
 };
 
-/** The real path of `target`, also when it is not on disk: the real path of its nearest parent on disk plus the missing segments. */
+/** The real path of `target`, even when it is not on disk: the real path of its nearest parent on disk plus the missing segments. */
 export const realpathOfExistingPart = (target: string) => {
   try {
     return realpathSync.native(target);
@@ -68,7 +68,7 @@ export const realpathOfExistingPart = (target: string) => {
   }
 };
 
-/** Tells if `child` is `parent` or in it, after links resolve, by full path segments. */
+/** Tells if `child` is `parent` or inside it. It resolves symbolic links first and compares full path segments. */
 export const isUnder = (child: string, parent: string) => {
   const realChild = realpathOfExistingPart(path.resolve(child));
   const realParent = realpathOfExistingPart(path.resolve(parent));
@@ -80,7 +80,7 @@ export const isUnder = (child: string, parent: string) => {
   return realChild === realParent || realChild.startsWith(prefix);
 };
 
-/** Makes a missing tern-wt folder with mode 700 when `dir`, a folder that git, omp or gh make next, is in it. */
+/** Creates the tern-wt folder with mode 700 if it is missing and `dir`, a folder that git, omp or gh creates next, is in it. */
 export const makeTernWtHome = (dir: string) => {
   const home = ternWtHome();
 
@@ -89,13 +89,13 @@ export const makeTernWtHome = (dir: string) => {
   }
 };
 
-/** The worktree root, the directory that holds the tern-managed worktrees. `omp` is true when it is the omp worktree root. */
+/** The worktree root, the directory that contains the linked worktrees of tern-wt. `omp` is true when it is the omp worktree root. */
 export interface WorktreeRoot {
   dir: string;
   omp: boolean;
 }
 
-/** Who owns a worktree: `tern`, `omp`, or null for a worktree that is not in the worktree root. */
+/** Who owns a worktree: `tern` for a managed worktree, `omp` for an omp-owned worktree, or null for any other worktree. */
 export type WorktreeOwner = "tern" | "omp" | null;
 
 /** The type of a managed worktree: a `linked` worktree in the worktree root, or an ovnfs `checkout` of the main checkout. */
@@ -224,7 +224,7 @@ export const worktreeRoot = async () => {
   return { dir: ompRootDir(probe.settings.base), omp: true };
 };
 
-/** The directory name of the worktree of a branch: the branch with each `/` made `-`. */
+/** The directory name of the worktree of a branch: the branch with every `/` replaced by `-`. */
 export const slug = (branch: string) => branch.replaceAll("/", "-");
 
 /** The tern-managed worktree path `<root>/<repoName>/<slug>` of `branch`. */

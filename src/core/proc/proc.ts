@@ -41,7 +41,7 @@ export class CliError extends Error {
 /** A {@link CliError} with the code `bad_args`. */
 export const badArgs = (message: string) => new CliError("bad_args", message);
 
-/** The value of `action`, or `fallback` with the warning `<label>: <message>` in `warnings` when it throws a {@link CliError}. */
+/** Returns the value of `action`. When `action` throws a {@link CliError}, adds the warning `<label>: <message>` to `warnings` and returns `fallback`. */
 export const warnOnCliError = async <T>(
   warnings: string[],
   label: string,
@@ -148,8 +148,8 @@ const developerDirs = (env: NodeJS.ProcessEnv, disk: DiskReader) => {
 /**
  * The git to start. On macOS, when `PATH` gives the shim `/usr/bin/git` with no relative folder before it, it is the git of the
  * developer folder that the shim runs, which starts 3 times faster. The folder is the one `xcode-select` uses: `$DEVELOPER_DIR` alone,
- * else the target of `/var/db/xcode_select_link` alone, else the first of {@link DEFAULT_DEVELOPER_DIRS} with a git. Else, or when that
- * folder has no git, it is `git`, which the shim then runs or fails as before.
+ * else the target of `/var/db/xcode_select_link` alone, else the first of {@link DEFAULT_DEVELOPER_DIRS} with a git. In every other case, and
+ * when that folder has no git, it is `git`, which the shim then runs or fails as before.
  */
 export const gitProgram = (
   platform: NodeJS.Platform,
@@ -208,7 +208,7 @@ let ending: AbortSignal | undefined;
 
 /**
  * Makes each process that {@link run} starts after this call end with SIGTERM when `signal` aborts, so a long-lived caller can end the
- * processes that it waits for. A {@link detach} process does not end.
+ * processes that it waits for. A process that {@link detach} started keeps running.
  */
 export const endWhen = (signal: AbortSignal) => {
   ending = signal;
@@ -288,9 +288,9 @@ const collect = async (argv: string[], opts: RunOptions) => {
 };
 
 /**
- * Runs `argv` when fewer than 8 processes of this module run, and gives its output. A start failure, or an end through {@link endWhen},
- * is status 127, and a signal is status 1.
- * The program `git` runs as {@link gitProgram} gives it.
+ * Waits until fewer than 8 processes of this module run, then runs `argv` and returns its exit status and output. The status is 127 when
+ * the process does not start or ends through {@link endWhen}, and 1 when another signal ends it.
+ * For the program `git`, it runs the binary that {@link gitProgram} returns.
  */
 export const run = async (argv: string[], opts: RunOptions = {}) => {
   await acquire();
@@ -302,7 +302,7 @@ export const run = async (argv: string[], opts: RunOptions = {}) => {
   }
 };
 
-/** Runs `argv` and gives its `stdout`, or throws `code` with its `stderr` without the end spaces when it exits with a status other than 0. */
+/** Runs `argv` and returns its `stdout`. When the exit status is not 0, throws `code` with the trimmed `stderr`, or with `<program> exited <status>` when `stderr` is empty. */
 export const must = async (
   argv: string[],
   code: ErrorCode,

@@ -12,7 +12,7 @@ import { clonePath, gh, readOrigin } from "@/github/github.ts";
 import { checkoutsByBranch, sourceDirOf } from "@/ovnfs/ovnfs.ts";
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
-/** The issue that `create --issue` gives in its result: its number, URL and title. */
+/** The issue that `create --issue` returns in its result: its number, URL and title. */
 export interface CreatedIssue {
   number: number;
   url: string;
@@ -287,17 +287,17 @@ const relatedBranch = async (
 };
 
 /**
- * The branch of the issue of `source`: the `--branch` name, else a related branch to reuse, else a new {@link issueBranchName}. A new name
- * gets `-2`, `-3` and so on while a branch has that name. `checkouts` is the list of `ovnfs ls`, so a branch that only a managed checkout
- * holds also counts. `create` checks the branch name, and `--suggest` checks it in {@link issueStart}.
+ * The branch of the issue of `source`: the `--branch` name, else a related branch to reuse, else a new {@link issueBranchName}. If a branch
+ * already has the new name, the name gets `-2`, `-3` and so on until it is free. `checkouts` is the list of `ovnfs ls`, so a branch that only
+ * a managed checkout holds also counts. `create` checks the branch name, and `--suggest` checks it in {@link issueStart}.
  *
  * The branch names are the local and `origin` branches of the main checkout, then the branch of each managed checkout, as
- * {@link checkoutsByBranch} gives it, each with the folder that holds its git settings. A related branch is `fix/<n>` or `feat/<n>` of the
- * issue. A related branch with a git setting `branch.<branch>.ternIssue` that names the issue comes first, then a related branch with no such
- * setting.
+ * {@link checkoutsByBranch} gives it, each with the folder that holds its git settings. A related branch is `fix/<n>` or `feat/<n>`, alone or
+ * followed by `-` and words. A related branch whose git setting `branch.<branch>.ternIssue` names the issue comes first, then a related branch
+ * with no `ternIssue` setting.
  *
  * @param source - The issue that `create` makes or reuses a branch for.
- * @param checkouts - The list of managed checkouts of `ovnfs ls`.
+ * @param checkouts - The checkouts that `ovnfs ls` lists.
  * @param config - The settings of the options file.
  * @returns The branch name and a flag that is true when the branch is new.
  */
@@ -339,7 +339,8 @@ export const chooseIssueBranch = async (
 };
 
 /**
- * Writes the issue URL to `branch.<branch>.ternIssue` in the git config that `dir` uses, and gives `{ issue }` for the result of `create`. Writes nothing on GitHub.
+ * Writes the issue URL to `branch.<branch>.ternIssue` in the git config that `dir` uses, and returns `{ issue }` for the result of `create`.
+ * Writes nothing on GitHub.
  *
  * @param source - The issue of the branch.
  * @param dir - The folder with the git config that gets the setting.
@@ -359,9 +360,9 @@ export const recordIssue = async (
 
 /**
  * What `create` does for `options`, with the settings of the options file `config`: null without `--issue`. A pull request URL gives the `--pr`
- * source. `--suggest` gives the suggestion and changes nothing. `loadCheckouts` gives the list of `ovnfs ls`, and `issueStart` calls it only after
- * the flag checks. Throws `bad_args` on a combination of flags that is not valid or on a bad branch name for `--suggest`, and `not_cloned` when
- * the repository of the issue has no clone. The repository of the issue resolves to the main checkout of `--repo` when its `origin` names that
+ * source. `--suggest` returns the suggestion and changes nothing. `loadCheckouts` returns the list of `ovnfs ls`, and `issueStart` calls it only
+ * after the flag checks. Throws `bad_args` on a combination of flags that is not valid or on a bad branch name for `--suggest`, and `not_cloned`
+ * when the repository of the issue has no clone. The repository of the issue resolves to the main checkout of `--repo` when its `origin` names that
  * repository, else to the clone in the clone root. It does not clone.
  *
  * @param options - The flags of `create`.

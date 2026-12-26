@@ -173,9 +173,9 @@ const readSubmodules = async (
  *   alone. With no `scope`, it fetches `origin` in the checkout first (see {@link ownCommitsIn}). A dry run reads the remote branches as they are.
  *
  * Teardown does not stop on an untracked file with a path segment that starts with a dot, relative to its submodule. A nested repository
- * counts, also in such a folder. git lists the files of some repositories one by one, for example of a bare one or of a worktree with no
- * record after `git worktree prune`. Thus, when teardown drops a file, a folder of a new file that has a `.git` entry, or `HEAD`, `objects` and
- * `refs`, adds the entry `?? <folder>/` with its path not quoted. Relocate also stops on the untracked file.
+ * counts, even in such a folder. git lists the files of some repositories one by one, for example of a bare one or of a worktree with no
+ * record after `git worktree prune`. For that reason, a teardown that drops a file checks the folders of the new files: a folder with a `.git` entry, or
+ * with `HEAD`, `objects` and `refs`, adds the entry `?? <folder>/` with its path not quoted. Relocate does stop on such an untracked file.
  *
  * The hard-to-rebuild files are the ignored entries ({@link ignoredEntries}) of the worktree and of each submodule, less those with a segment
  * in the `rebuildable` segments or a name that ends in `.tsbuildinfo`, and the files in each submodule folder that is not initialized, which no
@@ -277,8 +277,8 @@ export const guardWorkToLose = async (
 /**
  * Throws `dirty_worktree` when the checkout at `dir` has work to lose: changes, commits or stash entries that only the checkout holds, or
  * submodule changes. `main` is the main checkout of `dir`. Ignored files do not count, because the checkout keeps them. The error has the fields
- * that teardown gives, with an empty `hardToRebuild`. Gives true when its fetch of `origin` in the checkout did not fail, by the rules of
- * {@link readWork} for the commits and stash entries of a checkout alone.
+ * that teardown reports, with an empty `hardToRebuild`. The commits and stash entries count by the rules of {@link readWork} for a checkout.
+ * Returns true when the fetch of `origin` in the checkout did not fail.
  */
 export const guardCheckoutToFinish = async (dir: string, main: string) => {
   const subs = await submodulesOf(dir, await gitlinks(dir));

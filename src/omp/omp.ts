@@ -38,7 +38,7 @@ const parseSettings = (stdout: string) => {
       return null;
     }
 
-    // SAFETY: `?.value` reads each JSON value without a throw.
+    // SAFETY: `?.value` does not throw for any JSON value.
     const listing = parsed as OmpListing;
     const base = listing["worktree.base"]?.value;
 
@@ -84,7 +84,7 @@ export const ompSettings = async (cwd: string) => {
   return { omp, settings, warning: null };
 };
 
-/** Runs `omp worktree add -q -C <repo> <args>` and gives each line of its standard error as a warning. Throws `git_failed` when it fails. */
+/** Runs `omp worktree add -q -C <repo> <args>` and returns each line of its standard error as a warning. Throws `git_failed` when it fails. */
 export const ompWorktreeAdd = async (
   omp: string,
   repo: string,
