@@ -1,0 +1,22 @@
+extends: substitution
+message: "Before a number, use %[1]s, not '%[2]s'. Keep the number and its unit."
+link: https://developers.google.com/style/word-list
+level: error
+scope:
+  - text & ~quote
+  - comment.doc
+ignorecase: true
+exceptions:
+  - '(?-i:^[A-Z][A-Z'' -]+$)'
+capitalize: true
+action:
+  name: replace
+swap:
+  # NOTE: After a form of `be`, `less than` is correct. `More than` is not correct for a version or a temperature, as in `the version is above 6.3`. In `below 48 pixels, the image is small` and `drops below 10`, only the writer can select the replacement.
+  '(?=above\b)(?<=\b(?:is|are|was|were|be|been|being)\s+(?:not\s+)?)above(?=\s+(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b)': more than|higher than
+  '(?=below\b)(?<=\b(?:is|are|was|were|be|been|being)\s+(?:not\s+)?)below(?=\s+(?:\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten)\b)': less than
+  '(?=above\b)(?<!-|\b(?:(?:is|are|was|were|be|been|being)(?:\s+not)?|at\s+or|the|these|those|page|table|list|section|step|figure|diagram|chart|graph|note|paragraph|text)\s+)above(?=\s+(?:\d|zero\b))': more than|to more than|at more than|after
+  '(?=below\b)(?<!-|\b(?:(?:is|are|was|were|be|been|being)(?:\s+not)?|at\s+or|the|these|those|page|table|list|section|step|figure|diagram|chart|graph|note|paragraph|text)\s+)below(?=\s+(?:\d|zero\b))': less than|to less than|at less than|before
+  # NOTE: `Keep the page below 4 MB` gives a limit, but `in the table below 3 rows are full` gives a place. The text after the number shows which one it is.
+  '(?=above\b)(?<=\b(?:page|table|list|section|step|figure|diagram|chart|graph|note|paragraph|text)\s+)above(?=\s+(?:\d+(?:[.,]\d+)*|zero)(?:\s*(?:%|°[CF]|(?:percent|[kmgtp]i?b|(?:kilo|mega|giga|tera|kibi|mebi|gibi)?bytes?|ns|µs|ms|s|sec|min|h|hr|(?:nano|micro|milli)?seconds?|minutes?|hours?|days?|weeks?|px|pt|r?em|dpi|pixels?|points?|[kmg]?hz|mm|cm|m|km|[kmg]?bps)\b)|\s*(?:[,;:!?)]|\.(?!\d)|$)))': more than|to more than|at more than|after
+  '(?=below\b)(?<=\b(?:page|table|list|section|step|figure|diagram|chart|graph|note|paragraph|text)\s+)below(?=\s+(?:\d+(?:[.,]\d+)*|zero)(?:\s*(?:%|°[CF]|(?:percent|[kmgtp]i?b|(?:kilo|mega|giga|tera|kibi|mebi|gibi)?bytes?|ns|µs|ms|s|sec|min|h|hr|(?:nano|micro|milli)?seconds?|minutes?|hours?|days?|weeks?|px|pt|r?em|dpi|pixels?|points?|[kmg]?hz|mm|cm|m|km|[kmg]?bps)\b)|\s*(?:[,;:!?)]|\.(?!\d)|$)))': less than|to less than|at less than|before

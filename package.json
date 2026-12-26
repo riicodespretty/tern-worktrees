@@ -6,11 +6,11 @@
   },
   "type": "module",
   "scripts": {
-    "prepare": "vp config && { cmp -s .vale.ini styles/.synced.ini || { vale sync && cp .vale.ini styles/.synced.ini; }; }",
+    "prepare": "vp config && if [ -f styles/config/grammars/typescript.wasm ]; then vale sync --if-needed; else vale sync; fi",
     "fmt:luau": "stylua .",
     "check:luau": "stylua --check . && sh scripts/check-luau.sh",
     "test:luau": "sh -c 'for f in test/luau/*.test.luau; do lune run \"$f\" || exit 1; done'",
-    "lint:prose": "git ls-files -co --exclude-standard -- '*.md' '*.ts' ':!:styles/**' | xargs vale --minAlertLevel=error",
+    "lint:prose": "git ls-files -co --exclude-standard -- '*.md' '*.ts' ':!:styles/**' | xargs vale --no-skip --minAlertLevel=error",
     "test": "vp test",
     "test.mutation": "sh -c '[ \"$1\" != -- ] || shift; iso=$(mktemp -d) && trap \"rm -rf \\\"$iso\\\"\" EXIT && HOME=\"$iso\" TERN_WT_HOME=\"$iso/tern-wt\" TERN_WT_OMP=\"$iso/no-omp\" TERN_WT_OVNFS=\"$iso/no-ovnfs\" TERN_CONFIG_DIR=\"$iso/tern-config\" TERN_PLUGIN_DATA=\"$iso/plugin-data\" TERN_DAEMON_SOCKET=\"$iso/no-daemon.sock\" TERN_PANE= XDG_STATE_HOME=\"$iso/state\" XDG_CONFIG_HOME=\"$iso/config\" stryker run \"$@\"' sh",
     "smoke": "bun scripts/smoke.ts",
@@ -22,8 +22,8 @@
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
     "@types/node": "^26.6.12",
+    "@vale-cli/vale": "3.33.1",
     "@vitest/coverage-v8": "5.1.2",
-    "@vvago/vale": "3.25.1",
     "eslint-plugin-github": "6.1.2",
     "eslint-plugin-jsdoc": "^65.9.0",
     "eslint-plugin-sonarjs": "^4.2.3",
@@ -47,11 +47,5 @@
       "version": "1.4.2",
       "onFail": "download"
     }
-  },
-  "patchedDependencies": {
-    "@vvago/vale@3.25.1": "patches/@vvago%2Fvale@3.25.1.patch"
-  },
-  "trustedDependencies": [
-    "@vvago/vale"
-  ]
+  }
 }

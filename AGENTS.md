@@ -48,9 +48,9 @@ The pre-commit hook runs only `stylua`, `vale` and `vp check --fix`. Before a pu
 
 - Issues and specs are GitHub issues in `riicodespretty/tern-worktrees`. Run `gh` in a clone: `gh issue create`, `gh issue view <n> --comments` (also to fetch a ticket), `gh issue comment`, `gh issue edit --add-label`, `gh issue close <n> --comment`.
 - Pull requests are not a request surface: only issues go into the triage queue.
-- A map is one issue labelled `wayfinder:map`, with the headings `Destination`, `Notes`, `Decisions so far`, `Not yet specified`, `Out of scope` and `Resolutions`. Its tickets are sub-issues with one label `wayfinder:<research|prototype|grilling|task>`.
+- A map is one issue labeled `wayfinder:map`, with the headings `Destination`, `Notes`, `Decisions so far`, `Not yet specified`, `Out of scope` and `Resolutions`. Its tickets are sub-issues with one label `wayfinder:<research|prototype|grilling|task>`.
 - A blocking edge is a native issue dependency: `gh api --method POST repos/riicodespretty/tern-worktrees/issues/<child>/dependencies/blocked_by -F issue_id=<id>`, where `<id>` is the database id of the blocker (`gh api repos/riicodespretty/tern-worktrees/issues/<n> --jq .id`), not its number or `node_id`.
-- The frontier is the first open child in map order with no open blocker and no assignee. Claim it with `gh issue edit <n> --add-assignee @me` as the first write. Resolve it with a comment of the answer, `gh issue close <n>`, and a line in `Decisions so far` of the map that links the ticket.
+- The frontier is the first open child in map order with no open blocker and no assignee. Claim it with `gh issue edit <n> --add-assignee @me` as the first write. To resolve it, post the answer as a comment and run `gh issue close <n>`. Then add a line that links the ticket to `Decisions so far` of the map.
 
 ### Triage labels
 

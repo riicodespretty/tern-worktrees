@@ -9,3 +9,4 @@ node_modules
 /styles/*
 !/styles/Simplify/
 !/styles/config/
+/styles/config/grammars/

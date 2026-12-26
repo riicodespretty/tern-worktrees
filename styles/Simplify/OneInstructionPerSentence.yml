@@ -1,33 +1,35 @@
 # STE rule 5.2
 extends: existence
-message: "ASD-STE100 5.2: '%[1]s' gives more than one instruction. Write each instruction in its own sentence, unless you do the steps at the same time."
+message: "This sentence has two instructions. If the reader does one after the other, make two steps. Keep the order and all facts."
 link: https://asd-ste100.org/
 level: suggestion
 scope: sentence
 vocab: false
 ignorecase: true
 raw:
-  - '(?i)^(?:\s*(?:(?:\d+[.)]|[a-zA-Z][.)]|\*|-)\s+)?(?:(?:If|When|Before|After|While)\b[^,]+?,\s*)?)(?:adjust|align|apply|assemble|attach|calculate|catch|change|check|clean|close|connect|cut|deactivate|decrease|discard|disconnect|disassemble|drain|enter|ensure|examine|fill|flush|increase|insert|install|lift|lock|loosen|lower|lubricate|make(?!\s+(?:sure|certain)\b)|measure|move|obey|open|operate|park|perform|point|position|press|pull|read|record|release|remove|replace|rotate|seal|set|show|shut|start|stay|stop|tighten|turn|unlock|use|verify|write|add|build|commit|copy|create|delete|deploy|edit|merge|run|update)\b(?!\s+(?:and|or)\s+\w+\s+(?:the|a|an|your|it|them|all)\b)[^.?!;]+?(?:,\s*(?:and\s+then|then|and)\s+(?:also\s+)?|,\s*|\s+(?:and\s+then|then|and)\s+(?:also\s+)?)(?:adjust|align|apply|assemble|attach|calculate|catch|change|check|clean|close|connect|cut|deactivate|decrease|discard|disconnect|disassemble|drain|enter|ensure|examine|fill|flush|hold|increase|insert|install|keep|lift|lock|loosen|lower|lubricate|make(?!\s+(?:sure|certain)\b)|measure|move|obey|open|operate|park|perform|point|position|press|pull|push|read|record|release|remove|replace|rotate|seal|set|show|shut|start|stay|stop|tighten|turn|unlock|use|verify|write|add|build|commit|copy|create|delete|deploy|edit|merge|run|update)\b'
-exceptions:
-  - 'hold and turn'
-  - 'push and turn'
-  - 'press and hold'
-  - 'lift and pull'
-  - 'push and hold'
-  - 'turn and hold'
-  - 'pull and hold'
-  - 'lift and turn'
-  - 'turn and push'
-  - 'turn and pull'
-  - 'press and turn'
-  - 'Hold and turn'
-  - 'Push and turn'
-  - 'Press and hold'
-  - 'Lift and pull'
-  - 'Push and hold'
-  - 'Turn and hold'
-  - 'Pull and hold'
-  - 'Lift and turn'
-  - 'Turn and push'
-  - 'Turn and pull'
-  - 'Press and turn'
+  - '(?i)^(?:(?(first)(?:(?:\([^()]*\)|"[^"]*"|[^.?!;:()"]|[.:](?=\S))+?(?:,\s*then\s+|(?:,\s*|(?<!\s)\s+)(?:and\s+)?then\s+(?!(?:also\s+)?[\w-]+\s+(?:it|them)\b)|,\s+and\s+(?=do\s+not\b))(?<then>)|(?:(?!\b(?:(?:(?<!\b(?:of|in|for|from|on|at|with|to|by|as|into)\s+)that|which|who|whose|if|when|while|where|because|unless|(?:until|before|after)\s+(?:you|it|they|we)|than|how|why|whether|what)|to\s+(?!(?:the|an?|this|these|all|each|your|its)\b)(?-i:[a-z])\w*(?=\s+(?!(?:and|or|then)\b)\w))\b)(?:\([^()]*\)|"[^"]*"|[^.?!;:()"]|[.:](?=\S)))+?(?:,(?:\s+and)?|(?<!\s)\s+and)\s+(?!(?:also\s+)?[\w-]+\s+(?:it|them)\b))(?:also\s+)?(?=(?-i:[a-z]|[A-Z]{2}))(?!(?:make\s+(?:sure|certain)|monitor)\b)|(?<first>)\s*(?:\(?[A-Za-z0-9]{1,2}[.)]\s\s*)?(?:(?:If|When|Before|After|While|To|For)\b(?:[^,(.!?]|[.!?](?=\S)|\([^)]*\))*,\s*(?:(?:(?:[^,(.!?]|[.!?](?=\S)|\([^)]*\))*,)*?\s*(?:or|and)\s\b(?:[^,(.!?]|[.!?](?=\S)|\([^)]*\))*,\s*)?(?!\w+\s+or\b))?(?!(?:hold|keep|let|push|make\s+(?:sure|certain))\b))(?:'
+  - 'check\s+out|drag\s+and\s+drop|log\s+in|log\s+out|make\s+sure|roll\s+back|set\s+up|shut\s+down|sign\s+in|sign\s+out|'
+  - 'take\s+care|turn\s+off|turn\s+on|zoom\s+in|zoom\s+out|abort|accept|activate|adapt|add|adjust|align|allow|amend|append|'
+  - 'apply|approve|archive|ask|assign|attach|avoid|backport|balance|be|bind|bisect|block|boot|branch|break|bring|build|bump|'
+  - 'bypass|calculate|call|cancel|capture|catch|change|check|choose|clean|clear|click|clone|close|collect|combine|come|commit|'
+  - 'compare|compile|complete|compress|compute|configure|confirm|connect|consider|contact|continue|control|convert|copy|'
+  - 'correct|count|create|customize|cut|deactivate|debug|declare|decrease|define|delete|deploy|deprecate|describe|deselect|'
+  - 'detach|detect|determine|disable|discard|disconnect|dispatch|divide|do|document|downgrade|download|drag|drain|drop|'
+  - 'duplicate|edit|eject|embed|emit|enable|encrypt|ensure|enter|erase|escalate|estimate|evaluate|examine|exclude|execute|'
+  - 'exit|expand|export|expose|extend|extract|fetch|fill|filter|find|fix|flag|flash|flush|fold|follow|force|format|forward|'
+  - 'free|generate|get|give|go|grant|group|handle|hide|highlight|hold|host|identify|ignore|implement|import|include|increase|'
+  - 'indent|initialize|inject|insert|inspect|install|integrate|invalidate|invoke|isolate|join|keep|kill|label|launch|leave|'
+  - 'let|lift|limit|link|list|listen|load|locate|lock|log|look|lower|make|manage|map|mark|match|maximize|measure|merge|'
+  - 'migrate|minimize|modify|monitor|mount|move|multiply|navigate|note|notify|obtain|omit|open|operate|optimize|order|'
+  - 'override|overwrite|pack|park|parse|pass|paste|patch|pause|perform|persist|pick|pin|ping|place|plan|point|populate|'
+  - 'position|post|prefix|prepare|press|prevent|preview|print|process|promote|provide|provision|publish|pull|purge|push|put|'
+  - 'query|queue|quit|raise|read|rebase|reboot|rebuild|receive|recommend|reconnect|record|recover|redeploy|redirect|reduce|'
+  - 'refer|refresh|register|reject|release|reload|remember|remove|rename|render|reopen|repair|repeat|replace|replicate|report|'
+  - 'reproduce|request|require|reset|resize|resolve|respond|restart|restore|restrict|resume|retain|retry|return|reuse|revert|'
+  - 'review|revoke|rewrite|rotate|route|run|safety|save|scale|scan|schedule|scroll|search|secure|see|select|send|serve|set|'
+  - 'share|show|shut|sign|simulate|skip|sort|specify|split|squash|stage|start|stay|stop|store|submit|subscribe|subtract|'
+  - 'supply|suspend|swap|swipe|switch|sync|synchronize|tag|tail|take|tap|tell|terminate|test|throttle|touch|track|transfer|'
+  - 'transform|translate|transmit|treat|trigger|trim|troubleshoot|truncate|try|tune|turn|type|undo|uninstall|unlock|unmount|'
+  - 'unpack|unset|unsubscribe|unzip|update|upgrade|upload|use|validate|verify|view|visit|wait|walk|want|warn|watch|wipe|wrap|'
+  - 'write|zip'
+  - ')(?(second)(?![\w-])(?(then)|(?:(?=\s+(?:(?:the|a|an|this|these|those|all|each|every|any|both|your|its|their|not|no|one|two|what|how|whether|why|when|if|until)\b|\d|\*|["“]|(?-i:(?<=[a-z]\s+)[A-Z])))|(?<=\b(?:add|adjust|attach|choose|create|enter|get|give|go|identify|keep|let|make|put|remove|replace|send|set|show|tell|wait))(?=\s+(?!(?:and|or)\b)\w)))|(?=\s)(?!\s+[^\w\s*]+\s)(?!(?<!\b(?:make|ensure|verify))(?:\s+(?!(?:the|a|an|this|that|these|those|all|each|every|any|some|no|your|its|their|you|it|they|them|we|he|she|if|when|what|which|who|where|how|why|whether|until|before|after|because|while|but|than|so|then)\b|(?:cannot|(?:is|are|was|were|has|have|had|can|could|will|would|must|should|shall|may|might|does|do|did)(?:n?[''’]t)?)\b)[\w*''’/-]+){0,3}(?:\s+(?:of|in|for|from|on|at|with|to)(?:\s+(?:the|a|an|this|each|its|your))?(?:\s+(?!(?:the|a|an|this|that|these|those|all|each|every|any|some|no|your|its|their|you|it|they|them|we|he|she|if|when|what|which|who|where|how|why|whether|until|before|after|because|while|but|than|so|then)\b|(?:cannot|(?:is|are|was|were|has|have|had|can|could|will|would|must|should|shall|may|might|does|do|did)(?:n?[''’]t)?)\b)[\w*''’/-]+){1,3})?\s+(?:cannot|(?:is|are|was|were|has|have|had|can|could|will|would|must|should|shall|may|might|does|do|did)(?:n?[''’]t)?)\b)(?!\s+(?:and|or)\s+(?!then\b))(?<second>))){2}'

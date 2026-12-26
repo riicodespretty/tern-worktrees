@@ -43,7 +43,7 @@ The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases)
 - Add `tern-wt serve`, which runs the requests of its standard input in one process. The plugin keeps one `serve` process for each window, so a call costs no start of Bun. A call with no answer after 120 s starts a new `serve` process for the next calls, and a reload of the plugin lets a request in flight finish
 - Add `tern-wt warm` and the `pool` key of the options file. A new linked worktree moves a ready worktree from `<worktree root>/.pool` and does not copy each file
 - Add `remove --dry-run`, which runs each refusal check and changes nothing
-- Skip the fetch of `create --branch` when `FETCH_HEAD` of `origin` changed in the last 120 s, also for an `origin` URL with a user part
+- `create --branch` skips the fetch when `FETCH_HEAD` of `origin` changed in the last 120 s, also for an `origin` URL with a user part
 - Move a linked worktree to `<worktree root>/.trash` at teardown and delete it in the background
 - Close a worktree tab after Tear down passes its checks, and tear the worktree down behind it
 - Open a new worktree tab with no second CLI call when each pane folder is in the worktree index
@@ -77,6 +77,6 @@ The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases)
 - Run the mutation tests in CI as 15 shard jobs, balanced by the mean time of 3 or more runs. A run ends after 5 to 6 minutes, against 7 to 8 minutes before
 - Make a test kill each mutant. Data sets a limit for each loop that a mutant made endless, so no mutant ends by the timeout of Stryker
 - Pin StyLua 2.7.0 and luau-lsp 1.71.0 in CI
-- Check that a release branch changes only `*.md` files and `plugin.toml`, and give the gate job the name `Pull request gate` on a pull request
+- The release gate checks that a release branch changes only `*.md` files and `plugin.toml`. On a pull request, the gate job has the name `Pull request gate`
 - Do not block a black-box test on `bin/tern-wt`, so the test limit stops a process that does not end
 

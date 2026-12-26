@@ -1,0 +1,25 @@
+# A bold label is not in the table of contents, and a link cannot point to it.
+extends: script
+message: "%s paragraphs in this section start with a bold label. Make each label a heading, so that a reader finds it and a link can point to it."
+link: https://journals.openedition.org/discours/8600
+level: suggestion
+scope: [raw.md, raw.mdx, raw.markdown]
+script: |
+  text := import("text")
+  matches := []
+  next := 0
+  for section in sections {
+    labels := []
+    for next < len(blocks) && blocks[next].begin < section.body[1] {
+      block := blocks[next]
+      next++
+      if block.begin < section.body[0] || block.kind != "p" { continue }
+      // A list item starts with its mark, and a paragraph in it starts with spaces.
+      label := text.re_find(`^(?:\*\*|__)[^\s*_][^\n]*?(?:\*\*|__)`, scope[block.begin:block.end], 1)
+      if !label || text.re_match(`(?i)^..(?:note|tip|important|warning|caution)\b`, label[0][0].text) { continue }
+      labels = append(labels, {begin: block.begin, end: block.begin + label[0][0].end})
+    }
+    if len(labels) >= 3 {
+      matches = append(matches, {begin: labels[0].begin, end: labels[0].end, args: [string(len(labels))]})
+    }
+  }

@@ -1,6 +1,6 @@
 # STE general recommendation GR-4
 extends: existence
-message: "ASD-STE100 GR-4: Make sure that '%[1]s' refers to one clear noun. If it does not, write the noun."
+message: "If '%[1]s' can refer to more than one thing, write the noun after it."
 link: https://asd-ste100.org/
 level: suggestion
 vocab: false

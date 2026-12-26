@@ -39,7 +39,7 @@ Git worktrees shown as Tern tabs, for the user and for agents, without Orca.
 - **Options file**: The file of user settings for the plugin, `config.json`. The [Options file](Options-file.md) page gives its keys. _Avoid_: Config, settings file
 - **Setup commands**: The shell commands that the `setup` key of the options file lists for one repository. They run in the worktree tab of each new worktree, where the user sees them and can stop them. _Avoid_: Setup hook, post-create script, setup script
 - **Repo picker**: The list from which the user selects a repository: one open in a session, one on GitHub, or a new one. _Avoid_: Project picker
-- **Branch picker**: The list of the branches and pull requests of one repository, with the first rows `New branch…`, `From issue…`, `Other repo…` and `Refresh list`. _Avoid_: Worktree picker
+- **Branch picker**: The list of the branches and pull requests of one repository. Its first rows are `New branch…`, `From issue…`, `Other repo…` and `Refresh list`. _Avoid_: Worktree picker
 - **Issue branch**: The branch that `create --issue` makes or reuses for one GitHub issue, `fix/<number>-<words>` or `feat/<number>-<words>`. _Avoid_: Ticket branch, issue worktree
 
 ### Tests

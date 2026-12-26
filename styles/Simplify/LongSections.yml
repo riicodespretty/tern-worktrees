@@ -1,0 +1,37 @@
+# A reader who looks for one fact needs headings that name the parts of a long section.
+extends: script
+message: "This section has %s words. Divide it with subheadings that name the task or the question, so that a reader finds the correct place. Keep related facts together."
+link: https://journals.openedition.org/discours/8600
+level: suggestion
+scope: [raw.md, raw.mdx, raw.markdown]
+params:
+  max: 150
+script: |
+  text := import("text")
+  matches := []
+  next := 0
+  for section in sections {
+    words := 0
+    first := undefined
+    read := section.body[0]
+    // The blocks are in the order of the page, so each block is read one time.
+    for next < len(blocks) && blocks[next].begin < section.body[1] {
+      block := blocks[next]
+      next++
+      if block.begin < section.body[0] || (block.kind != "p" && block.kind != "li") { continue }
+      if is_undefined(first) { first = block }
+      // A list item can contain the items below it.
+      begin := block.begin > read ? block.begin : read
+      if block.end > begin {
+        found := text.re_find(`\S*[\pL\pN]\S*`, scope[begin:block.end], -1)
+        if found { words += len(found) }
+        read = block.end
+      }
+    }
+    if words > max {
+      // The text before the first heading has no heading, so the alert is on its first word.
+      place := section.level > 0 ? text.re_find(`[^\n]+`, scope[section.begin:section.end], 1) : text.re_find(`\S+`, scope[first.begin:first.end], 1)
+      begin := (section.level > 0 ? section : first).begin
+      matches = append(matches, {begin: begin + place[0][0].begin, end: begin + place[0][0].end, args: [string(words)]})
+    }
+  }

@@ -1,0 +1,18 @@
+# A reader does each step when it comes, so a step that refers back is too late.
+extends: existence
+message: "'%s' refers back to an earlier step. Put the steps in the order in which the reader does them."
+link: https://developers.google.com/style/sentence-structure
+level: suggestion
+scope:
+  - text & ~quote
+  - comment.doc
+ignorecase: true
+tokens:
+  - 'before you do this'
+  - 'before you do that'
+  - 'before you do so'
+  - 'before doing this'
+  - 'before doing that'
+  - 'before doing so'
+  - 'before this step'
+  - 'before that step'

@@ -10,7 +10,20 @@ This page tells you how to change `tern-worktrees`: the tools, the gates, CI, th
 | git and `gh` | A current release | Homebrew. |
 | StyLua, luau-lsp, Lune, `selene` | 2.7.0, 1.71.0, 0.11.0, 0.33.0 | The release of each tag. Homebrew has only Lune 0.10.5. |
 
-The setup action `.github/actions/setup/action.yml` downloads the Luau tools by these tags, checks each zip with its sha256 sum, and caches the tools with the Tern types and the Vale styles. Change a tag and its sum there and in this table in the same commit. In the checkout, run `vp install`. Its `prepare` script runs `vp config`, which installs the pre-commit hook of `.vite-hooks/` and writes the Vite+ block of `AGENTS.md`, and `vale sync`, which gets the Vale packages of `.vale.ini` when that file is different from `styles/.synced.ini`. `.vale.ini` names each package by the URL of a release version, with no sum, because `vale sync` cannot check one. `vp run check:luau` downloads `types/tern.d.luau` from the pinned commit of [stencil-hq/tern](https://github.com/stencil-hq/tern) when the file is missing or has a different sha256 sum, and refuses a download with a different sum. `sh scripts/check-luau.sh --types` only gets the types. To move the pin, change the URL and the sum in that script in one commit.
+The setup action `.github/actions/setup/action.yml` downloads the Luau tools by these tags, checks each zip with its sha256 sum, and caches the tools with the Tern types, the Vale packages and the Vale grammar. Change a tag and its sum there and in this table in the same commit.
+
+### Install the dependencies
+
+In the checkout, run `vp install`. Its `prepare` script does two things:
+
+- `vp config` installs the pre-commit hook of `.vite-hooks/` and writes the Vite+ block of `AGENTS.md`.
+- `vale sync` downloads the Vale packages of `.vale.ini` and the `typescript` grammar, with which Vale finds the comments in TypeScript files. It runs when `.vale.ini` or the Vale version changed, or when a package folder or the grammar is missing. Git ignores these files.
+
+`.vale.ini` names each package by the URL of a release version, with no sum, because `vale sync` cannot check one.
+
+### Tern types
+
+`vp run check:luau` downloads `types/tern.d.luau` from the pinned commit of [stencil-hq/tern](https://github.com/stencil-hq/tern) when the file is missing or has a different sha256 sum, and refuses a download with a different sum. `sh scripts/check-luau.sh --types` only gets the types. To move the pin, change the URL and the sum in that script in one commit.
 
 ## Workflow
 
@@ -55,7 +68,7 @@ The `develop` ruleset needs `ci`, and the `main` ruleset needs `Release gate`. T
 
 ## Lint rules
 
-`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code: add no disable directive, no exception and no lower limit without a question in the pull request first.
+`oxlint.config.ts` sets the Ultracite presets `core`, `vitest`, `landmines` and `anti-slop` with type-aware linting, `complexity` and `sonarjs/cognitive-complexity` 15 for each function, `max-lines` 500 for each file without blank lines and comments, and imports of the test functions from `vite-plus/test`. A `plan.ts` cannot import `node:fs`, `node:child_process` or `@/core/proc/proc`. A file of `test/` other than `test/harness/` imports no module of `src/`. A comment is a one-line `/** */` on an export or a `NOTE:` line. The cause of a design decision goes into `docs/decisions.md`. To pass a gate, change the code. Do not add a disable directive, an exception or a lower limit before you ask in the pull request.
 
 ## Tests
 
@@ -74,7 +87,7 @@ The window half is `window.luau` and the modules of `lib/`, and `host.luau` hold
 
 The Luau tests in `test/luau/*.test.luau` load `window.luau` or `host.luau` in a new VM with the fake `tern` of `test/luau/stub.luau`. Its shared helpers are in `test/luau/stub*.luau` and `test/luau/runner.luau`. The fake copies these behaviors that no test on a live Tern examined: `layout:focus` does not switch the session, `layout:unpark` puts a pane only into a tab of the current session, `layout:move_to_new_tab` refuses a parked pane, `sessions:switch` focuses the first pane of the new session, and `close_tab` runs `tab_closed` before it returns and does not run the `close_tab` override again.
 
-Tern loads a linked plugin again on each change of a file in its folder, also in `.git`, and the load drops each open picker. The plugin thus writes no file into its folder. To work on this repository from Tern, link a copy (`git archive HEAD | tar -x -C <dir>`), not the checkout, also during a mutation run, which writes `.stryker-tmp/` and `reports/`. `vp run smoke` (`scripts/smoke.ts`) is the live check of the plugin against a Tern session daemon of its own.
+Tern loads a linked plugin again on each change of a file in its folder, also in `.git`, and the load drops each open picker. The plugin thus writes no file into its folder. To work on this repository from Tern, link a copy (`git archive HEAD | tar -x -C <dir>`), not the checkout. This also applies during a mutation run, which writes `.stryker-tmp/` and `reports/`. `vp run smoke` (`scripts/smoke.ts`) is the live check of the plugin against a Tern session daemon of its own.
 
 ## Review rules
 
@@ -84,14 +97,18 @@ Tern loads a linked plugin again on each change of a file in its folder, also in
 
 ## Docs
 
-`vp run lint:prose` checks Markdown and TypeScript with Vale and the ASD-STE100 rules of `styles/Simplify/`. Write short sentences in the active voice with the terms of the glossary. CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`. The patch in `patches/` sends `GITHUB_TOKEN` with the download of the vale binary. A vale update needs a new patch (`bun patch @vvago/vale`).
+`vp run lint:prose` checks Markdown and the comments of TypeScript with Vale. Write short, natural sentences with the terms of the glossary. Vale runs with `--no-skip`: it stops with exit code 2 when `.vale.ini` names a rule that does not exist or when the grammar is missing. Only errors fail the gate. `bunx vale --no-skip <file>` also shows the suggestions.
+
+`styles/Simplify/` is a copy of the plain-language style [vale-simplify](https://github.com/riicodespretty/vale-simplify) 4.0.0, and its [style guide](styles/Simplify/README.md) explains each alert. Do not edit the copy, because an update replaces it. A project name or term that Vale does not know goes into `styles/config/vocabularies/Base/accept.txt`.
+
+CI publishes `docs/` to the wiki on each push to `main`, so each file name in `docs/` is unique. A wiki edit comes back as the `wiki-sync` pull request into `main`.
 
 ## Dependencies
 
 Each week, Dependabot opens pull requests into `develop` for new versions of the npm packages and the GitHub Actions. It skips a version from the last 3 days, but it does not examine the age of the indirect packages that an update adds. GitHub reads `.github/dependabot.yml` only from `main`, so a change of that file has no effect before the next release.
 
 - A `vite-plus` pull request fails in CI until you complete it, because Dependabot cannot change the `vite` alias and the `overrides`. On its branch, run `bun install` and `vp test run test/ci/toolchain.test.ts`. The output shows the correct version of each entry. Write these versions in `package.json`, run `bun install` again and push the result. Do not run `vp migrate`, because it removes `oxlint`, `oxfmt` and `oxlint-tsgolint` from `package.json`.
-- Dependabot ignores `vitest`, `@vitest/coverage-v8`, `oxlint` and `oxfmt`, because they change with `vite-plus`. It ignores `@vvago/vale`, because each version needs a new patch.
+- Dependabot ignores `vitest`, `@vitest/coverage-v8`, `oxlint` and `oxfmt`, because they change with `vite-plus`.
 - GitHub does not read `bun.lock`, so it gives no alert for an indirect package. `bun audit` shows these advisories. `bun audit fix` changes a package only when one permitted version corrects all its advisories. For a package that it skips, `bun update <package> --minimum-release-age=259200` installs the newest permitted version.
 - A security pull request for a GitHub Action goes into `main`, and the ruleset of `main` refuses it. Close it and make the change on `develop`.
 
