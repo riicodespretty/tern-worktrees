@@ -462,7 +462,8 @@ const placeNew = (config: Config, facts: CreateFacts, prune: Step[]) => {
  * Decides what `create` does from the facts of the run, without starting a process or reading a file. It reuses a worktree that
  * has the branch if it is at the target path, is omp-owned or is the main checkout. For a same-repository pull request, it also
  * reuses the omp-owned worktree on `pr-<n>` if its `ompPrHeadRef` names the head branch or is not set. If the branch has a
- * worktree elsewhere, it relocates that worktree when `relocate` is true. If the branch has no worktree, it adds a new one.
+ * worktree elsewhere, it relocates that worktree when `relocate` is true. If git lists no worktree of the branch, it reuses the
+ * managed checkout that is on the branch, or adds a new worktree.
  *
  * When git adds a new linked worktree (not for a relocation), the options file key `pool` is true and the repository has no
  * `.gitmodules`, `tern-wt warm` then makes the next pool worktree in the background. Under the same conditions, the new

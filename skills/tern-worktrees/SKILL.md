@@ -246,7 +246,7 @@ Output: `{"repo", "name", "default", "branches", "prs": [{"number", "title", "br
 - `worktrees`: the managed checkouts come last, sorted by path, with the branch of their `HEAD`.
   - `main`: true for the main checkout.
   - `managed`: true for a managed worktree (a linked worktree or a managed checkout).
-  - `owner`: `tern` for a managed worktree, `omp` for an omp-owned worktree, and null for a worktree that is not in the worktree root.
+  - `owner`: `tern` for a managed worktree, `omp` for an omp-owned worktree, and null for any other worktree.
   - `kind`: null for the main checkout, `linked` for every other git worktree, and `checkout` for a managed checkout.
 - `prsFailed`: true when `gh pr list` failed. Then `prs` is `[]` and `warnings` has an entry that starts with `pr list failed:`. `prsFailed` is false with `--offline`, and when `origin` is not a GitHub repository.
 

@@ -61,6 +61,9 @@ export type Located =
  * `base` is the default branch if `origin/HEAD` names it. `merged` is true when `held` is true and `origin/<base>` contains the
  * tip. For a checkout, `merged` is read after the `fetch` for its own commits. A dry run does not read `merged` and leaves it
  * false. `work` is null with `--force`. `locked` is the lock text of a locked linked worktree, else null.
+ *
+ * The teardown policy limits these reads. For a checkout with the policy `worktree`, `held` is false because it is not read.
+ * `base` is null and `merged` is false unless the policy is `worktree+merged-branch`.
  */
 export interface RemoveFacts {
   located: Located;

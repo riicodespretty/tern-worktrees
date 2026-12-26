@@ -352,20 +352,21 @@ const tearDown = async (
  * - If work was written after the first read, `remove` moves the folder back with `HEAD` on its branch and refuses with
  *   `dirty_worktree`, as the first read does.
  * - If only a commit was made on the detached `HEAD` before the move, `remove` moves the branch to that commit and moves the
- *   folder back. `git worktree remove` then removes the folder, and the branch is kept as `not_deleted`, like any branch that
- *   moved during the teardown.
+ *   folder back. `git worktree remove` then removes the folder. A branch that would otherwise be deleted is kept as
+ *   `not_deleted`, like any branch that moved during the teardown.
  * - If a file or folder is at the path of the worktree again, or the move back fails, the moved folder stays locked in the
  *   trash folder, and `remove` fails with `git_failed` and its path.
  *
  * For a checkout, `remove` asks the network about the branch before `ovnfs rm --force <name>`, because the merge check reads
  * the checkout, and closes the tabs after the removal. For a linked worktree, it asks the network while it removes the
- * worktree and closes the tabs. For both, it deletes the branch last, and only if the branch still points at the tip that the
- * check tested.
+ * worktree and closes the tabs. For both, it deletes the branch last, and only if the branch still points at the commit that
+ * `remove` read before the teardown.
  *
  * The network merge check fetches `origin` without `--prune` in the folder where it tests the tip, unless a checkout already
  * fetched it for its own commits. At the same time, it lists the merged pull requests of the branch with gh. The tip is merged
- * when `origin/<default branch>` or the head of a merged pull request contains it. Every failure adds a warning. A branch that
- * is not merged is kept as `not_merged`, and the warning `kept local branch <branch>: not merged` comes first.
+ * when `origin/<default branch>` or the head of a merged pull request contains it. A failed fetch or ref check adds a warning.
+ * A failed pull request list adds one only when the ref check ran and did not find the tip merged. A branch that is not merged
+ * is kept as `not_merged`, and the warning `kept local branch <branch>: not merged` comes first.
  */
 export const run = async (args: string[]) => {
   const options = parse(args);

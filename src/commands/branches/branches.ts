@@ -127,9 +127,9 @@ const openPullRequests = async (repoRef: GithubRepoRef, warnings: string[]) => {
  * offline or when `origin` is not a GitHub repository.
  *
  * The `owner` of a worktree is `tern` for a managed worktree (a linked worktree at `<root>/<repo>/<slug>` or a managed
- * checkout), `omp` for an omp-owned worktree (elsewhere in the omp worktree root), and null for a worktree outside the
- * worktree root. `managed` is true for a managed worktree. `main` is true for the main checkout. `kind` is null for the main
- * checkout, `linked` for every other git worktree and `checkout` for a managed checkout.
+ * checkout), `omp` for an omp-owned worktree (elsewhere in the omp worktree root), and null for any other worktree. `managed`
+ * is true for a managed worktree. `main` is true for the main checkout. `kind` is null for the main checkout, `linked` for
+ * every other git worktree and `checkout` for a managed checkout.
  *
  * If `dir` is in an ovnfs checkout, the command uses the folder that the checkout was opened on. The managed checkouts come
  * after the git worktrees, sorted by path. If neither the main checkout nor `origin` has the branch of a managed checkout,
