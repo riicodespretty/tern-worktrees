@@ -15,7 +15,7 @@ export interface Worktree {
   prunable: boolean;
 }
 
-/** Tells if `name` is the name of a folder of the trash folder of `remove`: a random UUID. */
+/** Tells if `name` is a random UUID, the form of the folder names in the trash folder of `remove`. */
 export const isTrashName = (name: string) =>
   /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/u.test(name);
 
@@ -52,8 +52,8 @@ const parseWorktree = (record: string, index: number, root: string) => {
 
 /**
  * Reads the output of `git worktree list --porcelain -z` of the main checkout `root`, main checkout first. The main checkout has the path
- * `root`, because git gives the git folder for a main checkout that keeps it elsewhere. It drops each worktree in the folder `.pool` of the
- * worktree root `wtDir`, and each folder with a random UUID name in its folder `.trash`.
+ * `root`, because git prints the path of the git folder for a main checkout that keeps it elsewhere. It drops each worktree in the folder
+ * `.pool` of the worktree root `wtDir`, and each folder with a random UUID name in its folder `.trash`.
  */
 export const parseWorktrees = (output: string, root: string, wtDir: string) =>
   output
@@ -101,7 +101,7 @@ export const parseStatus = (output: string) => {
 };
 
 /**
- * The `git status --porcelain=v1` lines of the worktree at `dir`. It lists each file that git does not track, also when
+ * The `git status --porcelain=v1` lines of the worktree at `dir`. It lists all files that git does not track, even when
  * `status.showUntrackedFiles` hides them. It lists a submodule with changed tracked files or a moved `HEAD`, and not a submodule with only
  * new files.
  */
@@ -128,9 +128,9 @@ export const newFiles = async (dir: string) => {
 };
 
 /**
- * The branch and the changed-file count of the worktree at `dir` from one `git status`, with no throw, and `error`, the git error when git
- * cannot count the changes of the submodules. When git fails, for example on a submodule with a broken `.git` file, it counts again without
- * the submodules, and gives count 0 when that fails too.
+ * The branch and the changed-file count of the worktree at `dir` from one `git status`, and `error`, the git error when git cannot count the
+ * changes of the submodules. It does not throw. When git fails, for example on a submodule with a broken `.git` file, it counts again without
+ * the submodules, and returns count 0 when that fails too.
  */
 export const worktreeStatus = async (dir: string) => {
   const full = await git.run(statusArgs(dir, "none"));
@@ -185,8 +185,8 @@ export const filesIn = (dir: string, folder: string, ...skipped: string[]) => {
 
 /**
  * The ignored entries of the worktree at `dir`, relative to `dir`: files, symbolic links, and folders that end with `/`. It does not look
- * into submodules, and it skips each path with a segment in `rebuildable`. git gives an ignored folder as one entry, and this lists the
- * files of the folder ({@link filesIn}). `rebuildable` can be a promise that git does not wait for.
+ * into submodules, and it skips each path with a segment in `rebuildable`. git prints an ignored folder as one entry, and this lists the
+ * files of the folder ({@link filesIn}). `later` is the `rebuildable` list, or a promise of it that git does not wait for.
  */
 export const ignoredEntries = async (
   dir: string,

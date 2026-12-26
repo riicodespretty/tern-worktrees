@@ -1,0 +1,31 @@
+# From data/words.yml. Change that file, and then run bun scripts/build.ts.
+extends: existence
+message: "'%s' gives the reader no fact. Remove it, or write the fact behind it."
+link: https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
+level: error
+ignorecase: true
+scope:
+  - text & ~quote
+  - comment.doc
+exceptions:
+  - '(?-i:^[A-Z][A-Z'' -]+$)'
+tokens:
+  - '(?<![\w-])seamless(?![\w-])'
+  - '(?<![\w-])seamlessly(?![\w-])'
+  - '(?<![\w-])meticulous(?![\w-])'
+  - '(?<![\w-])meticulously(?![\w-])'
+  - '(?<![\w-])groundbreaking(?![\w-])'
+  - '(?<![\w-])cutting-edge(?![\w-])'
+  - '(?<![\w-])game-changing(?![\w-])'
+  - '(?<![\w-])unparalleled(?![\w-])'
+  - '(?<![\w-])invaluable(?![\w-])'
+  - '(?<![\w-])(?!pivotal\s+tuning\b)(?!(?<=[\w,]\s+)(?-i:Pivotal)\b)pivotal(?![\w-])'
+  - '(?<![\w-])multifaceted(?![\w-])'
+  - '(?<![\w-])holistic(?![\w-])'
+  - '(?<![\w-])synergy(?![\w-])'
+  - '(?<![\w-])tapestry(?![\w-])'
+  - '(?<![\w-])noteworthy(?![\w-])'
+  - '(?<![\w-])it\s+is\s+important\s+to\s+note\s+that(?![\w-])'
+  - '(?<![\w-])it\s+should\s+be\s+noted\s+that(?![\w-])'
+  - '(?<![\w-])it\s+is\s+worth\s+noting\s+that(?![\w-])'
+  - '(?<![\w-])please\s+note\s+that(?![\w-])'

@@ -12,7 +12,7 @@ export default defineConfig({
   // eslint-disable-next-line sort-keys
   staged: {
     "*.luau": "stylua --respect-ignores",
-    "*.{md,ts}": "vale --minAlertLevel=error",
+    "*.{md,ts}": "vale --no-skip --minAlertLevel=error",
     "*": "vp check --fix",
   },
 });

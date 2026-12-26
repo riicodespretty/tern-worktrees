@@ -136,8 +136,8 @@ const moveOrClear = async (
  * locked worktree first, and locks it again when it stops before the move. The caller checks that the path of `target` is free.
  *
  * The copy of a symbolic link stays a link with the same target text. A folder entry of the work to lose ends with `/`, and its copy holds all
- * of it, with its symbolic links kept the same way. A staged file that is in the new worktree before the copy stays as the worktree has it, with a
- * warning. Each error after the files are staged gets the path of the staging folder, so the user can get the files back.
+ * of it, with its symbolic links kept the same way. If the new worktree already has a staged file, its own version stays and a warning names
+ * the file. Every error after the files are staged includes the path of the staging folder, so the user can get the files back.
  *
  * @param site - The main checkout of the repository and its `rebuildable` path segments.
  * @param target - The branch of the worktree and the path that it moves to.

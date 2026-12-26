@@ -48,7 +48,7 @@ const startOf = async (pid: string) => {
   return result.status === 0 ? result.stdout.trim() : null;
 };
 
-/** The start time of this process as `ps -o lstart=` gives it, or null. A lock holds it after the process id. */
+/** The start time of this process as `ps -o lstart=` prints it, or null when `ps` fails. A lock file contains it after the process id. */
 export const processStart = async () => await startOf(String(process.pid));
 
 const liveHolder = async (text: string) => {
@@ -238,26 +238,27 @@ const lockFolder = () => {
 /**
  * Runs `work` while this process holds the lock of the checkout `name`: the file `<name>.lock` of the lock folder, which holds
  * the process id of the `create` and the start time of that process. Throws `path_conflict` with the lock file as `path` when a running process
- * holds the lock. A lock of a process that stopped is stale, and this process gets it. When `work` stops, it removes the lock if the lock still
- * holds its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does not finish a
- * checkout that this one opens.
+ * holds the lock. A lock of a process that stopped is stale, and this process takes it over. When `work` ends, this process removes the lock if
+ * the lock still contains its text. `create` holds it from the lookup of the checkout to the end of its branch step, so a second `create` does
+ * not finish a checkout that this one opens.
  *
- * The lock folder is `locks` in the tern-wt folder ({@link ternWtHome}). It makes the two folders with mode 700 when they are not there. It throws
+ * The lock folder is `locks` in the tern-wt folder ({@link ternWtHome}). It creates either folder with mode 700 when it is missing. It throws
  * `path_conflict` with the folder as `path` when the tern-wt folder or the lock folder is not a folder that this user owns, or when the group or
  * other users can write to it: a different user could then make, move or remove a lock, or replace the lock folder with a different one. A file
- * system error for a path that cannot be a folder of this user gives the same error: a parent of the path is a file, a parent folder denies access
- * to this user, a symbolic link goes to nothing, or symbolic links make a loop. The tern-wt folder can be a symbolic link to such a folder. The
+ * system error for a path that cannot be a folder of this user causes the same error: a parent of the path is a file, a parent folder denies access
+ * to this user, a symbolic link points to nothing, or symbolic links form a loop. The tern-wt folder can be a symbolic link to such a folder. The
  * check reads each link of that path one time and uses the lock folder with no link in its path, so a link that changes after the check does not
  * move the locks. The lock folder cannot be a link. The folders above the tern-wt folder are not examined.
  *
  * A running process holds a lock when the process with the id of the lock runs with the start time that the lock records, as `ps -o lstart=`
- * gives it. A process of a different user counts too. A different start time, or none, is a process that got the id of a holder that stopped.
+ * prints it. A process of a different user counts too. Otherwise the holder stopped: a different start time means that a new process got its
+ * id, and no start time means that no process has that id.
  * This process writes its lock text to a draft file and links the lock file to the draft, so no reader sees a lock without its text. It removes a
  * stale lock one time: it moves the lock aside and removes it there when it still holds the text it read. A different text is the lock of a
  * second `create` that got the stale lock first, so it puts that lock back, and throws `path_conflict` when a third `create` got the lock before
- * the put-back. When the lock that it tried to remove is there again with the same text, it throws `path_conflict` and does not remove it again. A lock that
- * goes away while this process reads or moves it lets it try again. It removes the lock at the end only when the lock holds the text of this
- * process, and does nothing when the lock file is gone.
+ * that. When the lock that it tried to remove reappears with the same text, it throws `path_conflict` and does not remove it again. If a lock
+ * disappears while this process reads or moves it, this process tries again. It removes the lock at the end only when the lock holds the text
+ * of this process, and does nothing when the lock file is gone.
  *
  * @param name - The name of the checkout to lock.
  * @param work - The work that runs while this process holds the lock.
@@ -292,11 +293,11 @@ const withRecovery = (failed: CliError, detail: string) =>
   new CliError(failed.code, `${failed.message}; ${detail}`, failed.extra);
 
 /**
- * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it, and gives
+ * Opens the checkout `name` of `main` at `commit` with {@link openCheckout}, then runs `step` in it, and returns
  * the path of the checkout. When `step` throws, it removes the checkout with `ovnfs rm --force <name>` and throws the error of `step`. When the
  * removal fails too, a {@link CliError} of `step` keeps its code and its fields, and its message gets
  * `; checkout <name> not removed: <ovnfs message>; run create again to finish it, or remove <path>`, where the message is the standard error of
- * ovnfs, or `<bin> exited <status>` when it printed none. A different error stays as it is.
+ * ovnfs, or `<bin> exited <status>` when it printed none. Any other error is thrown unchanged.
  *
  * @param bin - The path of the ovnfs program.
  * @param main - The directory of the main checkout.
@@ -334,7 +335,7 @@ export const openCheckoutThen = async (
   return dir;
 };
 
-/** The branch that `create` puts a checkout that an earlier `create` left on. */
+/** The branch, and how to reach it, for a checkout that an earlier `create` left behind. */
 export interface LeftPlace {
   /** The branch of the checkout. */
   branch: string;
@@ -410,21 +411,21 @@ const copyStartRef = async (
  * the checkout ({@link holdCheckout}). It first throws `dirty_worktree` when the checkout has work to lose. It keeps the checkout when a step
  * throws, because the checkout was on disk before. Then:
  * - When `place.ownFetch` is true, it runs `step` and stops.
- * - Else it copies the start ref of the main checkout `main` into the checkout, which has the refs of the time when ovnfs opened it. Then:
- *   - With `place.isNew`, it deletes a local branch of the name that the checkout has, then runs `step`.
- *   - With no local branch of the name, it runs `step`.
- *   - With a local branch of the name, it switches to that branch and does not run `step`. It fast-forwards the branch to the start commit when
- *     the branch is behind. Else it keeps the branch as it is and gives the warning
+ * - Otherwise it copies the start ref of the main checkout `main` into the checkout, because the refs there date from when ovnfs opened it. Then:
+ *   - With `place.isNew`, it deletes any local branch with that name in the checkout, then runs `step`.
+ *   - If the checkout has no local branch with that name, it runs `step`.
+ *   - If the checkout has a local branch with that name, it switches to that branch and does not run `step`. It fast-forwards the branch to the
+ *     start commit when the branch is behind. Otherwise it keeps the branch as it is and returns the warning
  *     `branch <branch> not moved to <start>: its tip <commit> has commits that <start> does not hold`.
  *
- * The copy keeps the full ref name. A local branch of the checkout is set to the commit of `main`, also when that is not a fast-forward. A
+ * The copy keeps the full ref name. A local branch of the checkout is set to the commit of `main`, even when that is not a fast-forward. A
  * remote-tracking ref of the checkout gets the same copy when `main` holds its commit, for example after a force push of the branch. The guard of
  * work to lose ({@link guardCheckoutToFinish}) fetches `origin` in the checkout first. When that fetch did not fail, each ref that it writes
  * ({@link originFetches}) holds what `origin` holds, so its commit is not work to lose, and it gets the copy too. Else a remote-tracking ref that
  * holds a commit that `main` does not hold moves only by a fast-forward, so the copy keeps that commit and git refuses it. That occurs when the
  * fetch failed, or when the fetch refspecs of `origin` in the checkout do not write that ref, for example in a clone of one branch. The error is
  * then `git_failed` with the git message, the ref and the commit. It tells the user to push that commit, then to remove the checkout, because a
- * second `create` gets the same refusal. Each other failure of the copy keeps its git error as it is.
+ * second `create` gets the same refusal. For any other copy failure, the git error stays unchanged.
  *
  * @param main - The directory of the main checkout.
  * @param dir - The directory of the checkout that an earlier `create` left.

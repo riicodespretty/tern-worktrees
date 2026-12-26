@@ -98,7 +98,7 @@ export const stashCommits = async (dir: string) =>
   commitIds(await gitAt(dir).must(["stash", "list", "--format=%H %h"]));
 
 /**
- * The full hashes of `commits` that the repository at `dir` holds. It holds a commit when its object store has the commit, also with no ref
+ * The full hashes of `commits` that the repository at `dir` holds. It holds a commit when its object store has the commit, even with no ref
  * on it, unless only the remote-tracking refs of the ovnfs remotes (`refs/remotes/ovnfs/*`) hold it: `ovnfs rm` removes those refs. git reads
  * `commits` on its standard input, so the length of the list does not change the command line.
  *

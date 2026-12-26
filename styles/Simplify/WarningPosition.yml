@@ -1,0 +1,22 @@
+# A reader does the steps in sequence, and reads a warning after them too late.
+extends: script
+message: "This warning comes after the steps. Put it before the step that it protects. Tell what can go wrong and how to prevent it."
+link: https://developers.google.com/style/notices
+level: suggestion
+scope: [raw.md, raw.mdx, raw.markdown]
+script: |
+  text := import("text")
+  matches := []
+  // An item with an empty line after it is a paragraph that starts with the mark of the list.
+  is_item := func(block) {
+    return block.kind == "li" || (block.kind == "p" && text.re_match(`^\s*(?:[-*+]|\d+[.)])\s`, scope[block.begin:block.end]))
+  }
+  for i, block in blocks {
+    if i == 0 || block.kind != "p" || is_item(block) || !is_item(blocks[i-1]) { continue }
+    signal := text.re_find(`^([\s>*_]*)(\[!(?:WARNING|CAUTION)\]|(?:WARNING|CAUTION)\b|(?:Warning|Caution)[*_]*:)`, scope[block.begin:block.end], 1)
+    if !signal { continue }
+    // Between two steps, a warning is before the step that follows. With spaces before it, it is a part of the step above it.
+    is_part := text.has_prefix(scope[block.begin:block.end], " ")
+    if !is_part && i + 1 < len(blocks) && is_item(blocks[i+1]) { continue }
+    matches = append(matches, {begin: block.begin + signal[0][2].begin, end: block.begin + signal[0][2].end})
+  }

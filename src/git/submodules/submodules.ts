@@ -82,13 +82,13 @@ const repairClonedSubmodules = async (root: string, dir: string) => {
 
 /**
  * Updates the submodules of the worktree at `dir`, and starts no process when `dir` has no `.gitmodules` file. `root` is the main checkout of the worktree. It repairs the `.git` files that omp clone
- * mode copied, then runs `git submodule update --init --recursive`. It gives the warnings in the sequence of the steps: the repair warning
+ * mode copied, then runs `git submodule update --init --recursive`. It returns the warnings in the order of the steps: the repair warning
  * first, then the update warning.
  *
  * The repair finds the submodule `.git` files at each depth that point to no git directory. It reads the submodule paths from the
  * `.gitmodules` files, so it also finds a submodule in a submodule with a broken `.git` file. It copies the submodule git directories of the
  * main checkout (`.git/modules`) into the git directory of the worktree, copy-on-write where the file system can, then removes each broken
- * `.git` file. When the copy fails, the `.git` files stay and a `submodule repair failed:` warning tells why.
+ * `.git` file. When the copy fails, the `.git` files stay and a `submodule repair failed:` warning explains why.
  *
  * @param root - The path of the main checkout of the worktree.
  * @param dir - The directory of the worktree.

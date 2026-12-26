@@ -18,10 +18,12 @@ interface Request {
 const BAD_REQUEST = `${JSON.stringify({ error: { code: "bad_args", message: "serve: bad request" } })}\n`;
 
 /**
- * How long `serve` waits, after its standard input ends, for the requests it holds: 5 s more than the 120 s after which the plugin
- * drops a call (`TIMEOUT_MS` of `lib/cli.luau`). The plugin sent each held request before the input stopped, so each call that waits
- * for one has failed before the cut, and the exit of the child cannot run such a call again as one process just before its own timer
- * fails it. Local work past its point of no return, for example a `remove` past its trash move, has this time to complete.
+ * How long `serve` waits for its unanswered requests after its standard input ends: 5 s more than the 120 s after which the
+ * plugin drops a call (`TIMEOUT_MS` of `lib/cli.luau`). The plugin sent those requests before the input ended, so every call
+ * that is still unanswered at the end of this time has already timed out. This matters because the plugin reruns a call as one
+ * process if the child exits while the call is still waiting. Without the extra time, that rerun could start just before the
+ * timer of the call fails it. Local work past its point of no return, for example a `remove` past its trash move, has this time
+ * to complete.
  */
 export const GRACE_MS = 125_000;
 
@@ -31,7 +33,7 @@ const parse = (line: string) => {
   try {
     const value: unknown = JSON.parse(line);
 
-    // SAFETY: each field of `Request` is optional and `unknown`, so each JSON object is one.
+    // SAFETY: every field of `Request` is optional and `unknown`, so any JSON object is a valid `Request`.
     return isJsonObject(value) ? (value as Request) : {};
   } catch {
     return {};
@@ -100,10 +102,11 @@ export const serve = async (dispatch = main) => {
 };
 
 /**
- * `serve`: reads one request `{ id, argv, input? }` for each line of standard input, runs them at the same time, and writes one line
- * `{ id, code, stdout, stderr }` for each. At the end of standard input it ends when it answered each request it holds, and at the
- * latest after {@link GRACE_MS}: it then ends with SIGTERM each process that a request waits for, and exits with status 124, as
- * `timeout(1)` does, with no answer for those requests. Detached processes, for example the trash sweep or `warm`, continue.
+ * `serve`: reads one request `{ id, argv, input? }` from each line of standard input, runs the requests at the same time, and
+ * writes one line `{ id, code, stdout, stderr }` for each. After standard input ends, it exits as soon as all requests are
+ * answered. If some are still unanswered after {@link GRACE_MS}, it stops the processes that they wait for with SIGTERM and
+ * exits with status 124, as `timeout(1)` does. Those requests get no answer. Detached processes, for example the trash sweep or
+ * `warm`, continue.
  */
 export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });

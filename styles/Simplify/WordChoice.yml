@@ -1,0 +1,42 @@
+# From data/words.yml. Change that file, and then run bun scripts/build.ts.
+extends: substitution
+message: "'%[2]s' has a shorter form: %[1]s. Keep it if it is a technical term or if it is more exact here."
+link: https://mstrust.org.uk/sites/default/files/plain_english_campaign_alternative_words.pdf
+level: suggestion
+ignorecase: true
+scope:
+  - text & ~quote
+  - comment.doc
+exceptions:
+  - '(?-i:^[A-Z][A-Z'' -]+$)'
+capitalize: true
+action:
+  name: replace
+swap:
+  '(?<![\w-])acquire(?![\w-])': 'get'
+  '(?<![\w-])acquires(?![\w-])': 'gets'
+  '(?<![\w-])acquired(?![\w-])': 'got|gotten'
+  '(?<![\w-])acquiring(?![\w-])': 'getting'
+  '(?<![\w-])obtain(?![\w-])': 'get'
+  '(?<![\w-])obtains(?![\w-])': 'gets'
+  '(?<![\w-])obtained(?![\w-])': 'got|gotten'
+  '(?<![\w-])obtaining(?![\w-])': 'getting'
+  '(?<![\w-])terminate(?![\w-])': 'end|stop'
+  '(?<![\w-])terminates(?![\w-])': 'ends|stops'
+  '(?<![\w-])terminated(?![\w-])': 'ended|stopped'
+  '(?<![\w-])terminating(?![\w-])': 'ending|stopping'
+  '(?<![\w-])initiate(?![\w-])': 'start|send'
+  '(?<![\w-])initiates(?![\w-])': 'starts|sends'
+  '(?<![\w-])initiated(?![\w-])': 'started|sent'
+  '(?<![\w-])initiating(?![\w-])': 'starting|sending'
+  '(?<![\w-])comprehensive(?![\w-])': 'full|complete'
+  '(?<![\w-])crucial(?![\w-])': 'important|necessary'
+  '(?<![\w-])numerous(?![\w-])': 'many'
+  '(?<![\w-])(?=sufficient)(?<!\b(?:a)\s+)sufficient(?![\w-])': 'enough'
+  '(?<![\w-])approximately(?!\s+\w+ing\b)(?![\w-])': 'about'
+  '(?<![\w-])subsequently(?![\w-])': 'later|then'
+  '(?<![\w-])frequently(?!\s+asked\b)(?![\w-])': 'often|regularly'
+  '(?<![\w-])(?=assist)(?:(?<=(?:\b(?:can|cannot|could|will|would|should|must|may|might|we|they|please|let[''’]s)|\b(?:can|could|do|does|must|should|will)\s+not|n[''’]t)\s+)assist|(?<=(?:(?<!\S\s*)|[.!?:;]\s+|\b(?:to|not|you|and|or)\s+))assist(?=\s+(?:an?|the|this|these|those|it|them|its|their|your|our|my|all|any|both|each|every|existing|more|multiple|new|only|some)\b))(?![\w-])': 'help|help with'
+  '(?<![\w-])assists(?=\s+(?:an?|the|this|these|those|it|them|its|their|your|our|my|all|any|both|each|every|existing|more|multiple|new|only|some)\b)(?![\w-])': 'helps|helps with'
+  '(?<![\w-])assisted(?![\w-])': 'helped|helped with'
+  '(?<![\w-])assisting(?![\w-])': 'helping|helping with'

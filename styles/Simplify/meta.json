@@ -1,12 +1,13 @@
 {
   "name": "Simplify",
-  "version": "2.0.1",
-  "description": "Simplified Technical English, ASD-STE100, is a Copyright and a Trademark of ASD, Brussels, Belgium. This project is neither maintained nor endorsed by ASD. This repository contains a compatible implementation of the ASD-STE100 Simplified Technical English (Issue 9).",
+  "version": "4.0.0",
+  "description": "A plain-language style for software documentation. It uses principles of ASD-STE100 Simplified Technical English and of ISO 24495-1, and it does not check conformity with them. ASD does not maintain or endorse this project. ASD-STE100 is a Copyright and a Trademark of ASD, Brussels, Belgium.",
   "lang": "en",
   "license": "MIT",
-  "vale_version": ">=3.17.1",
+  "vale_version": ">=3.33.1",
   "sources": [
-    "https://asd-ste100.org/"
+    "https://asd-ste100.org/",
+    "https://www.iso.org/standard/78907.html"
   ],
   "feed": "https://github.com/riicodespretty/vale-simplify/releases.atom",
   "url": "https://github.com/riicodespretty/vale-simplify/releases/latest/download/Simplify.zip",

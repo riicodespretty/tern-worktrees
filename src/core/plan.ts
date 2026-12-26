@@ -31,7 +31,7 @@ export interface Step {
 /** A process that a plan starts and does not wait for, so it has no error code. */
 export type BackgroundStep = Pick<Step, "tool" | "args" | "cwd">;
 
-/** What a mutating command does: `steps` in order, else `fallback` when a step fails, and last `background` without a wait. */
+/** What a mutating command does: `steps` in order, else `fallback` when a step fails, then `background`, which the command does not wait for. */
 export interface Plan<R> {
   steps: Step[];
   fallback: Step[] | null;
@@ -89,8 +89,8 @@ const shellLine = (step: BackgroundStep) => {
 };
 
 /**
- * Runs `plan`: its steps, else its fallback from the start, then starts its background steps in one detached shell. When a step fails, the
- * `undo` of each step before it in its list runs, last step first, and errors of an undo are ignored.
+ * Runs the steps of `plan`, or its whole fallback if a step fails, then starts its background steps in one detached shell. When a step fails,
+ * the `undo` of every step before it in its list runs, last step first. Errors of an undo are ignored.
  */
 export const runPlan = async <R>(plan: Plan<R>) => {
   let used: "steps" | "fallback" = "steps";

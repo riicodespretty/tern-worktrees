@@ -1,4 +1,4 @@
-/** Runs `run` on each of `items`, one at a time and in order. The first rejection stops the run and goes on to the caller. */
+/** Runs `run` on each of `items`, one at a time and in order. The first rejection stops the run and is passed to the caller. */
 export const inOrder = async <T, R>(
   items: readonly T[],
   run: (item: T) => Promise<R>

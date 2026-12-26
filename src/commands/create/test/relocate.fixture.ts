@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Repo } from "@test/harness/repo.ts";
 import { beforeEach, vi } from "vite-plus/test";
 
-/** The message of the warning of a worktree with submodules, which `git worktree move` refuses, so `create` recreates it. */
+/** The warning that `create` returns when it recreates a worktree with submodules because `git worktree move` refuses to move it. */
 export const SUBMODULE_REFUSED =
   "recreated: git worktree move refused (fatal: working trees containing submodules cannot be moved or removed)";
 

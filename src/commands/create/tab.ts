@@ -62,7 +62,8 @@ const openTab = async (ctx: Context, placed: Placed) => {
 };
 
 /**
- * Focuses the Tern block of the worktree, or opens a tab for it. A Tern failure adds the warning `tab not opened:` and gives null.
+ * Focuses the Tern block of the worktree, or opens a tab for it. If Tern fails, it adds the warning `tab not opened:` and
+ * returns null.
  *
  * @param ctx - The context of the `create` run that collects the warnings.
  * @param placed - The worktree of the branch.
@@ -97,13 +98,14 @@ export const setupLine = (ctx: Context, status: CreateStatus) => {
 };
 
 /**
- * Types `line` into the tab that `create` opened when its shell shows the prompt. Gives true when it typed the line. Without a tab it adds no warning: the caller types the line.
- * A tab that was open before, no prompt in {@link SETUP_PROMPT_SECONDS} and a Tern failure each add a warning and keep the worktree.
+ * Waits for the shell prompt in the tab that `create` opened, and then types `line` there. Without a tab, it adds no warning,
+ * because the caller types the line. If the tab was already open, no prompt appears within {@link SETUP_PROMPT_SECONDS}, or
+ * Tern fails, it adds a warning and keeps the worktree.
  *
  * @param ctx - The context of the `create` run that collects the warnings.
  * @param line - The setup commands as one line.
  * @param tab - The Tern tab of the worktree, or null when there is no tab.
- * @returns True when `create` typed the line into the tab.
+ * @returns True when `create` typed the line into the tab, else false.
  */
 export const typeSetup = async (
   ctx: Context,
