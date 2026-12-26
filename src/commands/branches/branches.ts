@@ -122,16 +122,18 @@ const openPullRequests = async (repoRef: GithubRepoRef, warnings: string[]) => {
 };
 
 /**
- * `branches --repo <dir> [--offline]`: the branches, open pull requests and worktrees of the repository that holds `dir`. `--offline` reads only local refs: no fetch and no pull requests.
- * `prsFailed` is true when `gh pr list` failed, and false offline and when `origin` is not a GitHub repository.
+ * `branches --repo <dir> [--offline]`: the branches, open pull requests and worktrees of the repository that contains `dir`.
+ * `--offline` reads only local refs: no fetch and no pull requests. `prsFailed` is true when `gh pr list` failed, and false
+ * offline or when `origin` is not a GitHub repository.
  *
- * Each worktree has an `owner`: `tern` for a managed worktree (a linked worktree at `<root>/<repo>/<slug>` or a managed checkout), `omp` for an
- * omp-owned worktree (elsewhere in the omp worktree root), and null for a worktree that is not in the worktree root. `managed` is true for a
- * managed worktree. `main` is true for the main checkout. `kind` is null for the main checkout, `linked` for each other git worktree and
- * `checkout` for a managed checkout.
+ * The `owner` of a worktree is `tern` for a managed worktree (a linked worktree at `<root>/<repo>/<slug>` or a managed
+ * checkout), `omp` for an omp-owned worktree (elsewhere in the omp worktree root), and null for a worktree outside the
+ * worktree root. `managed` is true for a managed worktree. `main` is true for the main checkout. `kind` is null for the main
+ * checkout, `linked` for every other git worktree and `checkout` for a managed checkout.
  *
- * A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. The managed checkouts come after the git worktrees, sorted by path,
- * and the branch of each one that the main checkout and `origin` do not have is in `branches` at the date of its HEAD. No fetch runs in a checkout.
+ * If `dir` is in an ovnfs checkout, the command uses the folder that the checkout was opened on. The managed checkouts come
+ * after the git worktrees, sorted by path. If neither the main checkout nor `origin` has the branch of a managed checkout,
+ * `branches` still includes it, dated by the HEAD of the checkout. No fetch runs in a checkout.
  *
  * @param args - The command line arguments that come after `branches`.
  * @returns The branches, open pull requests, worktrees and warnings of the repository.

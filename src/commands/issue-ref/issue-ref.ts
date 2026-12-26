@@ -3,7 +3,7 @@ import { parseArgs } from "node:util";
 import { CliError } from "@/core/proc/proc.ts";
 import { parseIssueRef, repoKey } from "@/core/repo-ref/repo-ref.ts";
 
-/** `issue-ref -- <text>` or `issue-ref --stdin` (no process list shows the text): one issue or pull request reference, or null. */
+/** `issue-ref -- <text>` or `issue-ref --stdin`: parses one issue or pull request reference, or returns a null `ref`. With `--stdin`, the text does not appear in a process list. */
 export const run = (args: string[], input: () => string) => {
   const { positionals, values } = parseArgs({
     args,

@@ -335,27 +335,37 @@ const tearDown = async (
 };
 
 /**
- * `remove <path> [--force] [--close-busy-tabs] [--keep-tab] [--dry-run]`: removes a managed worktree and closes the Tern blocks in it, then
- * applies the teardown policy to the branch. It reads the facts ({@link gatherRemove}), makes the plan ({@link planRemove}), and runs it.
- * `--dry-run` runs each refusal check with no write and no network, and gives the result with `branchDeleted: false`, `branchKept: null`,
- * no closed block and `dryRun: true`.
+ * `remove <path> [--force] [--close-busy-tabs] [--keep-tab] [--dry-run]`: removes a managed worktree, closes the Tern blocks in
+ * it, and applies the teardown policy to the branch. It reads the facts ({@link gatherRemove}), makes the plan
+ * ({@link planRemove}), and runs it. `--dry-run` runs every refusal check without a write or network access, and returns the
+ * result with `branchDeleted: false`, `branchKept: null`, no closed block and `dryRun: true`.
  *
- * A linked worktree moves to the trash folder of the worktree root, and a background `git worktree remove` deletes it, or
- * `git worktree remove` runs at once (see {@link planRemove}). git refuses each untracked file, so these pass one `--force` when the last read
- * of the work found an untracked dot file that does not count. After the move, `remove` reads the work to lose of the moved folder again:
- * work written after the first read moves the folder back with its branch on `HEAD`, and gives the `dirty_worktree` refusal of the first
- * read. A commit made on the detached `HEAD` before the move first moves the branch to it in the moved folder, then moves the folder back:
- * `git worktree remove` removes it, and the branch stays as `not_deleted`, as for a branch that moved during the teardown. When a file or
- * folder is at the path of the worktree again, the moved folder stays in the trash folder, locked, and `remove` gives `git_failed` with its path. Nothing
- * starts in the background before that check passes. `--force` runs `git worktree remove --force --force`, and deletes the folder and prunes its
- * record when git fails or keeps it. A checkout asks the network about its branch before `ovnfs rm --force <name>`, because the merge check
- * reads the checkout. Then `remove` closes the tabs, asks the network about the branch of a linked worktree, and deletes the branch when it
- * still points at the tip that the check tested.
+ * A linked worktree moves to the trash folder of the worktree root, where a background `git worktree remove` deletes it, or
+ * `git worktree remove` runs at once (see {@link planRemove}). git refuses to remove a worktree that contains untracked files.
+ * Both commands therefore pass one `--force` when the last read of the work found an untracked dot file that does not count.
+ * With `--force`, `remove` runs `git worktree remove --force --force` on a linked worktree. If the folder still exists after
+ * that, `remove` deletes it and prunes its record.
  *
- * The merge check of the network fetches `origin` without `--prune` where it tests the tip (unless a checkout fetched it for its own commits),
- * and lists the merged pull requests of the branch with gh at the same time. The tip is merged when `origin/<default branch>` holds it, or
- * when the head of a merged pull request holds it. Each failure adds a warning, and a branch that is not merged gives `not_merged` and
- * the warning `kept local branch <branch>: not merged` first.
+ * After the move to the trash folder, `remove` reads the work to lose of the moved folder again. Nothing starts in the
+ * background before that check passes:
+ *
+ * - If work was written after the first read, `remove` moves the folder back with `HEAD` on its branch and refuses with
+ *   `dirty_worktree`, as the first read does.
+ * - If only a commit was made on the detached `HEAD` before the move, `remove` moves the branch to that commit and moves the
+ *   folder back. `git worktree remove` then removes the folder, and the branch is kept as `not_deleted`, like any branch that
+ *   moved during the teardown.
+ * - If a file or folder is at the path of the worktree again, or the move back fails, the moved folder stays locked in the
+ *   trash folder, and `remove` fails with `git_failed` and its path.
+ *
+ * For a checkout, `remove` asks the network about the branch before `ovnfs rm --force <name>`, because the merge check reads
+ * the checkout, and closes the tabs after the removal. For a linked worktree, it asks the network while it removes the
+ * worktree and closes the tabs. For both, it deletes the branch last, and only if the branch still points at the tip that the
+ * check tested.
+ *
+ * The network merge check fetches `origin` without `--prune` in the folder where it tests the tip, unless a checkout already
+ * fetched it for its own commits. At the same time, it lists the merged pull requests of the branch with gh. The tip is merged
+ * when `origin/<default branch>` or the head of a merged pull request contains it. Every failure adds a warning. A branch that
+ * is not merged is kept as `not_merged`, and the warning `kept local branch <branch>: not merged` comes first.
  */
 export const run = async (args: string[]) => {
   const options = parse(args);

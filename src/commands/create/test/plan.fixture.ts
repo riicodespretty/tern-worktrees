@@ -4,7 +4,7 @@ import type { AddSpec, CreatePlan, Placed } from "@/commands/create/plan.ts";
 import type { Config } from "@/config/config.ts";
 import type { BackgroundStep, Plan, Step } from "@/core/plan.ts";
 
-/** A row of the plan table: the facts that are not as in {@link BASE}, the `--relocate` flag and the `pool` key of the options file. */
+/** A row of the plan table: the facts that differ from {@link BASE}, the `--relocate` flag and the `pool` key of the options file. */
 export type Row = Omit<Partial<CreateFacts>, "target"> & {
   target?: Partial<CreateFacts["target"]>;
   relocate?: boolean;

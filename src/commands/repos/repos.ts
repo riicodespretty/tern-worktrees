@@ -19,9 +19,9 @@ const localClone = async (cloneRoot: string, text: string) => {
 };
 
 /**
- * `repos`: the GitHub repositories of the user and of each organization of the user, with the local clone of each. When the repository list
- * of an organization fails, the result does not include that organization and has a warning. `local` is the clone of a repository in the clone
- * root, or null when the clone path has no clone of this repository.
+ * `repos`: the GitHub repositories of the user and of all organizations of the user, with their local clones. If the repository
+ * list of an owner (the user or an organization) fails, the result leaves out that owner and contains a warning. `local` is the
+ * clone of the repository in the clone root, or null when the clone path has no clone of this repository.
  */
 export const run = async (args: string[]) => {
   parseArgs({ args, options: {} });

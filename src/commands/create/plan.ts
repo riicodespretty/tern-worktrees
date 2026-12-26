@@ -17,10 +17,12 @@ const USER_PART =
   /^(?:(?<scheme>[a-z\d+.-]*:\/\/)[^/@]*@|[^/:@]*@(?=[^/]*:))/iu;
 
 /**
- * Tells if `FETCH_HEAD` holds a fetch of the origin `url` of the last {@link FETCH_FRESH_MS}: it changed in that time and has a line of the
- * URL as git writes it (`transport_anonymize_url`): with no user part, which is the part until the first `@` before the first `/` after the
- * scheme, or the `user@` of an scp-like `user@host:path` (the `@` of a local path stays), and with no trailing `/` and no `.git`. An empty
- * `FETCH_HEAD` is a fetch that failed or runs.
+ * Tells whether `FETCH_HEAD` records a fetch of the origin `url` within the last {@link FETCH_FRESH_MS}. For that, `FETCH_HEAD`
+ * must have changed in that time and contain a line with the URL as git writes it (`transport_anonymize_url`).
+ *
+ * git writes the URL without the user part, a trailing `/` or `.git`. The user part ends at the first `@` before the first `/`
+ * after the scheme, or is the `user@` of an scp-like `user@host:path`. The `@` of a local path is kept. An empty `FETCH_HEAD`
+ * means that a fetch failed or is still running.
  *
  * @param fetchHead - The age of `FETCH_HEAD` and a reader of its text, or null when it is missing.
  * @param url - The URL of `origin`.
@@ -53,7 +55,7 @@ export const fetchedLately = (
 /** How `create` got the worktree. */
 export type CreateStatus = "created" | "relocated" | "reused";
 
-/** Who owns the worktree that `create` gives: `tern` or `omp` as `worktreeOwner` says, or `main` for the main checkout. */
+/** Who owns the worktree that `create` returns: `tern` or `omp`, as determined by `worktreeOwner`, or `main` for the main checkout. */
 export type Owner = Exclude<WorktreeOwner, null> | "main";
 
 /** The Tern tab that shows the worktree. */
@@ -63,7 +65,7 @@ export interface CreatedTab {
   session: string;
 }
 
-/** The worktree that `create` gives. `carried` lists the hard-to-rebuild files that a rebuilt relocation copied into it, and is empty otherwise. */
+/** The worktree that `create` returns. `carried` lists the hard-to-rebuild files that were copied into it when a relocation recreated the worktree, and is empty otherwise. */
 export interface Placed {
   branch: string;
   carried: string[];
@@ -95,10 +97,11 @@ export interface AddSpec {
 }
 
 /**
- * What `create` does. `reuse` gives `placed`. `git` runs `plan`. `omp` adds the worktree with `omp worktree add` in clone mode. `checkout`
- * opens the ovnfs checkout `name`, or finishes the checkout at `left` that an earlier `create` left. `relocate` moves `existing` to the
- * target, and makes and runs the plan of `again` only when it makes the worktree again, so a move needs no start ref. `prune` first removes
- * the record of a worktree that has no folder.
+ * What `create` does. `reuse` returns `placed`. `git` runs `plan`. `omp` adds the worktree with `omp worktree add` in clone
+ * mode. `checkout` opens the ovnfs checkout `name`, or finishes the checkout at `left` that an earlier `create` left
+ * incomplete. `relocate` moves `existing` to the target. It builds and runs the plan of `again` only when it recreates the
+ * worktree, so a plain move needs no start ref. In every plan except `relocate`, the `prune` steps run first and remove the
+ * record of a worktree whose folder is missing.
  */
 export type CreatePlan =
   | { via: "reuse"; placed: Placed; prune: Step[] }
@@ -119,7 +122,7 @@ export type CreatePlan =
       placed: Placed;
     };
 
-/** The worktree of the branch `name` at `dir`, of the type `type` and the owner `who`, which `create` got as `how`, with nothing carried. */
+/** The {@link Placed} value for the branch `name` at `dir`, with the kind `type`, the owner `who`, the status `how` and no carried files. */
 export const placedOn = (
   name: string,
   type: WorktreeKind | null,
@@ -150,7 +153,7 @@ export const addArgs = (spec: AddSpec) => [
   ...(spec.newBranch === null ? [] : ["-b", spec.newBranch]),
 ];
 
-/** The commit of the ref `start` in the facts: a ref of `origin` that `create` read, or the branch of a worktree that git lists. Else undefined. */
+/** The commit of the ref `start`, if the facts contain it as a ref of `origin` or as the branch of a worktree that git lists. Otherwise undefined. */
 export const startCommit = (facts: CreateFacts, start: string) =>
   facts.refCommits.get(start) ??
   facts.worktrees.find((worktree) => worktree.branch === start)?.head;
@@ -358,13 +361,16 @@ const reuseOmpPr = (facts: CreateFacts, prune: Step[]) => {
 };
 
 /**
- * Selects the checkout of `facts.target.branch`: the managed checkout on the branch to reuse, the detached checkout with the checkout name
- * that an earlier `create` left, or a new checkout. Throws `path_conflict` when a different checkout has the name. `create` runs it again in
- * the lock of the checkout with a new listing for a left checkout or when ovnfs gives `exists:`, so a second `create` of the branch reuses the checkout of the first.
+ * Plans the checkout of `facts.target.branch`: reuse the managed checkout that is on the branch, finish the detached checkout
+ * with the checkout name of the branch that an earlier `create` left, or open a new checkout. Throws `path_conflict` when a
+ * different checkout has that checkout name.
  *
- * @param facts - The facts of the run, or the facts with the listing that `create` read in the lock.
+ * If a checkout was left, or if ovnfs fails with `exists:`, `create` lists the checkouts again while it holds the lock of the
+ * checkout, and then calls this function again. A second `create` of the branch therefore reuses the checkout of the first.
+ *
+ * @param facts - The facts of the run, or the facts with the listing that `create` read while it held the lock.
  * @param bin - The path of the ovnfs binary.
- * @param prune - The steps that remove the records of worktrees with no folder.
+ * @param prune - The steps that remove the records of worktrees whose folder is missing.
  * @returns The plan of the checkout.
  */
 export const planCheckout = (
@@ -453,11 +459,15 @@ const placeNew = (config: Config, facts: CreateFacts, prune: Step[]) => {
 };
 
 /**
- * Selects what `create` does from the facts of the run, with no process and no file read. It reuses a worktree of the branch at the target
- * path, of omp or of the main checkout, reuses the omp checkout `pr-<n>` of a same-repository pull request when its `ompPrHeadRef` names the
- * head branch or is not set, adds a new worktree, or relocates a worktree from elsewhere when `relocate` is true. A new linked worktree
- * uses the pool worktree when the options file key `pool` is true and the repository has no `.gitmodules`. Plain `git worktree add` is its
- * fallback. Then `tern-wt warm` makes the next pool worktree in the background.
+ * Decides what `create` does from the facts of the run, without starting a process or reading a file. It reuses a worktree that
+ * has the branch if it is at the target path, is omp-owned or is the main checkout. For a same-repository pull request, it also
+ * reuses the omp-owned worktree on `pr-<n>` if its `ompPrHeadRef` names the head branch or is not set. If the branch has a
+ * worktree elsewhere, it relocates that worktree when `relocate` is true. If the branch has no worktree, it adds a new one.
+ *
+ * When git adds a new linked worktree (not for a relocation), the options file key `pool` is true and the repository has no
+ * `.gitmodules`, `tern-wt warm` then makes the next pool worktree in the background. Under the same conditions, the new
+ * worktree uses an existing pool worktree, with plain `git worktree add` as the fallback. A fork pull request does not use the
+ * pool worktree.
  *
  * @param args - `relocate`, true for `--relocate`.
  * @param config - The values of the options file.

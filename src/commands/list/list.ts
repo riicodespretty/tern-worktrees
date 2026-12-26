@@ -23,9 +23,10 @@ import {
 import type { OvnfsCheckout } from "@/ovnfs/ovnfs.ts";
 
 /**
- * A worktree that `list` gives, with its path, repository and branch. `dirty` is true when the worktree has uncommitted changes.
- * `changed` is the number of its changed files. `owner` is `tern` for a managed worktree (a linked worktree or a managed checkout), and `omp`
- * for an omp-owned worktree. `kind` is `linked` for a linked worktree and `checkout` for a managed checkout.
+ * A worktree that `list` returns, with its path, repository and branch. `dirty` is true when the worktree has uncommitted
+ * changes, and `changed` is the number of changed files. `owner` is `tern` for a managed worktree (a linked worktree or a
+ * managed checkout), and `omp` for an omp-owned worktree. `kind` is `linked` for a linked worktree and `checkout` for a managed
+ * checkout.
  */
 export interface ListedWorktree {
   path: string;
@@ -156,18 +157,24 @@ const readCheckoutRoot = async (
 };
 
 /**
- * `list [--repo <dir>] [--all]`: the managed worktrees (`worktrees`, each a {@link ListedWorktree}) of all repositories, linked worktrees and then managed checkouts, or only of the repository that
- * contains `dir`. A `dir` in an ovnfs checkout stands for the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
- * It does not look in a worktree or a main checkout. It reads at most 8 worktrees at the same time.
+ * `list [--repo <dir>] [--all]`: the managed worktrees of all repositories, or only of the repository that contains `dir`, as
+ * `worktrees` (each a {@link ListedWorktree}). Linked worktrees come first, then managed checkouts. If `dir` is in an ovnfs
+ * checkout, the command uses the folder that the checkout was opened on. With `--all`, it also lists the omp-owned worktrees.
  *
- * It reads each linked worktree with one `git status` and its main checkout from its `.git` file. It skips each folder with a name that starts
- * with `.`. When git cannot count the changed files of a worktree, for example because a submodule has a broken `.git` file, the
- * worktree stays in the list with the count that does not include the submodules, and gets a warning. Without `--repo`, it runs git only for
- * an ovnfs checkout with a name that starts with the folder name of its source and `-`. When `ovnfs status` fails, `checkoutRoot` is the
- * folder of the first checkout, or null when there is none, with a warning that starts with `ovnfs status failed:`. `checkoutRoot` is the folder
- * that holds the ovnfs checkouts, or null when checkouts are off, and `root` is the worktree root.
+ * It does not search inside a worktree or a main checkout, and it skips every folder whose name starts with `.`. It runs at
+ * most 8 processes at the same time. For a linked worktree, it reads the status with `git status` and the main checkout from
+ * the `.git` file. Without `--repo`, it uses git to find the main checkout only for an ovnfs checkout whose name starts with
+ * the folder name of its source and `-`.
  *
- * @param args - The command-line arguments that `list` gets.
+ * If git cannot count the changed files, for example because a submodule has a broken `.git` file, `list` counts again without
+ * the submodules. The worktree then stays in the list with that count, or with 0 if the second count fails too, and gets a
+ * warning.
+ *
+ * `root` is the worktree root. `checkoutRoot` is the folder that contains the ovnfs checkouts, or null when checkouts are off.
+ * If `ovnfs status` fails, `checkoutRoot` is the folder of the first checkout, or null if none exists, and a warning starts with
+ * `ovnfs status failed:`.
+ *
+ * @param args - The command-line arguments of `list`.
  * @returns The rows of the worktrees, the root folders and the warnings.
  */
 export const run = async (args: string[]) => {

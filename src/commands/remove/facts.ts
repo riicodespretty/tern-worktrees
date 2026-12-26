@@ -54,11 +54,13 @@ export type Located =
   | { kind: "checkout"; root: string; bin: string; name: string };
 
 /**
- * What `remove` reads before it changes anything. `tip` is the commit of `HEAD` of the target, and `mainTip` the commit that the branch
- * step deletes: the tip for a linked worktree, and the local branch of the same name in the main checkout for a checkout. `held` tells if
- * `HEAD` holds `mainTip`, always for a linked worktree. `base` is the default branch when `origin/HEAD` gives it, and `merged` tells if
- * `origin/<base>` holds the tip when `held`, for a checkout after the `fetch` of its own commits. A dry run does not read it.
- * `work` is null with `--force`. `locked` is the lock text of a locked linked worktree, else null.
+ * What `remove` reads before it changes anything. `tip` is the `HEAD` commit of the target. `mainTip` is the commit of the
+ * branch that the branch step deletes: the tip for a linked worktree, or the local branch of the same name in the main checkout
+ * for a checkout. `held` is true when `HEAD` contains `mainTip`, which is always the case for a linked worktree.
+ *
+ * `base` is the default branch if `origin/HEAD` names it. `merged` is true when `held` is true and `origin/<base>` contains the
+ * tip. For a checkout, `merged` is read after the `fetch` for its own commits. A dry run does not read `merged` and leaves it
+ * false. `work` is null with `--force`. `locked` is the lock text of a locked linked worktree, else null.
  */
 export interface RemoveFacts {
   located: Located;
@@ -78,9 +80,10 @@ export interface RemoveFacts {
 }
 
 /**
- * The trash folder `<worktree root>/.trash`, its folders with a random UUID name with the milliseconds since their last status change (a
- * move there changes it), and the name of the next one. It is null when the trash folder is a symbolic link, is not a folder, or cannot be
- * read: `remove` then does not move a worktree there and does not clear it.
+ * The trash folder `<worktree root>/.trash`. `entries` lists its folders that have a random UUID as their name. `age` is the
+ * number of milliseconds since the last status change of the folder, and a move into the trash folder counts as such a change.
+ * `next` is the path for the next entry. The value is null when the trash folder is a symbolic link, is not a folder, or cannot
+ * be read. In that case, `remove` neither moves a worktree there nor clears the trash folder.
  */
 export type Trash = {
   dir: string;
@@ -237,11 +240,16 @@ const lockOf = (gitDir: string) => {
 };
 
 /**
- * Reads the {@link RemoveFacts} of `args.target`, with each read started at the same time: the reads of the target alone start while it
- * finds the main checkout, as a target in the worktree root can only be a linked worktree and each other target a checkout. It throws
- * `not_managed` and `not_a_repo` for a target that is not a managed worktree first, then a read error with the tabs first. It waits for
- * each read that started before it throws, so that no git process outlives `remove`.
- * Only the work of a checkout fetches, once its main checkout is known, and not in a dry run: a dry run reads the remote branches as they are.
+ * Reads the {@link RemoveFacts} of `args.target`, and starts all reads at the same time. Reads that need only the target start
+ * while it is still looking for the main checkout. This is possible because a target in the worktree root can only be a linked
+ * worktree, and any other target can only be a checkout.
+ *
+ * If the target is not a managed worktree, `not_managed` or `not_a_repo` is thrown before any read error. Among the read
+ * errors, an error from the tabs comes first. Before it throws, it waits for every read that started, so that no git process
+ * outlives `remove`.
+ *
+ * Only the read of the work of a checkout fetches, once the main checkout is known. A dry run does not fetch, and reads the
+ * remote branches as they are.
  */
 export const gatherRemove = async (args: RemoveArgs, config: Config) => {
   const wtRoot = await worktreeRoot();

@@ -18,7 +18,7 @@ export const BRANCH = "feature/x";
 /** The warning of a branch that the merge check finds not merged. */
 export const NOT_MERGED = `kept local branch ${BRANCH}: not merged`;
 
-/** The fields of a result that keeps the branch as not merged, with the warning of that and then `warnings`. */
+/** The fields of a result that keeps the branch as not merged. Its warnings are {@link NOT_MERGED}, followed by `warnings`. */
 export const notMerged = (...warnings: unknown[]) => ({
   branchDeleted: false,
   branchKept: "not_merged",
@@ -30,7 +30,7 @@ export const failed = (code: string, message: string, extra = {}) => ({
   error: { code, message, ...extra },
 });
 
-/** The git calls of the test whose arguments hold `word`. */
+/** The git calls of the test that have `word` as one of their arguments. */
 export const gitCalls = (word: string) =>
   spawned().filter((call) => call[0] === "git" && call.includes(word));
 

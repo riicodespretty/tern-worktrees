@@ -18,7 +18,7 @@ export interface Busy {
   reported: BusyBlock;
 }
 
-/** The blocks of the worktree: `own`, the block of this `tern-wt remove`, which stays open, `others`, the busy ones, and the warnings of the read. */
+/** The blocks of the worktree. `own` contains the block that runs this `tern-wt remove`, which stays open, and `others` contains the rest. `busy` lists the busy blocks, and `warnings` contains the warnings of the read. */
 export interface Tabs {
   own: number[];
   others: number[];
@@ -119,13 +119,14 @@ const busyIn = async (blocks: PlacedBlock[]) => {
 };
 
 /**
- * Reads the blocks of the worktree at `target`, none with `keepTab`, and the busy ones unless `closeBusy`. A failed `tern ls` gives no blocks
- * and the warning `tabs not closed: <message>`.
+ * Reads the blocks of the worktree at `target`, and finds the busy ones unless `closeBusy` is true. With `keepTab`, it reads no
+ * blocks. If `tern ls` fails, it returns no blocks and the warning `tabs not closed: <message>`.
  *
- * The busy check reads only the terminal blocks. A block is idle when it runs no program, or when it runs a shell at its prompt that runs no
- * job. A shell is at its prompt when it has no foreground process, when it holds its own terminal, or when this `tern-wt remove` holds it. Its
- * job is the first process other than this `tern-wt remove` that the shell started, for example a job in the background, and a failed `pgrep`
- * is `tern_failed`. A program other than a shell is busy also with no foreground process.
+ * The busy check reads only the terminal blocks. A block is idle when it runs no program, or when its shell is at the prompt
+ * and has no job. A shell is at its prompt when the terminal has no foreground process, or when the foreground process is the
+ * shell itself or this `tern-wt remove`. The job of a shell is the first process that it started other than this
+ * `tern-wt remove`, for example a background job. If `pgrep` fails, the check throws `tern_failed`. A program other than a shell
+ * is busy even without a foreground process.
  */
 export const readTabs = async (
   target: string,

@@ -59,10 +59,11 @@ export interface ManagedCheckout {
 }
 
 /**
- * Each read that the plan of `create` uses. `clone` is the omp binary in omp clone mode, else null. `ovnfs` is the ovnfs binary when ovnfs makes
- * the worktrees, else null, and `managed` lists its managed checkouts. `defaultBranch` is the error of its read when `create` cannot read
- * it. `ompPrHeadRef` is null when the key is not set or cannot be read. `pool` is the pool worktree of the repository with its detached HEAD, or null. `refCommits` maps
- * `origin/<branch>` and the branch of `origin/HEAD` as `origin/<name>` to their commits.
+ * Everything that the plan of `create` needs to know. `clone` is the omp binary in omp clone mode, else null. `ovnfs` is the
+ * ovnfs binary when ovnfs makes the worktrees, else null. `managed` lists the managed checkouts of the repository.
+ * `defaultBranch` contains the error instead of the name when `create` cannot read the default branch. `ompPrHeadRef` is null
+ * when the key is not set or cannot be read. `pool` is the pool worktree of the repository with its detached HEAD, or null.
+ * `refCommits` maps `origin/<branch>`, and the branch of `origin/HEAD` as `origin/<name>`, to their commits.
  */
 export interface CreateFacts {
   checkouts: OvnfsCheckout[];
@@ -311,12 +312,13 @@ const startReads = (dir: string, named: string | null) => {
 };
 
 /**
- * Reads the facts of a `create` run, with the reads that do not depend on each other at the same time. For a `--branch` source, it fetches
- * `origin` unless {@link fetchedLately} says that the last fetch is recent. A pull request and an issue always fetch. The errors come in the order of the reads: `ovnfs_failed`, `not_a_repo`, `omp_failed`, then the errors of the target.
+ * Reads the facts of a `create` run, and runs independent reads at the same time. If the repository has an `origin`, a pull
+ * request or an issue always fetches it, and a `--branch` source fetches it unless {@link fetchedLately} finds a recent fetch.
+ * Errors are thrown in the order of the reads: `ovnfs_failed`, `not_a_repo`, `omp_failed`, then the errors of the target.
  *
  * @param input - `repo`, a folder in the repository, and the branch, the pull request or the issue of the run.
  * @param config - The values of the options file.
- * @param loadCheckouts - Lists the checkouts of ovnfs one time for the run.
+ * @param loadCheckouts - Lists the ovnfs checkouts once for the run.
  * @returns The facts of the run.
  */
 export const gatherCreate = async (

@@ -298,8 +298,9 @@ const place = async (
 /**
  * `create --repo <dir> (--branch <name> [--new] | --pr <number>) [--relocate] [--no-tab]`,
  * or `create --issue <url|#n|n> [--repo <dir>] [--branch <name>] [--suggest] [--relocate] [--no-tab]`:
- * creates or reuses the tern-managed worktree of a branch, an issue or a pull request, and opens or focuses its Tern tab. `--suggest` gives
- * the issue branch and changes nothing. It reads the facts ({@link gatherCreate}), makes the plan ({@link planCreate}), and then makes the worktree.
+ * creates or reuses the managed worktree of a branch, an issue or a pull request, and opens or focuses its Tern tab.
+ * `--suggest` returns the suggested issue branch and changes nothing. The command reads the facts ({@link gatherCreate}),
+ * makes the plan ({@link planCreate}), and then creates the worktree.
  *
  * @param args - The command line arguments of `create`.
  * @returns The result of `create`, or the suggested issue branch for `--suggest`.
