@@ -177,6 +177,8 @@ Every week, Dependabot opens pull requests into `develop` for new versions of th
 
 To update a package manually, change `package.json` and run `bun install --minimum-release-age=259200`. The number is 3 days in seconds.
 
+`trustedDependencies` in `package.json` is empty, so `bun install` blocks the install script of every package. Add a package to the list only when it needs its script.
+
 ## Releases
 
 ### Branches and tags

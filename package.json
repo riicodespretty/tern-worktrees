@@ -47,5 +47,6 @@
       "version": "1.4.2",
       "onFail": "download"
     }
-  }
+  },
+  "trustedDependencies": []
 }
