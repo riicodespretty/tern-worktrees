@@ -2,6 +2,20 @@
 
 The [GitHub releases](https://github.com/riicodespretty/tern-worktrees/releases) hold the notes of each version before 0.4.3.
 
+## [0.7.1](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.7.1 "2026-12-26")
+
+### Docs
+
+- Rewrite the docs, agent skill and TypeScript comments in plain English, and split long sections
+- Correct doc and comment statements that differed from the code, including the teardown toast order and `Force delete`
+
+### Config
+
+- Replace `@vvago/vale` 3.25.1 and its patch with `@vale-cli/vale` 3.33.1, and update `styles/Simplify` to `vale-simplify` 4.0.0
+- Enable `--no-skip` in Vale, download the TypeScript grammar in `prepare`, and pin the six Vale packages with sha256 sums
+- Fix the CI cache paths to keep `styles/Simplify` out of cache, and include the Vale version in the key
+- Block package install scripts with `trustedDependencies` in `package.json`, and remove `@vvago/vale` from Dependabot ignores
+
 ## [0.7.0](https://github.com/riicodespretty/tern-worktrees/releases/tag/0.7.0 "2026-12-26")
 
 ### Feature
