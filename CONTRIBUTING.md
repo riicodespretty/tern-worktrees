@@ -19,7 +19,7 @@ In the checkout, run `vp install`. Its `prepare` script does two things:
 - `vp config` installs the pre-commit hook of `.vite-hooks/` and writes the Vite+ block of `AGENTS.md`.
 - `vale sync` downloads the Vale packages of `.vale.ini` and the `typescript` grammar, which Vale uses to find the comments in TypeScript files. It runs when the packages of `.vale.ini`, the languages that its globs name or the Vale version have changed, or when a package folder or the grammar is missing. Git ignores these files.
 
-`.vale.ini` names each package by the URL of a release version, without a sum, because `vale sync` cannot verify one.
+`.vale.ini` names each package by the URL of a release version, without a sum. `vale sync` can verify a package when its URL ends with `#sha256:<sum>`, but it cannot verify the grammar.
 
 ### Tern types
 

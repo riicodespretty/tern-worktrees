@@ -41,7 +41,7 @@ Git worktrees shown as Tern tabs, for the user and for agents, without Orca.
 - **Teardown policy**: The rule that decides what a teardown does with the branch: keep it, delete it when it is merged, or delete it. For a checkout, the policy applies to the branch of the same name in the main checkout. A teardown deletes that branch only when its tip is in the history of the HEAD commit of the checkout. _Avoid_: Delete mode, cleanup policy
 - **Dry run**: A `remove --dry-run`, which runs every refusal check of a teardown without writing anything or using the network. When it passes, the plugin closes the tab and then tears down the worktree. _Avoid_: Preview, check-only remove
 - **Trash folder**: The folder `<worktree root>/.trash`. A teardown moves a linked worktree into it, and a background process deletes it there. _Avoid_: Recycle bin, graveyard
-- **Force delete**: A teardown that discards the work to lose in the worktree. It does not move any commit or file into the main checkout, and it does not close a tab that runs a program. _Avoid_: Force remove, hard delete
+- **Force delete**: A teardown that discards the work to lose in the worktree. It does not move any commit or file into the main checkout. The picker item closes the tab even when a program runs in it, but `tern-wt remove --force` fails with `busy_tabs` instead. _Avoid_: Force remove, hard delete
 
 ### Repositories and settings
 
