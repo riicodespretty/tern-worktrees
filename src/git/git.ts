@@ -17,7 +17,7 @@ export const gitAt = (dir: string) => ({
 export const lines = (output: string) =>
   output.split("\n").filter((line) => line !== "");
 
-/** The standard error of `result` without the end spaces when it failed, else null. */
+/** The trimmed standard error of `result` when it failed, else null. */
 export const errorOf = (result: RunResult) =>
   result.status === 0 ? null : result.stderr.trim();
 
@@ -39,7 +39,7 @@ const writesRef = (spec: string, ref: string) => {
 
 /**
  * Tells if a fetch with the refspecs `specs` writes `ref`. A refspec writes `ref` when the text after its `:` is `ref`, or a pattern with one
- * `*` that `ref` matches. It gives false when a refspec starts with `^`, which keeps refs out of the fetch.
+ * `*` that `ref` matches. It returns false when a refspec starts with `^`, which keeps refs out of the fetch.
  */
 export const fetchesRef = (specs: readonly string[], ref: string) =>
   specs.every((spec) => !spec.startsWith("^")) &&
@@ -81,7 +81,7 @@ export const currentBranch = async (dir: string) => {
 
 /**
  * The branch checked out at `dir`, or null for a detached `HEAD`, and the commit of `HEAD`, or null for a branch with no commit. One git
- * process reads the two when `HEAD` has a commit.
+ * process reads both when `HEAD` has a commit.
  */
 export const headOf = async (dir: string) => {
   const result = await gitAt(dir).run([
@@ -129,7 +129,7 @@ export const commitIfAny = async (dir: string, rev: string) => {
 };
 
 /**
- * Fetches `origin` in the repository at `root`, with `--prune` when `prune` is true. Gives a warning that starts with `fetch failed:` when
+ * Fetches `origin` in the repository at `root`, with `--prune` when `prune` is true. Returns a warning that starts with `fetch failed:` when
  * the fetch fails, else null.
  */
 export const fetchOrigin = async (root: string, prune: boolean) => {

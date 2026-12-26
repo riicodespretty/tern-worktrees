@@ -280,8 +280,8 @@ export const staleFolders = (
     );
 
 /**
- * Starts one detached shell at the lowest CPU priority that removes each folder of `dirs`, and when a folder stays, gives the
- * owner back its permissions on it (a test can make a folder of mode 000) and removes it again. Nothing waits for it.
+ * Starts one detached shell at the lowest CPU priority that removes each folder of `dirs`, and if that fails, restores the
+ * permissions of the owner on all of them (a test can make a folder of mode 000) and tries again. Nothing waits for it.
  *
  * @param dirs - The folders to remove.
  * @returns The shell process.

@@ -1,0 +1,124 @@
+# To stop the alert on an abbreviation that all readers know, add it to the vocabulary of the project.
+extends: script
+message: "This page does not explain '%s'. At its first use, give the full name and what it is. Do the same for each product term that a new reader does not know."
+link: https://developers.google.com/style/abbreviations
+level: suggestion
+scope: [raw.md, raw.mdx, raw.markdown]
+setup: |
+  text := import("text")
+  vale := import("vale")
+  usual := "NOTE TIP NO YES OR IF TO IN ON OF BY AT AS IS IT UP DO AN AND NOT ALL OK AM PM GET POST PUT PATCH HEAD NULL TRUE FALSE MUST SHALL MAY CAN WILL ANY BOTH EACH EVERY NEVER ONLY SAME THE THIS THAT THESE THEN ELSE WHEN WITH FROM NEW OLD YOU HERE ADD OPEN CLOSE READ WRITE RUN SET START STOP DONE FAIL PASS SKIP DEBUG INFO WARN ERROR FATAL TRACE PATH HOME USER TODO FIXME TBD TBA WIP DATA DATE FILE KEY NAME TYPE TABLE WHERE JOIN ORDER GROUP LIMIT INDEX VIEW DROP ALTER CTRL ALT SHIFT ENTER ESC TAB CMD ISO ANSI US UK EU GMT UTC KB MB GB TB PB HZ KHZ MHZ GHZ DPI PPI FPS RPM PX USD EUR GBP JPY CNY KRW TWD HKD SGD INR AUD NZD CAD CHF SEK NOK DKK PLN CZK BRL MXN ZAR"
+  // Code spans and quotations, which can continue on the next line of their paragraph.
+  silent := vale.regex("(?<!`)(`+)(?!`)(?:.|\\n(?!\\s*\\n))*?(?<!`)\\1(?!`)|\"(?:[^\"\\n]|\\n(?!\\s*\\n))+\"|“[^”]+”")
+  // `(NFS)`, `NFS (`, `NFS:`, `NFS means ...`, `NFS stands for ...` and `NFS is a ...` explain an abbreviation. `NFS is a cause of ...` does not.
+  explained := vale.regex(`\([*_]*([A-Z]{2,5})s?[*_]*\)|\b([A-Z]{2,5})s?[*_]*(?:\s+(?=\()|:[*_]*(?=\s|$)|,?\s+(?:(?:which\s+)?(?:means?\b(?!\s+that\b)|refers?\s+to|stands?\s+for|(?:is\s+)?(?:short\s+for|defined\s+as)|are\s+\w+s\s+(?:that|which|of)\b)|is\s+an?\s+(?:abbreviation|acronym)\s+(?:for|of)|is\s+(?:an?|the)\s+(?!(?:[\w-]+\s+){0,3}(?:best|bottleneck|causes?|defaults?|first|issue|last|main|next|only|problem|reason|risk|same)\b)[\w-]+\s+\w))`)
+  // A list of definitions: `- NFS - a file system`, `NFS` with `: a file system` on the next line, `<dt>NFS</dt>`, `<abbr title="...">NFS</abbr>` and `*[NFS]: ...`.
+  defined := vale.regex(`(?m)^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?[*_]*([A-Z]{2,5})s?[*_]*(?:[ \t]+(?:[–—]|--?)[ \t]+\w|[ \t]*\n[ \t]*:[ \t]+\S)|<(?:dt|abbr)\b[^>]*>\s*([A-Z]{2,5})s?\s*<|^\*\[([A-Z]{2,5})s?\]:[ \t]+\S`)
+  // `Network file system, or NFS` has the first letters of the abbreviation.
+  named := vale.regex(`,?\s(?:(?:is|are)\s+)?(?:or|(?:also\s+)?(?:called|known\s+as)|abbreviated(?:\s+(?:as|to))?)\s+(?:the\s+|an?\s+)?[*_]*([A-Z]{2,5})s?\b`)
+  alone := vale.regex(`^[\s*_]*([A-Z]{2,5})s?[\s*_]*$`)
+  definition := vale.regex(`(?i)\b(?:definition|description|expansion|explanation|full\s+name|long\s+form|meaning|stands\s+for|what\s+it\s+is)\b`)
+  // `HB-4010`, `NFS_PATH`, `a/NFS` and `THE JOB` have no abbreviation to explain.
+  abbreviation := vale.regex(`(?<![\w./&=$@#]|[A-Z0-9]-|\b[A-Z]{2,}\s+)([A-Z]{2,5})s?(?![\w/&=]|-[A-Z0-9]|\.\w|\s+[A-Z]{2,}\b)`)
+
+  // True when the last words of a name start with the letters of the abbreviation.
+  spells := func(name, short) {
+    all := ""
+    main := ""
+    for word in text.re_split(`[^A-Z]+`, text.to_upper(name), -1) {
+      if word == "" { continue }
+      all += word[0:1]
+      if !text.re_match(`^(?:OF|FOR|THE|AND|TO|IN)$`, word) { main += word[0:1] }
+    }
+    return text.has_suffix(all, short) || text.has_suffix(main, short)
+  }
+
+  // The parts of a regular expression: a character, a class, a position, the start and the end of a group, an option, `|` and a repetition. The last group is each other sign.
+  part := vale.regex(`((?:[^\\\[\](){}*+?|^$]|\\(?:[dDsSwW]|[^\w\s])|(\[\^?-?(?:[A-Za-z0-9]-[A-Za-z0-9]|\\(?:[dDsSwW]|[^\w\s])|[^\]\[\\-])+-?\])))|(\\[bB]|[\^$])|(\((?:\?(?:[:=!>]|<[=!]|-?i:))?(?!\?))|(\(\?-?i\))|(\))|(\|)|((?:[*+?]|\{(\d{1,3})(?:(,)(\d{0,3}))?\})\??)|([\s\S])`)
+  // `vale.regex` stops Vale when a pattern is incorrect. This function is true only for a pattern that it can read.
+  correct := func(pattern) {
+    open := 0
+    canRepeat := false
+    for found in part.find(pattern) {
+      if found[12] { return false }
+      if found[2] {
+        for span in text.re_find(`([A-Za-z0-9])-([A-Za-z0-9])`, found[2].text, -1) { if span[1].text > span[2].text { return false } }
+      }
+      if found[8] {
+        if !canRepeat || (found[11] && found[11].text != "" && int(found[11].text) < int(found[9].text)) { return false }
+      }
+      if found[4] { open += 1 }
+      if found[6] { open -= 1 }
+      if open < 0 { return false }
+      canRepeat = found[1] || found[6]
+    }
+    return open == 0
+  }
+  // Each line of a vocabulary is a regular expression for the full text. As in Vale, a line without `(?i)` keeps its capital letters, and a line with no other sign than a period is a usual text.
+  accepts := func(term) {
+    if !text.re_match(`[\\^$*+?()\[\]{}|]`, term) { return {term: term} }
+    if text.re_match(`^\(\?i\)\w+$`, term) { return {term: text.to_upper(term[4:])} }
+    if !correct(term) { return undefined }
+    return {pattern: vale.regex("^(?:" + term + ")$")}
+  }
+script: |
+  matches := []
+  known := {}
+  for word in text.fields(usual) { known[word] = true }
+
+  page := vale.mask(scope, fences, comments, front_matter, links)
+  others := []
+  for found in silent.find(page) { others = append(others, found[0]) }
+  page = vale.mask(page, others)
+  for pattern in [explained, defined] {
+    for found in pattern.find(page) {
+      for group in found[1:] { if group { known[group.text] = true } }
+    }
+  }
+  for found in named.find(page) {
+    start := found[0].begin > 90 ? found[0].begin - 90 : 0
+    sentence := text.re_split(`[.,;:!?()|]`, page[start:found[0].begin], -1)
+    if spells(sentence[len(sentence) - 1], found[1].text) { known[found[1].text] = true }
+  }
+  for block in blocks {
+    if block.kind != "table" { continue }
+    head := undefined
+    for line in text.split(page[block.begin:block.end], "\n") {
+      cells := text.split(line, "|")
+      if head == undefined { head = cells }
+      for i, cell in cells {
+        short := alone.find(cell)
+        if len(short) == 0 { continue }
+        for j, other in cells {
+          if i == j || !text.re_match(`[a-z]{2}`, other) { continue }
+          if spells(other, short[0][1].text) || (j < len(head) && len(definition.find(head[j])) > 0) { known[short[0][1].text] = true }
+        }
+      }
+    }
+  }
+
+  accepted := undefined
+  for block in blocks {
+    if block.kind != "p" && block.kind != "li" { continue }
+    words := page[block.begin:block.end]
+    if text.has_prefix(words, ">") && !text.has_prefix(words, "> [!") { continue }
+    for found in abbreviation.find(words) {
+      word := found[1]
+      if known[word.text] { continue }
+      known[word.text] = true
+      if accepted == undefined {
+        accepted = []
+        for term in vocab {
+          accept := accepts(term)
+          if accept { accepted = append(accepted, accept) }
+        }
+      }
+      skip := false
+      for accept in accepted {
+        if skip { break }
+        for form in [word.text, found[0].text] { if accept.term == form || (accept.pattern && accept.pattern.match(form)) { skip = true } }
+      }
+      if skip { continue }
+      matches = append(matches, {begin: block.begin + word.begin, end: block.begin + word.end, args: [word.text]})
+    }
+  }

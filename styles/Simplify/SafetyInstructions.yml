@@ -1,10 +1,11 @@
 # STE rules 7.1, 7.2, 7.3
 extends: existence
-message: "ASD-STE100 7.1: '%[1]s' tells of a danger. Start the paragraph with a signal word, for example WARNING or CAUTION. Then give the risk."
+message: "'%[1]s' tells of damage. Before the step, start a paragraph with WARNING or CAUTION. Give the danger first, and then how to prevent it."
 link: https://asd-ste100.org/
 level: suggestion
 vocab: false
 scope: paragraph
 ignorecase: true
 raw:
-  - '(?i)^(?!\s*(?:>\s*)?(?:\[!(?:WARNING|CAUTION)\]|(?:WARNING|CAUTION|DANGER|ATTENTION|NOTICE)\b))[\s\S]*?\b(electric\s+shock|can\s+kill\b|(?:can|will|could|may|might)\s+(?:cause|result\s+in)\s+(?:(?:serious|fatal|permanent|severe)\s+)?(?:death|injur(?:y|ies)|burns?|blindness|explosion|suffocation|poisoning)|(?:poisonous|toxic)\s+(?:gas|fumes?|vapors?|liquid|chemicals?|substances?|materials?)|(?:risk|danger)\s+of\s+(?:electric\s+shock|explosion|injur(?:y|ies)|death|burns?|fire|blindness|suffocation|poisoning)|(?:fatal|lethal|severe|serious)\s+injur(?:y|ies)|(?:fumes?|vapors?)\s+(?:are|can\s+be)\s+poisonous)\b'
+  - '(?i)^(?!\s*(?:>\s*)?(?:\[!(?:WARNING|CAUTION)\]|(?:WARNING|CAUTION|DANGER|ATTENTION|NOTICE)\b))[\s\S]*?\b(electric\s+shock|can\s+kill\s+(?:you|people|persons?|a\s+person|personnel|someone|somebody)|(?:can|will|could|may|might)\s+(?:cause|result\s+in)\s+(?:(?:serious|fatal|permanent|severe)\s+)?(?:death|injur(?:y|ies)|burns?|blindness|explosion|suffocation|poisoning)|(?:poisonous|toxic)\s+(?:gas|fumes?|vapors?|liquid|chemicals?|substances?|materials?)|(?:risk|danger)\s+of\s+(?:electric\s+shock|explosion|injur(?:y|ies)|death|burns?|fire|blindness|suffocation|poisoning)|(?:fatal|lethal|severe|serious)\s+injur(?:y|ies)|(?:fumes?|vapors?)\s+(?:are|can\s+be)\s+poisonous|'
+  - '(?<!\b(?:not|never|no|without|against|avoids?|prevents?)\s+|n[''’]t\s+)(?:permanently\s+(?:delet|remov|eras|destroy)(?:e[sd]?|s|ed|ing)?|(?:cannot|can\s+not|can[''’]t)\s+(?:be\s+undone|undo)|irreversibl[ey]|data\s+loss|(?:los(?:e|es|ing)|lost)\s+(?:(?:all|any|some|the|your)\s+)*data|overwr(?:ites?|iting|ote|itten)\s+(?:(?:all|any|the|your)\s+)*(?:existing|all)|(?:drop(?:s|ped|ping)?)\s+the\s+(?:table|database)|wip(?:e[sd]?|ing)))\b'

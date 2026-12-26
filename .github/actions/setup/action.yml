@@ -1,14 +1,22 @@
 name: Setup toolchain
-description: Install Vite+ and the dependencies with the bun lockfile cache, and the cached check tools. The token lets the patched vale install script download its binary with the rate limit of the job.
+description: Install Vite+ and the dependencies with the bun lockfile cache, and the cached check tools.
 
 inputs:
   tools:
-    description: "none: no install scripts and no check tools. use: the Luau tools, the Tern types and the synced Vale styles from the cache, downloaded on a miss. warm: fill that cache on a miss only, so that pull requests into the branch restore it."
+    description: "none: no install scripts and no check tools. use: the Luau tools, the Tern types, the Vale packages and the Vale grammar from the cache, downloaded on a miss. warm: fill that cache on a miss only, so that pull requests into the branch restore it."
     default: none
 
 runs:
   using: composite
   steps:
+    - id: vale
+      if: inputs.tools != 'none'
+      shell: sh
+      run: |
+        version=$(jq -er '.devDependencies["@vale-cli/vale"]' package.json)
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+
+    # NOTE: the path "styles" caches the whole folder and ignores the exclusions, so the list uses "styles/*".
     - id: tools
       if: inputs.tools != 'none'
       uses: actions/cache@v6
@@ -16,16 +24,16 @@ runs:
         path: |
           ~/.local/bin
           types
-          styles
+          styles/*
+          styles/.vale-config
           !styles/Simplify
           !styles/config
-        key: tools-${{ hashFiles('.vale.ini', 'scripts/check-luau.sh', '.github/actions/setup/action.yml') }}
+          styles/config/grammars
+        key: tools-${{ hashFiles('.vale.ini', 'scripts/check-luau.sh', '.github/actions/setup/action.yml') }}-vale-${{ steps.vale.outputs.version }}
         lookup-only: ${{ inputs.tools == 'warm' }}
 
-    # NOTE: the install scripts download the vale binary and run "prepare", which syncs the Vale styles when .vale.ini differs from styles/.synced.ini.
+    # NOTE: the install runs "prepare", which downloads the Vale packages and the grammar that the cache did not restore.
     - uses: voidzero-dev/setup-vp@18364cd6654b7cbd8e66ce9e864c858e19681f28 # v1.23.1
-      env:
-        GITHUB_TOKEN: ${{ github.token }}
       with:
         node-version: 26
         cache: true

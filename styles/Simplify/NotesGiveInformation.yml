@@ -1,9 +1,34 @@
 # STE rule 5.5
 extends: existence
-message: "ASD-STE100 5.5: A note gives only information. Move the instruction, limit, or danger in '%[1]s' to a step or a warning."
+message: "Readers skip notes. Move the instruction, the limit or the danger to a step or a warning."
 link: https://asd-ste100.org/
 level: error
 vocab: false
 ignorecase: true
 raw:
-  - '(?i)(?:\bnote\s*:|\[!NOTE\])\s*(?:>\s*)?(?:do\s+not|must\s+not|never|always|make\s+sure|make\s+certain|be\s+sure|ensure|verify|adjust|align|apply|assemble|attach|calculate|catch|change|check|clean|close|connect|cut|deactivate|decrease|discard|disconnect|disassemble|drain|enter|examine|fill|flush|hold|increase|insert|install|keep|lift|lock|loosen|lower|lubricate|measure|move|obey|open|operate|park|perform|point|position|press|pull|push|read|record|release|remove|replace|rotate|seal|set|show|shut|start|stay|stop|tighten|turn|unlock|use|write|you\s+must|you\s+should|the\s+operator\s+must|the\s+operator\s+should|the\s+user\s+must|the\s+technician\s+must|(?:it\s+is|it[''’]s)\s+(?:necessary\s+to|recommended\s+that|required\s+to|important\s+to)|care\s+must\s+be\s+taken|care\s+should\s+be\s+taken|(?:the\s+)?(?:maximum|minimum|limit|limits|tolerance|clearance)\b|(?:the\s+)?(?:torque|pressure|temperature|voltage|current|speed|flow|weight|dimension|rate|force|thickness)\s+(?:limit|must|is|cannot|can\s+only|should))\b|(?:\bnote\s*:|\[!NOTE\])[^\n]*?\b(?:injur(?:y|ies)|death|kill|explosion|fire|electric\s+shock|burns?|damage\s+to)\b'
+  - '(?i)(?:\bnote\s*:|\[!note\])\s*(?:>\s*)?(?:(?:If|When|Before|After|While|To|For)\b(?:[^,(.!?]|[.!?](?=\S)|\([^)]*\))*,\s*(?:(?:(?:[^,(.!?]|[.!?](?=\S)|\([^)]*\))*,)*?\s*(?:or|and)\s\b(?:[^,(.!?]|[.!?](?=\S)|\([^)]*\))*,\s*)?(?!\w+\s+or\b))?(?!(?:also\s+)?(?:see(?!\s+that\b)|refer\s+to)\b)(?:do\s+not|don[''’]t|must\s+not|never|always|(?:'
+  - 'check\s+out|drag\s+and\s+drop|log\s+in|log\s+out|make\s+sure|roll\s+back|set\s+up|shut\s+down|sign\s+in|sign\s+out|'
+  - 'take\s+care|turn\s+off|turn\s+on|zoom\s+in|zoom\s+out|abort|accept|activate|adapt|add|adjust|align|allow|amend|append|'
+  - 'apply|approve|archive|ask|assign|attach|avoid|backport|balance|be|bind|bisect|block|boot|branch|break|bring|build|bump|'
+  - 'bypass|calculate|call|cancel|capture|catch|change|check|choose|clean|clear|click|clone|close|collect|combine|come|commit|'
+  - 'compare|compile|complete|compress|compute|configure|confirm|connect|consider|contact|continue|control|convert|copy|'
+  - 'correct|count|create|customize|cut|deactivate|debug|declare|decrease|define|delete|deploy|deprecate|describe|deselect|'
+  - 'detach|detect|determine|disable|discard|disconnect|dispatch|divide|do|document|downgrade|download|drag|drain|drop|'
+  - 'duplicate|edit|eject|embed|emit|enable|encrypt|ensure|enter|erase|escalate|estimate|evaluate|examine|exclude|execute|'
+  - 'exit|expand|export|expose|extend|extract|fetch|fill|filter|find|fix|flag|flash|flush|fold|follow|force|format|forward|'
+  - 'free|generate|get|give|go|grant|group|handle|hide|highlight|hold|host|identify|ignore|implement|import|include|increase|'
+  - 'indent|initialize|inject|insert|inspect|install|integrate|invalidate|invoke|isolate|join|keep|kill|label|launch|leave|'
+  - 'let|lift|limit|link|list|listen|load|locate|lock|log|look|lower|make|manage|map|mark|match|maximize|measure|merge|'
+  - 'migrate|minimize|modify|monitor|mount|move|multiply|navigate|note|notify|obtain|omit|open|operate|optimize|order|'
+  - 'override|overwrite|pack|park|parse|pass|paste|patch|pause|perform|persist|pick|pin|ping|place|plan|point|populate|'
+  - 'position|post|prefix|prepare|press|prevent|preview|print|process|promote|provide|provision|publish|pull|purge|push|put|'
+  - 'query|queue|quit|raise|read|rebase|reboot|rebuild|receive|recommend|reconnect|record|recover|redeploy|redirect|reduce|'
+  - 'refer|refresh|register|reject|release|reload|remember|remove|rename|render|reopen|repair|repeat|replace|replicate|report|'
+  - 'reproduce|request|require|reset|resize|resolve|respond|restart|restore|restrict|resume|retain|retry|return|reuse|revert|'
+  - 'review|revoke|rewrite|rotate|route|run|safety|save|scale|scan|schedule|scroll|search|secure|see|select|send|serve|set|'
+  - 'share|show|shut|sign|simulate|skip|sort|specify|split|squash|stage|start|stay|stop|store|submit|subscribe|subtract|'
+  - 'supply|suspend|swap|swipe|switch|sync|synchronize|tag|tail|take|tap|tell|terminate|test|throttle|touch|track|transfer|'
+  - 'transform|translate|transmit|treat|trigger|trim|troubleshoot|truncate|try|tune|turn|type|undo|uninstall|unlock|unmount|'
+  - 'unpack|unset|unsubscribe|unzip|update|upgrade|upload|use|validate|verify|view|visit|wait|walk|want|warn|watch|wipe|wrap|'
+  - 'write|zip'
+  - ')(?=\s)(?!\s+[^\w\s*]+\s)(?!(?<!\b(?:make|ensure|verify))(?:\s+(?!(?:the|a|an|this|that|these|those|all|each|every|any|some|no|your|its|their|you|it|they|them|we|he|she|if|when|what|which|who|where|how|why|whether|until|before|after|because|while|but|than|so|then)\b|(?:cannot|(?:is|are|was|were|has|have|had|can|could|will|would|must|should|shall|may|might|does|do|did)(?:n?[''’]t)?)\b)[\w*''’/-]+){0,3}(?:\s+(?:of|in|for|from|on|at|with|to)(?:\s+(?:the|a|an|this|each|its|your))?(?:\s+(?!(?:the|a|an|this|that|these|those|all|each|every|any|some|no|your|its|their|you|it|they|them|we|he|she|if|when|what|which|who|where|how|why|whether|until|before|after|because|while|but|than|so|then)\b|(?:cannot|(?:is|are|was|were|has|have|had|can|could|will|would|must|should|shall|may|might|does|do|did)(?:n?[''’]t)?)\b)[\w*''’/-]+){1,3})?\s+(?:cannot|(?:is|are|was|were|has|have|had|can|could|will|would|must|should|shall|may|might|does|do|did)(?:n?[''’]t)?)\b)|(?:you|the\s+(?:operator|technician|user|mechanic|developer|administrator))\s+must|it(?:\s+is|[''’]s)\s+(?:necessary|mandatory|required)\s+to|care\s+(?:must|should)\s+be\s+taken|take\s+care|(?:the\s+)?(?:maximum|minimum|limit|limits|tolerance|clearance)\b|(?:the\s+)?(?:torque|pressure|temperature|voltage|current|speed|flow|weight|dimension|rate|force|thickness)\s+(?:limit|must|is|cannot|can\s+only|should))\b|(?:\bnote\s*:|\[!note\])[\s\S]*?\b(?:injur(?:y|ies)|death|explosion|electric\s+shock|damage\s+to|(?:cause[sd]?|risk\s+of|danger\s+of)\s+(?:an?\s+)?(?:\w+\s+)?(?:fires?|burns?)|kill\s+(?:you|people|persons?|a\s+person|personnel|someone|somebody))\b'

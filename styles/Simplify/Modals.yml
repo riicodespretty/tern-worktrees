@@ -1,0 +1,29 @@
+# From data/words.yml. Change that file, and then run bun scripts/build.ts.
+extends: substitution
+message: "'%[2]s' does not show how strict this is. %[1]s Keep the strength of the source."
+link: https://developers.google.com/style/prescriptive-documentation
+level: error
+ignorecase: true
+vocab: false
+scope:
+  - text & ~quote
+  - comment.doc
+exceptions:
+  - '(?-i:^[A-Z][A-Z'' -]+$)'
+swap:
+  '(?<![\w-])should(?!\s+not\b|(?:(?:\s+not|n[''’]t)|\s+never|\s+no\s+longer)\s+have\s+to\b)(?!(?<=\bit\s+should)\s+be\s+noted\s+that\b)(?![\w-])': 'If it is mandatory, write ''must''. If it is advice, write ''we recommend''.'
+  '(?<![\w-])ought\s+to(?![\w-])': 'If it is mandatory, write ''must''. If it is advice, write ''we recommend''.'
+  '(?<![\w-])should(?:\s+not|n[''’]t)(?!\s+have\s+to\b)(?![\w-])': 'If it is forbidden, write ''must not''. If it is advice, write ''we recommend that you do not''.'
+  '(?<![\w-])ought(?:\s+not|n[''’]t)\s+to(?!\s+have\s+to\b)(?![\w-])': 'If it is forbidden, write ''must not''. If it is advice, write ''we recommend that you do not''.'
+  '(?<![\w-])shall(?![\w-])': 'Write ''must'' for an obligation, or ''will'' for a fact.'
+  '(?<![\w-])(?!(?-i:May)(?:[\s,]+\d|\s*$)|(?<=[\w,]\s+)(?-i:May)\b)(?:may|might)(?!\s+(?:not|never|no\s+longer\s+have\s+to|or\s+(?:may|might)\s+not|(?:(?:\w+ly|already|also|even|just|still|never)\s+)?(?:want|wish)\s+to)\b)(?!(?:\s+(?:\w+\s+)?have|[''’]ve)\b(?!\s+(?:an?|the|this|these|its|their|your|no(?!\s+longer\b)|some|any|more|fewer|less|many|several|one|two|three|\d+)\b))(?![\w-])': 'If it is permitted or possible, write ''can''. If only some cases apply, name the condition.'
+  '(?<![\w-])may(?:\s+(?!never\b)(?:(?:\w+ly|already|also|even|just|still|never)\s+)?have|[''’]ve)(?!\s+to\b|\s+(?:an?|the|this|these|its|their|your|no(?!\s+longer\b)|some|any|more|fewer|less|many|several|one|two|three|\d+)\b)(?![\w-])': 'If it is about the past, write ''might have''. If not, write ''can have''.'
+  '(?<![\w-])(?=m)(?<!\b(?:may|might)\s+or\s+)may(?:\s+not|n[''’]t)(?:\s+(?!never\b)(?:(?:\w+ly|already|also|even|just|still|never)\s+)?have|[''’]ve)(?!\s+to\b|\s+(?:an?|the|this|these|its|their|your|no(?!\s+longer\b)|some|any|more|fewer|less|many|several|one|two|three|\d+)\b)(?![\w-])': 'If it is possible, write ''might not have''. If it is forbidden, write ''must not have''.'
+  '(?<![\w-])(?=m)(?<!\b(?:may|might)\s+or\s+)(?:may|might)(?:(?:\s+not|n[''’]t)|\s+never)(?!(?:\s+(?:\w+\s+)?have|[''’]ve)\b(?!\s+(?:an?|the|this|these|its|their|your|no(?!\s+longer\b)|some|any|more|fewer|less|many|several|one|two|three|\d+)\b))(?![\w-])': 'If it is forbidden, write ''must not''. If it is only possible, tell when it occurs.'
+  '(?<![\w-])(?:may|might)\s+or\s+(?:may|might)\s+not(?![\w-])': 'Name the condition that decides.'
+  '(?<![\w-])(?:may|might)\s+(?:(?:\w+ly|already|also|even|just|still|never)\s+)?(?:want|wish)\s+to(?![\w-])': 'If it is advice, write ''we recommend''.'
+  '(?<![\w-])(?=m)(?<!\b(?:may|might)\s+or\s+)(?:may|might)(?:(?:\s+not|n[''’]t)|\s+no\s+longer)?\s+(?:(?:\w+ly|already|also|even|just|still|never)\s+)?have\s+to(?![\w-])': 'Tell when it is necessary.'
+  '(?<![\w-])should(?:(?:\s+not|n[''’]t)|\s+never|\s+no\s+longer)\s+have\s+to(?![\w-])': 'Tell when it is necessary.'
+  '(?<![\w-])ought(?:\s+not|n[''’]t)\s+to\s+have\s+to(?![\w-])': 'Tell when it is necessary.'
+  ? '(?<![\w-])(?=ha)(?<=(?:(?<!\S\s*)|[.!?:;,]\s+)(?:(?:and|but|so|then)\s+)?(?:(?:you|we|they|it|this|[\w-]+s)\s+|(?:the|an?|this|these|each|every|all|your)\s+(?:(?!(?:\w+ly|can|could|did|do|does|he|I|it|just|may|might|must|neither|never|no|nobody|not|seldom|shall|she|should|that|the|they|to|we|which|who|will|would|you)\b)[\w-]+\s+){1,2})(?:(?:also|always|still|then)\s+)?)ha(?:s|ve)\s+to(?!\s+(?:do\s+(?:is|was|(?:\w+\s+)?with)|offer|an?|the|these|this|each|your|\w+\s+no)\b|(?:\s+[^\s.!?;:,]+){0,8}?\s+(?:only|just|nothing|at\s+most)\b|(?:\s+[^\s.!?;:]+){0,8}?\s+(?:only|just)\s+once\b)(?!\s+be\s+(?:\w+ly\s+)?(?!(?:red|bed|shed|feed|bleed|breed|seed|speed|need|weed|reed|embed|hundred|unused|based|located|noted|(?:signed|logged)\s+(?:in|out))\b)(?:\w+ed|overwritten|troubleshot|overridden|understood|undertaken|forgotten|rewritten|undergone|withdrawn|withstood|forgiven|overcome|withheld|brought|rebuilt|rewound|swollen|thought|trodden|unwound|written|arisen|beaten|become|bitten|bought|broken|caught|chosen|driven|fallen|fought|frozen|gotten|ground|hidden|learnt|proven|redone|resent|ridden|shaken|shrunk|sought|spoken|spread|sprung|stolen|struck|strung|taught|thrown|undone|begun|blown|borne|bound|built|clung|crept|dealt|drawn|drunk|eaten|flown|flung|found|given|grown|heard|knelt|known|leant|leapt|meant|risen|shone|shorn|shown|slept|slung|spent|stood|stung|swept|sworn|swung|taken|upset|woken|wound|woven|reset|been|bent|bled|bred|come|done|felt|fled|gone|held|hung|hurt|kept|laid|lain|left|lent|lost|made|paid|read|rung|said|seen|sent|shot|shut|slid|sold|spat|sped|spun|sung|sunk|swum|told|torn|wept|worn|cut|dug|fed|got|had|hit|let|lit|met|put|run|sat|set|won)\b(?!-)(?!(?:\s+[\w''’-]+){0,3}\s+by\b))(?![\w-])'
+  : 'Write ''must''.'

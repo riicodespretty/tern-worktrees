@@ -21,26 +21,26 @@ Git worktrees as [Tern](https://github.com/stencil-hq/tern) tabs, for you and yo
 
 <table>
   <tr>
-    <td width="33%" valign="top">🌿 <b>Branch picker</b><br>Press <code>cmd+shift+w</code> to see the branches of a repository and its pull requests that are still open. The one you pick opens as a worktree tab.</td>
-    <td width="33%" valign="top">🎫 <b>From an issue</b><br>Select <code>From issue…</code> to turn a GitHub issue into a <code>fix/</code> or <code>feat/</code> branch with its worktree tab.</td>
-    <td width="33%" valign="top">⚡ <b>ovnfs checkouts</b><br>With ovnfs installed, each new worktree is a checkout that starts with the ignored files of the main checkout, for example <code>.env</code>. Set <code>checkout</code> to <code>linked</code> in the options file to turn this off.</td>
+    <td width="33%" valign="top">🌿 <b>Branch picker</b><br>Press <code>cmd+shift+w</code> to see the branches and open pull requests of a repository. The one you pick opens as a worktree tab.</td>
+    <td width="33%" valign="top">🎫 <b>From an issue</b><br>Select <code>From issue…</code> to turn a GitHub issue into a <code>fix/</code> or <code>feat/</code> branch with its own worktree tab.</td>
+    <td width="33%" valign="top">⚡ <b>ovnfs checkouts</b><br>With ovnfs installed, every new worktree is a checkout that starts with copies of the ignored files from the main checkout, for example <code>.env</code>. Set <code>checkout</code> to <code>linked</code> in the options file to turn this off.</td>
   </tr>
   <tr>
-    <td width="33%" valign="top">🛡️ <b>Teardown that keeps your work</b><br>Close a worktree tab to keep or tear down the worktree, and work to lose, for example an ignored <code>.env</code>, stops the teardown.</td>
-    <td width="33%" valign="top">📍 <b>Worktree widget</b><br>Put the worktree widget in the widget bar to see the branch and the number of changed files of the worktree that has the focus.</td>
-    <td width="33%" valign="top">🤖 <b>Same CLI for agents</b><br>A worktree that an agent makes with <code>tern-wt create</code> opens as a tab that you see, unless the agent passes <code>--no-tab</code>.</td>
+    <td width="33%" valign="top">🛡️ <b>Teardown that keeps your work</b><br>Close a worktree tab, then keep or tear down the worktree. Work to lose, for example an ignored <code>.env</code> that differs from the one in the main checkout, stops the teardown.</td>
+    <td width="33%" valign="top">📍 <b>Worktree widget</b><br>Add the worktree widget to the widget bar to see the branch of the focused worktree and its number of changed files.</td>
+    <td width="33%" valign="top">🤖 <b>Same CLI for agents</b><br>A worktree that an agent creates with <code>tern-wt create</code> opens as a tab that you can see, unless the agent passes <code>--no-tab</code>.</td>
   </tr>
 </table>
 
 ## 🚀 Quick start
 
-Install Tern 0.9.40, [Bun](https://bun.sh), git 2.36 and [gh](https://cli.github.com) 2.94.0, or a newer version of each. Run `gh auth login` one time. omp and ovnfs are optional.
+Install Tern 0.9.40, [Bun](https://bun.sh), git 2.36 and [gh](https://cli.github.com) 2.94.0, or newer versions. Run `gh auth login` once. omp and ovnfs are optional.
 
 ```sh
 tern plugin install github.com/riicodespretty/tern-worktrees
 ```
 
-1. When Tern loads the plugin, it links `~/.local/bin/tern-wt` and the agent skill. The toast `Linked tern-wt and the tern-worktrees skill` then shows. Put `~/.local/bin` on your `PATH`. Then your shell and your agents find `tern-wt`.
+1. When Tern loads the plugin, it links `~/.local/bin/tern-wt` and the agent skill, then shows the toast `Linked tern-wt and the tern-worktrees skill`. Put `~/.local/bin` on your `PATH` so that your shell and your agents can find `tern-wt`.
 2. In a Tern pane of a git repository, press `cmd+shift+w` to open the branch picker.
 3. Select a branch or a pull request and press Enter. Its worktree opens as a tab in the session of the repository.
 
@@ -60,9 +60,9 @@ tern plugin remove tern-worktrees
 rm ~/.local/bin/tern-wt ~/.agents/skills/tern-worktrees
 ```
 
-An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. When that link is there, the plugin offers to remove it. `tern plugin remove` keeps the plugin data folder with the options file.
+An earlier version linked the skill at `~/.omp/agent/skills/tern-worktrees`. When that link still exists, the plugin offers to remove it. `tern plugin remove` keeps the plugin data folder, which contains the options file.
 
-Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of your login shell. When that `PATH` has no `bun`, `bin/tern-wt` looks in the usual install folders of Bun (see the Environment section of the [skill](skills/tern-worktrees/SKILL.md#environment)).
+When you start Tern from the Dock, it inherits the `PATH` of `launchd`, not the `PATH` of your login shell. If `bun` is not on that `PATH`, `bin/tern-wt` looks in the usual install folders of Bun (see the Environment section of the [skill](skills/tern-worktrees/SKILL.md#environment)).
 
 </details>
 
@@ -76,23 +76,23 @@ Tern that starts from the Dock gets the `PATH` of `launchd`, not the `PATH` of y
 
 ## 🤖 For agents
 
-The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-worktrees`, where omp finds it. Agents and the plugin run one `tern-wt` CLI. Each command prints one JSON object, and `tern-wt --help` shows the commands.
+The plugin links the `tern-worktrees` agent skill at `~/.agents/skills/tern-worktrees`, where omp finds it. Agents and the plugin use the same `tern-wt` CLI. Every command prints one JSON object, and `tern-wt --help` lists the commands.
 
 ```sh
 tern-wt create --repo . --branch feat/checkout-flow --no-tab
 ```
 
-On a machine with no ovnfs and no omp, this command makes a linked worktree in `~/.tern-wt/worktrees` and prints its `path`, `branch`, `status` and the other fields that the skill gives. Without `--no-tab`, `create` also opens the worktree tab. The skill also tells agents which operations need a yes from you first.
+On a machine without ovnfs and omp, this command creates a linked worktree in `~/.tern-wt/worktrees`. It prints the `path`, `branch`, `status` and the other fields that the skill describes. Without `--no-tab`, `create` also opens the worktree tab. The skill also tells agents which operations require your confirmation first.
 
 ## 📚 Docs
 
-- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, the close of a worktree tab, the worktree segment, the worktree widget and the Carly exports.
+- [Usage](docs/Usage.md): the branch picker, the command palette, issues, Relocate, closing a worktree tab, the worktree segment, the worktree widget and the Carly exports.
 - [Options file](docs/Options-file.md), [Worktree variables](docs/Worktree-variables.md) and [Work with omp and ovnfs](docs/Work-with-omp-and-ovnfs.md).
-- [Agent skill](skills/tern-worktrees/SKILL.md): each `tern-wt` command, its result fields and its error codes.
+- [Agent skill](skills/tern-worktrees/SKILL.md): every `tern-wt` command, with its result fields and error codes.
 - [Contributing](CONTRIBUTING.md), [design](docs/README.md), [decisions](docs/decisions.md), [glossary](docs/GLOSSARY.md) and [changelog](CHANGELOG.md). CI publishes `docs/` to the [wiki](https://github.com/riicodespretty/tern-worktrees/wiki).
 
 ## License
 
-MIT, in [`LICENSE`](LICENSE).
+MIT. See [`LICENSE`](LICENSE).
 
 <p align="center">Made pretty by <a href="https://github.com/riicodespretty">@riicodespretty</a></p>

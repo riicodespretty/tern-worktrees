@@ -67,7 +67,7 @@ const helpFor = (name: string, args: string[]) => {
   return flags.some((arg) => HELP_FLAGS.has(arg)) ? commandHelp(name) : null;
 };
 
-/** Runs one `tern-wt` command, or prints the help that `argv` asks for. A failure gives the error envelope and exit code 1. */
+/** Runs one `tern-wt` command, or returns the help that `argv` asks for. A failure returns the error envelope and exit code 1. */
 export const main = async (argv: string[], input: () => string) => {
   const [name = "", ...args] = argv;
 

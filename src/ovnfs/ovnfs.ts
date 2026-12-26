@@ -41,7 +41,8 @@ const NO_MOUNT = "ovnfs status --json printed no mount";
 export const findOvnfs = () => findExecutable("TERN_WT_OVNFS", "ovnfs");
 
 /**
- * The ovnfs binary when the options file `config` says `checkout: "auto"` and the binary is found. Else null, and `tern-wt` makes linked worktrees.
+ * The ovnfs binary, or null when the options file `config` sets `checkout` to `linked` or the binary is not found. With null, `tern-wt` makes
+ * linked worktrees.
  *
  * @param config - The values of the options file of `tern-wt`.
  * @returns The path of the ovnfs binary, or null when `tern-wt` makes linked worktrees.
@@ -95,8 +96,8 @@ const parseList = (stdout: string) => {
 };
 
 /**
- * Each entry of `ovnfs ls --json` with a string `name`, `path` and `source` and a boolean `git`, also a checkout that is not a git checkout,
- * so a caller sees each name in use. Throws `ovnfs_failed` when ovnfs fails or prints no list of checkouts: for output that is not JSON, with
+ * Each entry of `ovnfs ls --json` with a string `name`, `path` and `source` and a boolean `git`, including checkouts that are not git checkouts,
+ * so a caller sees every name in use. Throws `ovnfs_failed` when ovnfs fails or prints no list of checkouts: for output that is not JSON, with
  * the message of the JSON parser after `: `, and for `null` or JSON with no `checkouts` array.
  *
  * @param bin - The path of the ovnfs binary.
@@ -170,8 +171,8 @@ export const checkoutContaining = (
 ) => all.find((entry) => isUnder(dir, entry.path)) ?? null;
 
 /**
- * The folder that gives the repository of `dir`. When a checkout of `all` holds `dir`, it is the folder that ovnfs opened that checkout on,
- * and when that folder is in a checkout too, it follows that checkout the same way. Else it is `dir`.
+ * The folder that identifies the repository of `dir`. When a checkout of `all` holds `dir`, it is the folder that ovnfs opened that checkout on.
+ * If that folder is in a checkout too, it follows that checkout the same way. When no checkout holds `dir`, it is `dir`.
  * When the walk comes back to a checkout that it saw before, for example when two records name each other as source, it stops at the folder
  * that it has, and git resolves that folder.
  *
@@ -306,8 +307,8 @@ export const managedHeads = async (
 
 /**
  * Each managed checkout of `main` by the branch of its HEAD, at most 8 read at the same time. The name of the checkout does not count. A
- * detached checkout has no entry, and of two checkouts on one branch, the first of `all` counts. `create` and `create --issue` read the branch of
- * a checkout with it, and `branches` also reads the branch of a checkout from its HEAD.
+ * detached checkout has no entry, and of two checkouts on one branch, the first of `all` counts. `create --issue` finds the branches of the
+ * managed checkouts with it. `create` and `branches` also read the branch of a checkout from its HEAD.
  *
  * @param all - The checkouts that ovnfs lists.
  * @param main - The path of the main checkout.

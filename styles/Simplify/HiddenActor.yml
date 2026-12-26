@@ -1,0 +1,13 @@
+# Google developer documentation style guide, Active voice
+extends: existence
+message: "'%s' does not tell who does this. Write a command, or name who does it."
+link: https://developers.google.com/style/voice
+level: suggestion
+scope:
+  - 'text & ~quote'
+  - 'comment.doc'
+vocab: false
+ignorecase: true
+tokens:
+  - '(?:must|(?=ha)(?<=(?:(?<!\S\s*)|[.!?:;,]\s+)(?:(?:and|but|so|then)\s+)?(?:(?:you|we|they|it|this|[\w-]+s)\s+|(?:the|an?|this|these|each|every|all|your)\s+(?:(?!(?:\w+ly|can|could|did|do|does|he|I|it|just|may|might|must|neither|never|no|nobody|not|seldom|shall|she|should|that|the|they|to|we|which|who|will|would|you)\b)[\w-]+\s+){1,2})(?:(?:also|always|still|then)\s+)?)ha(?:s|ve)\s+to(?!\s+(?:do\s+(?:is|was|(?:\w+\s+)?with)|offer|an?|the|these|this|each|your|\w+\s+no)\b|(?:\s+[^\s.!?;:,]+){0,8}?\s+(?:only|just|nothing|at\s+most)\b|(?:\s+[^\s.!?;:]+){0,8}?\s+(?:only|just)\s+once\b))\s+be\s+(?:\w+ly\s+)?(?!(?:red|bed|shed|feed|bleed|breed|seed|speed|need|weed|reed|embed|hundred|unused|based|located|noted|(?:signed|logged)\s+(?:in|out))\b)(?:\w+ed|overwritten|troubleshot|overridden|understood|undertaken|forgotten|rewritten|undergone|withdrawn|withstood|forgiven|overcome|withheld|brought|rebuilt|rewound|swollen|thought|trodden|unwound|written|arisen|beaten|become|bitten|bought|broken|caught|chosen|driven|fallen|fought|frozen|gotten|ground|hidden|learnt|proven|redone|resent|ridden|shaken|shrunk|sought|spoken|spread|sprung|stolen|struck|strung|taught|thrown|undone|begun|blown|borne|bound|built|clung|crept|dealt|drawn|drunk|eaten|flown|flung|found|given|grown|heard|knelt|known|leant|leapt|meant|risen|shone|shorn|shown|slept|slung|spent|stood|stung|swept|sworn|swung|taken|upset|woken|wound|woven|reset|been|bent|bled|bred|come|done|felt|fled|gone|held|hung|hurt|kept|laid|lain|left|lent|lost|made|paid|read|rung|said|seen|sent|shot|shut|slid|sold|spat|sped|spun|sung|sunk|swum|told|torn|wept|worn|cut|dug|fed|got|had|hit|let|lit|met|put|run|sat|set|won)\b(?!-)(?!(?:\s+[\w''’-]+){0,3}\s+by\b)'
+  - 'care\s+must\s+be\s+taken'

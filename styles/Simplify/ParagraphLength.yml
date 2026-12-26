@@ -1,8 +1,9 @@
 # STE rule 6.6
 extends: occurrence
-message: "ASD-STE100 6.6: This paragraph has %d sentences. Write paragraphs of no more than 6 sentences."
+message: "This paragraph has more than six sentences. Divide it by topic, or use a list for steps or items."
 link: https://asd-ste100.org/
 level: suggestion
 scope: paragraph
 max: 6
-token: '(?<!\b(?:Fig|fig|e\.g|i\.e|etc|No|no|ref|Ref|approx|min|sec|hr|dia|vol|temp|max|para|dept|vs|[A-Z]))[.!?]+[''\"”’)]*(?:\s+|$)'
+# NOTE: Without `(?<![.!?])`, the pattern reads a long run of periods again from each period, and Vale stops it after 2 seconds.
+token: '(?:(?<!\b(?:Fig|fig|e\.g|i\.e|etc|No|no|ref|Ref|approx|min|sec|hr|dia|vol|temp|max|para|dept|vs|[ap]\.m|[A-Z]))(?<!\.)(?!\.\.)|(?<![.!?])(?=[.!?]+[''\"”’)]*\s*$))[.!?]+[''\"”’)]*(?:\s+|$)'

@@ -221,7 +221,7 @@ const decode = (file: string, fail: Fail) => {
   let decoded: JsonValue;
 
   try {
-    // SAFETY: `JSON.parse` gives a JSON value.
+    // SAFETY: `JSON.parse` returns a JSON value.
     decoded = JSON.parse(readFileSync(file).toString()) as JsonValue;
   } catch (error) {
     return fail(

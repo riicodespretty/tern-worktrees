@@ -18,9 +18,12 @@ import { ompSettings } from "@/omp/omp.ts";
 import { checkoutBackend } from "@/ovnfs/ovnfs.ts";
 
 /**
- * Why `warm` made, moved or kept no pool worktree: `ready` (it is at the commit, or a running `warm` writes it), `created`, `updated` (moved to
- * the commit), `off` (the options file key `pool` is false), `checkout` (ovnfs makes the worktrees), `clone` (omp clone mode makes them) or
- * `submodules` (the repository has a `.gitmodules` file).
+ * What `warm` did with the pool worktree, or why the repository gets none.
+ *
+ * - With a pool worktree: `ready` (it is already at the commit, or another `warm` is still writing it), `created`, or `updated`
+ *   (moved to the commit).
+ * - Without one: `off` (the options file key `pool` is false), `checkout` (ovnfs makes the worktrees), `clone` (omp clone mode
+ *   makes them) or `submodules` (the repository has a `.gitmodules` file).
  */
 export type WarmReason =
   | "ready"
@@ -161,20 +164,26 @@ const writeLocked = async (
 };
 
 /**
- * `warm --repo <dir>`: makes sure that the pool worktree `<worktree root>/.pool/<repo>` of the repository is a detached linked worktree at
- * `origin/HEAD`, or at the `HEAD` of the main checkout without `origin/HEAD`, so the next `create` of a linked worktree can use it. It adds
- * the worktree when the folder is missing and checks it out at the commit when its HEAD is a different commit. It finds the worktree by its
- * path, and throws `path_conflict` when the folder is not a worktree of the repository. It can run at all times, and `create` starts it in the
- * background. While it writes the files, the worktree has the git worktree lock `tern-wt warm <pid>`: `git worktree move` refuses a locked
- * worktree, so a `create` in that time uses its fallback. A second `warm` gives `ready` while that process runs, and takes over the lock of a
- * process that stopped, and it unlocks only its own lock. When its `git worktree add` or `git worktree lock` fails while a running `warm`
- * holds the lock of the worktree, it gives `ready` too. It passes `--force` to `git worktree add` only when git has a record of a worktree at the missing
- * folder. Before it unlocks, it waits until the wall-clock second of the index write is over and refreshes the index: git
- * reads each file written in the same second as the index again at each `git status` until it writes the index in a subsequent second. A failed
- * refresh does not fail `warm`. When the repository gets no pool, it removes the pool worktree that an earlier `warm` made.
+ * `warm --repo <dir>`: prepares the pool worktree `<worktree root>/.pool/<repo>`, so that the next `create` of a linked worktree
+ * can use it. The pool worktree is a detached linked worktree at `origin/HEAD`, or at the `HEAD` of the main checkout if
+ * `origin/HEAD` is missing. `warm` can run at any time, and `create` starts it in the background.
+ *
+ * `warm` adds the worktree if the folder is missing, and checks out the commit if its HEAD is a different commit. It passes
+ * `--force` to `git worktree add` only if git still has a record of a worktree at the missing folder. It finds the worktree by
+ * its path, and throws `path_conflict` if the folder is not a worktree of the repository. If the repository gets no pool
+ * worktree, `warm` removes the one that an earlier `warm` made.
+ *
+ * While `warm` writes the files, the worktree has the git worktree lock `tern-wt warm <pid>`. `git worktree move` refuses a
+ * locked worktree, so a `create` during that time uses its fallback. A second `warm` returns `ready` while the process of the
+ * lock is running, and takes over the lock if that process has stopped. It also returns `ready` if its own `git worktree add` or
+ * `git worktree lock` fails while a running `warm` has the lock. After its write, `warm` removes only its own lock.
+ *
+ * Before it unlocks, `warm` waits until the wall-clock second of the index write is over, and then refreshes the index. Without
+ * this refresh, every `git status` rereads the files that were written in the same second as the index, until git writes the
+ * index in a later second. A failed refresh does not fail `warm`.
  *
  * @param args - The command line arguments of `warm`.
- * @returns The path of the pool worktree, or null, and the cause.
+ * @returns The path of the pool worktree, or null, and the reason.
  */
 export const run = async (args: string[]) => {
   const { repo } = parseArgs({

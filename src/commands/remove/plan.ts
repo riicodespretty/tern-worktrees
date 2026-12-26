@@ -7,9 +7,12 @@ import { CliError } from "@/core/proc/proc.ts";
 import { lostWork } from "@/worktree/work-to-lose.ts";
 
 /**
- * Why `remove` kept the branch: the teardown policy `worktree`, a branch that is not merged (also when the merge check failed), a failed
- * `git branch -D` or a branch that moved during the teardown, or, for a checkout, a branch of the main checkout with commits that the
- * checkout does not hold.
+ * Why `remove` kept the branch.
+ *
+ * - `policy`: the teardown policy is `worktree`.
+ * - `not_merged`: the branch is not merged, or the merge check failed.
+ * - `not_deleted`: `git branch -D` failed, the branch moved during the teardown, or, for a checkout, the branch in the main
+ *   checkout has commits that the checkout does not contain.
  */
 export type BranchKept = "not_deleted" | "not_merged" | "policy";
 
@@ -43,15 +46,24 @@ export type Planned = Pick<
 >;
 
 /**
- * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no step: the runner forces the removal.
- * `check` is set when the plan moves the worktree to the trash folder: the runner then reads the work to lose of `entry` and its `HEAD`
- * (the file `headFile`). When `HEAD` is no longer `tip` (null for a detached worktree), a commit was made on the detached `HEAD`: it first
- * runs `advance`, which moves the branch from `tip` to that commit. When it finds work or that commit, it runs `lock`, so that no sweep
- * removes the entry, then `back`, the move of the locked entry back to the path of the worktree. When a file or folder is at that path or the
- * move fails, the entry stays locked. After the move it runs `restore` (the unlock and the branch back on `HEAD`). Then it refuses the work,
- * or runs {@link removeStep}, which removes a worktree that has only the new commit. When it finds no work and no commit, it adds the {@link sweepStep} of
- * `entry` to `sweep`. Its own read of the work selects the flag of each of these two steps.
- * `sweep` removes the stale folders of the trash folder in the background once the removal is done.
+ * The plan of `remove`, and its branch step. With `--force`, the plan of a linked worktree has no steps, because the runner
+ * forces the removal.
+ *
+ * `check` is set when the plan moves the worktree to the trash folder. After that move, the runner reads the work to lose of
+ * `entry`, and its `HEAD` from the file `headFile`. If `HEAD` is no longer `tip`, a commit was made on the detached `HEAD`. `tip`
+ * is null for a worktree that was already detached, and the runner then does not look for a new commit.
+ *
+ * If the runner finds neither work nor a new commit, it adds the {@link sweepStep} of `entry` to `sweep`. Otherwise it brings
+ * the worktree back:
+ *
+ * - For a new commit, it first runs `advance`, which moves the branch from `tip` to that commit.
+ * - It runs `lock`, so that no sweep removes the entry, and `back`, which moves the locked entry back to the path of the
+ *   worktree. If a file or folder is at that path, or the move fails, the entry stays locked in the trash folder.
+ * - After the move, `restore` unlocks the worktree and puts `HEAD` back on the branch.
+ * - If there is work to lose, it refuses the teardown. If there is only the new commit, it runs {@link removeStep}.
+ *
+ * The work that the runner read selects the flag of the {@link sweepStep} or {@link removeStep}. `sweep` removes the stale
+ * folders of the trash folder in the background once the removal is done.
  */
 export interface RemovePlan {
   plan: Plan<Planned>;
@@ -131,8 +143,9 @@ const git = (args: string[]) =>
   ({ args, code: "git_failed", tool: "git" }) satisfies Step;
 
 /**
- * The step that removes the worktree at `target` of the main checkout `root`. git refuses each untracked file, so with `untrackedDots`
- * ({@link lostWork} found nothing, but the worktree holds untracked dot files) it passes one `--force`, which still refuses a locked worktree.
+ * The step that removes the worktree at `target` of the main checkout `root`. git refuses to remove a worktree that contains
+ * untracked files. With `untrackedDots` ({@link lostWork} found nothing, but the worktree contains untracked dot files), the
+ * step therefore passes one `--force`. git still refuses a locked worktree with one `--force`.
  */
 export const removeStep = (
   root: string,
@@ -278,19 +291,24 @@ const stepsOf = (facts: RemoveFacts) => {
 };
 
 /**
- * The plan of `remove` for `facts`, with no process and no file read. It throws `busy_tabs` for a busy block, then `dirty_worktree` for
- * work to lose (not with `--force`), then, in a dry run without `--force`, `git_failed` for a locked worktree, which git refuses to remove.
+ * Makes the plan of `remove` from `facts`, without starting a process or reading a file. It throws `busy_tabs` for a busy
+ * block, then `dirty_worktree` for work to lose (not with `--force`). In a dry run without `--force`, it then throws
+ * `git_failed` for a locked worktree, because git refuses to remove one.
  *
- * A linked worktree goes to `<worktree root>/.trash/<uuid>` with `git worktree move`, after its `HEAD` is detached at its tip so that its
- * branch can be deleted. The sweep then runs `git worktree remove` without `--force` on each folder of the trash folder moved there
- * {@link TRASH_GRACE_MS} or more before, which clears what a stopped run left: git keeps a folder with changes and a locked one. The runner
- * adds the step for the folder of this run after its check. A locked worktree, a worktree with submodule entries, an unborn branch, and a
- * trash folder that is not a plain folder skip the trash. A refused move (for example to a different file system) puts `HEAD` back and
- * falls back to {@link removeStep}, as does each of them. A checkout runs `ovnfs rm --force <name>`.
+ * The plan detaches the `HEAD` of a linked worktree at its tip, so that the branch can be deleted, and moves the worktree to
+ * `<worktree root>/.trash/<uuid>` with `git worktree move`. If git refuses the move, for example to a different file system, the
+ * plan puts `HEAD` back and falls back to {@link removeStep}. The plan uses {@link removeStep} directly, without the trash
+ * folder, for a locked worktree, a worktree with submodule entries, an unborn branch, or a trash folder that is not a plain
+ * folder. For a checkout, the plan runs `ovnfs rm --force <name>`.
  *
- * The branch step: a detached `HEAD`, and a checkout branch that only the checkout has, keep nothing. The policy `worktree` keeps the
- * branch. For a checkout, a branch of the main checkout with commits that the checkout does not hold is `not_deleted` with a warning.
- * `worktree+branch` deletes the branch, and `worktree+merged-branch` deletes it when local data shows it merged, else asks the network.
+ * The sweep then clears what a stopped run left. It runs `git worktree remove` without `--force` on every folder that was moved
+ * to the trash folder {@link TRASH_GRACE_MS} or more ago, so git keeps a folder that has changes or is locked. The runner adds
+ * the step for the folder of this run after its check.
+ *
+ * For a detached `HEAD`, or a checkout branch that only the checkout has, the branch step has no branch to delete. The policy
+ * `worktree` keeps the branch. If the branch in the main checkout has commits that the checkout does not contain, the other
+ * policies keep it as `not_deleted` with a warning. Otherwise `worktree+branch` deletes the branch. `worktree+merged-branch`
+ * deletes it if local data shows that it is merged, else asks the network.
  */
 export const planRemove = (
   args: RemoveArgs,

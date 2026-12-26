@@ -27,8 +27,8 @@ export interface GhPullRequest {
 }
 
 /**
- * Lists the pull requests of `repoRef` that `filters` (`gh pr list` flags) select, with the `fields` of each. When gh fails, it gives no
- * pull requests and the gh error, else a null error.
+ * Lists the pull requests of `repoRef` that `filters` (`gh pr list` flags) select, with the `fields` of each. When gh fails, it returns no
+ * pull requests and the gh error. Otherwise `error` is null.
  */
 export const listPullRequests = async <Field extends keyof GhPullRequest>(
   repoRef: GithubRepoRef,
@@ -57,8 +57,8 @@ export const listPullRequests = async <Field extends keyof GhPullRequest>(
 };
 
 /**
- * The `origin` remote of a repository: `url` is its URL, empty without one, `present` is false without one, and `github` is the GitHub owner
- * and name of its URL, or null.
+ * The `origin` remote of a repository. `url` is its URL, and `github` is the GitHub owner and name in that URL, or null. Without a remote
+ * URL, `url` is empty and `present` is false.
  */
 export interface Origin {
   github: GithubRepoRef | null;
@@ -79,7 +79,8 @@ export const readOrigin = async (dir: string) => {
 };
 
 /**
- * The default branch: `origin/HEAD`, else what GitHub reports for `repoRef`, else the current branch. When `repoRef` is null, it does not ask GitHub.
+ * The default branch: `origin/HEAD` when it is set. Otherwise the branch that GitHub reports for `repoRef`, or the current branch when
+ * `repoRef` is null.
  */
 export const defaultBranch = async (
   root: string,
@@ -144,9 +145,9 @@ export const parseNameWithOwner = (command: string, positionals: string[]) => {
 };
 
 /**
- * The clone path `<cloneRoot>/<owner>/<name>` of `repoRef` and its state: `clone` holds a clone of it, `conflict` holds something else, and
- * null is nothing at the path. The path is a clone when it is a main checkout with an `origin` that names the same GitHub repository, by
- * {@link repoKey}.
+ * The clone path `<cloneRoot>/<owner>/<name>` of `repoRef` and its state: `clone` when the path holds a clone of it, `conflict` when it holds
+ * something else, and null when nothing is at the path. The path is a clone when it is a main checkout with an `origin` that names the same
+ * GitHub repository, by {@link repoKey}.
  */
 export const clonePath = async (repoRef: GithubRepoRef, cloneRoot: string) => {
   const root = path.join(cloneRoot, repoRef.owner, repoRef.name);

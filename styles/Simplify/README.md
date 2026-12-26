@@ -1,180 +1,179 @@
 # Simplify
 
-Simplify is a Vale style for software documentation. It checks the rules of ASD-STE100 Simplified Technical English (STE), Issue 9.
+Simplify is a Vale style for software documentation in plain language. It finds three types of problems:
 
-STE gives each word one meaning. It permits a small set of verb forms. It also sets limits on the length of sentences and paragraphs. With these rules, a reader cannot easily misread an instruction. This style checks the part of STE that a regular expression can find.
+- Words that hide how strict a statement is, or that add nothing
+- Long sentences
+- Pages in which a reader cannot find the correct place
 
-For version 2.0.0, use Vale 3.17.1 or a newer version.
+The style uses principles of ASD-STE100 Simplified Technical English and of ISO 24495-1, an international standard for plain language. It does not check that a text conforms to them.
+
+Use Vale 3.33.1 or a newer version.
 
 ## Levels
 
-The style has two levels.
-
 | Level | What it tells you | What to do |
 |---|---|---|
-| `error` | The alert is almost always correct. | Change the text. For a technical term of your field, see [Keep a technical term](#keep-a-technical-term). |
-| `suggestion` | The alert is frequently correct, but not always. | Read the alert, then make a decision. |
+| `error` | The rule is almost always right. | Change the text and keep all facts, or [keep the term](#keep-a-term). |
+| `suggestion` | The rule sees a sign of a problem, not a proof. | Read the text. Change it only if it becomes clearer. |
 
-No rule uses `warning`. Writers frequently ignore warnings. So each rule is an `error` or a `suggestion`.
+No rule uses the level `warning`.
 
-### Level policy
+## Obey a message
 
-A rule is at `error` only when it meets two conditions:
+- Keep each condition, limit, number and name.
+- Keep the difference between an obligation and a recommendation. For `should`, the message gives you `must` and `we recommend`. Select the one that the source means.
+- Read the full page again after you change it.
 
-1. A check of its alerts on a corpus of 86 files of engineering text found that 90% or more of the alerts were correct.
-2. It gives zero errors on the technical fixture `tests/technical/software.md`.
-
-The other rules are at `suggestion`.
-
-Four rules are at `error` without the first condition:
-
-- `Dictionary` and `UnapprovedWords`: 85% of their error alerts were correct. The headwords with less than 50% correct alerts went to the advisory rules at `suggestion`. See [Generated rules](#generated-rules).
-- `GenderNeutral` and `NotesGiveInformation`: the corpus gave no alerts for them, so the check has no figure. Each key names a form that STE does not permit.
-
-Results of the corpus check for the hand-written rules:
-
-| Rule | Level | Correct alerts | Alerts in the sample |
-|---|---|---|---|
-| `Pronouns` | error | 99% | 75 |
-| `LatinAbbreviations` | error | 100% | 15 |
-| `AmericanSpelling` | error | 100% | 10 |
-| `RestrictedMeanings` | error | 100% | 5 |
-| `Semicolons` | error | 98% | 40 |
-| `SentenceLengthProcedural` | error | 96% | 27 |
-| `Contractions` | error | 94% | 17 |
-| `VerbForms` | error | 91% | 39 |
-| `SlangAndJargon` | error | 100% | 1 |
-| `ParagraphLength` | suggestion | 88% | 16 |
-| `SentenceLengthDescriptive` | suggestion | 83% | 40 |
-| `PhrasalVerbs` | suggestion | 0% | 2 |
-
-For the results of the generated rules, see [Generated rules](#generated-rules).
+Some messages have only one replacement, and `vale fix --apply` writes it without a question. We tested each of these words in three or more real sentences. No replacement fits everywhere, so read each changed sentence.
 
 ## Rules
 
-| Rule | Level | STE rule | What it finds |
-|---|---|---|---|
-| `Dictionary` | error | 1.1 | An unapproved word. The alert gives the approved word to use. |
-| `UnapprovedWords` | error | 1.1 | An unapproved word with no approved word to replace it. Write the sentence again. |
-| `Pronouns` | error | 1.1, GR-3 | A pronoun that STE does not approve, for example `whose`, `itself`, or `someone`. |
-| `GenderNeutral` | error | 1.1, GR-7 | Words for one gender, for example `he or she`. The alert gives a word for all persons. |
-| `LatinAbbreviations` | error | 1.1, GR-6 | A Latin abbreviation, for example `e.g.`, `i.e.`, or `etc.` |
-| `SlangAndJargon` | error | 1.10 | Slang, for example `a couple of` or `hack`. |
-| `AmericanSpelling` | error | 1.14 | A British spelling. The alert gives the American spelling. |
-| `VerbForms` | error | 3.1 to 3.4 | A verb tense that STE does not approve, for example `is running`, `has removed`, or `might`. |
-| `Contractions` | error | 4.2 | A contraction, for example `don't`. The fix writes the full words. |
-| `SentenceLengthProcedural` | error | 5.1 | An instruction of more than 20 words. |
-| `NotesGiveInformation` | error | 5.5 | An instruction in a `NOTE:` block. Put the instruction in a step or a warning. |
-| `Semicolons` | error | 8.1 | A semicolon. |
-| `RestrictedMeanings` | error | 9.2 | A phrase with a shorter approved form, for example `in order to` or `prior to`. |
-| `DictionaryAdvisory` | suggestion | 1.1 | The same as `Dictionary`, for the headwords in `data/advisory-words.yml`. |
-| `UnapprovedWordsAdvisory` | suggestion | 1.1 | The same as `UnapprovedWords`, for the headwords in `data/advisory-words.yml`. |
-| `PartOfSpeech` | suggestion | 1.2 | A word that STE approves in one part of speech only. Find the word in the dictionary. |
-| `NounClusters` | suggestion | 2.1 | A noun cluster of more than three words. |
-| `IngForms` | suggestion | 3.5 | An `-ing` word that is not a technical noun or a part of one. |
-| `PassiveVoice` | suggestion | 3.6 | A passive verb. In a description, use it only when you do not know who does the action. |
-| `Nominalization` | suggestion | 3.7 | An action written as a noun, for example `did a removal of` for `removed`. |
-| `OneInstructionPerSentence` | suggestion | 5.2 | Two instructions in one sentence. |
-| `ImperativeInstructions` | suggestion | 5.3 | An instruction written as a description, for example `you must`. |
-| `SentenceLengthDescriptive` | suggestion | 6.3 | A descriptive sentence of more than 25 words. |
-| `ParagraphLength` | suggestion | 6.6 | A paragraph of more than six sentences. |
-| `SafetyInstructions` | suggestion | 7.1 to 7.3 | A risk of injury or death in a paragraph with no signal word at the start, for example `WARNING` or `CAUTION`. |
-| `PhrasalVerbs` | suggestion | 9.3 | A phrasal verb, for example `carried out` for `did`. |
-| `ConjunctionThat` | suggestion | GR-1 | A clause after a verb, for example `make sure` or `show`, with no `that` at its start. |
-| `AmbiguousThis` | suggestion | GR-4 | `This` or `These` with no noun after it. |
-| `FalseFriends` | suggestion | GR-5 | A false friend, for example `actual` or `comprehensive`. |
-
-## Generated rules
-
-`scripts/build.ts` writes five rules from `data/dictionary.json`. Do not edit these files. Change the data, then run the build again.
-
-| Rule | Level | Entries in 2.0.0 |
+| Rule | Level | What it finds |
 |---|---|---|
-| `Dictionary` | error | 1,787 |
-| `DictionaryAdvisory` | suggestion | 355 |
-| `UnapprovedWords` | error | 326 |
-| `UnapprovedWordsAdvisory` | suggestion | 7 |
-| `PartOfSpeech` | suggestion | 771 |
+| `AmbiguousThis` | suggestion | `This` or `These` without a noun after it, for example `This is`. |
+| `AmericanSpelling` | error | A British spelling, for example `colour`. |
+| `EmptyWords` | error | A word that praises or announces and gives no fact, for example `seamless` or `please note that`. |
+| `GenderNeutral` | error | Words for one gender, for example `he or she`. |
+| `HiddenActor` | suggestion | An obligation that does not tell who does it, for example `must be removed`. |
+| `LabelsAsHeadings` | suggestion | Three or more paragraphs in one section that start with a bold label. |
+| `LatinAbbreviations` | error | A Latin abbreviation, for example `e.g.`, `i.e.`, or `etc.` |
+| `LongSections` | suggestion | A section with more than 150 words in its paragraphs and lists. |
+| `Modals` | error | A word that does not show if a statement is mandatory, for example `should`, `may`, or `have to`. |
+| `Nominalization` | suggestion | A noun in the position of a verb, for example `do a check of` for `check`. |
+| `NotesGiveInformation` | error | An instruction, a limit, or a danger in a note (`NOTE:` or `> [!NOTE]`). |
+| `NounClusters` | suggestion | Four or more nouns together, for example `user account settings page`. |
+| `NumberComparisons` | error | `above` or `below` before a number, for example `is above 10`. |
+| `OneInstructionPerSentence` | suggestion | Two instructions in one sentence. |
+| `ParagraphLength` | suggestion | A paragraph with more than six sentences. |
+| `PlainWords` | error | A long word or phrase that a short one can replace, for example `utilize` or `in order to`. |
+| `SafetyInstructions` | suggestion | A danger in a paragraph that does not start with a signal word, for example `WARNING`. |
+| `SentenceLengthDescriptive` | suggestion | A sentence with more than 25 words. |
+| `SentenceLengthProcedural` | error | An instruction with more than 20 words. |
+| `SlangAndJargon` | error | Slang, for example `a bunch of` or `hack`. |
+| `StepOrder` | suggestion | Text that refers back to an earlier step, for example `before you do this`. |
+| `UndefinedAbbreviations` | suggestion | The first use of an abbreviation that the page does not explain, for example `NFS`. |
+| `WarningPosition` | suggestion | A warning that comes after the steps. |
+| `WordChoice` | suggestion | A long word that can also be a technical term or more exact, for example `terminate`. |
 
-- The corpus check examined each `Dictionary` and `UnapprovedWords` word in its context.
-- The build puts the results of all forms of a headword together. STE gives a meaning to a headword, and a writer changes all of its forms at the same time.
-- A headword goes in `data/advisory-words.yml` when less than half of its alerts were correct. The file lists 161 headwords, for example `verify`, `execute`, and `state`.
-- The forms of these headwords go to `DictionaryAdvisory` and `UnapprovedWordsAdvisory` at `suggestion`.
-- Before this split, 59% of the `Dictionary` alerts and 81% of the `UnapprovedWords` alerts in the sample were correct. After the split, 85% of the 1,899 error alerts on the corpus were correct. The split moved 1,007 alerts to `suggestion`.
-- The build stops with an error when a headword in `data/advisory-words.yml` has no row in `data/dictionary.json`.
-- The generator skips the technical nouns and technical verbs that Issue 9 lists. They are in `data/ste-technical-terms.yml`.
-- A word with an approved use and an unapproved use goes to `PartOfSpeech`. A regular expression cannot see grammar, so this rule is a `suggestion`.
+## Rules for the structure of a page
 
-## The Simplify vocabulary
+`LongSections`, `LabelsAsHeadings`, `StepOrder`, `WarningPosition` and `UndefinedAbbreviations` look for a page that is not easy to follow. An alert is a sign and not a proof. A section with 160 words about one topic can be correct as it is.
 
-The package includes the vocabulary `Simplify`, in `styles/config/vocabularies/Simplify/accept.txt`. It holds 44 software terms. STE rules flag these terms, but software text uses them as technical nouns or verbs. Examples are `branch`, `caching`, `job`, `log`, `render`, and `test`. The build writes the file from `data/software-terms.yml`. Each entry in that file tells why the term is necessary and gives the evidence.
+### Evidence
 
-Add the vocabulary to your `.vale.ini`:
+- **Headings.** In experiments, readers remembered the organization of a text better when it had headings. They also found a sentence faster when the question named the heading of its section. See the [review by Lemarié and others](https://journals.openedition.org/discours/8600).
+- **Order of steps, position of warnings, and abbreviations.** The [style guide of Google](https://developers.google.com/style) for developer documentation gives this advice.
+- **Our own count.** We compared 18 pages without a style and 18 pages of 3.0.0. The first group had 2 sections with more than 150 words, and the second had 10. A judge preferred most of the pages without a style.
 
-```ini
-Vocab = Base, Simplify
-```
+### What is not proved
 
-`Base` is an example. Use the name of your project vocabulary. With `Packages`, the `.vale.ini` of the package adds `Simplify` to `Vocab` automatically.
+The limits of 150 words and three labels are our choice, not a result of research. We know of no study that tested a tool such as Vale on pages that a language model writes. Our own [test with an agent](https://github.com/riicodespretty/vale-simplify#does-the-style-help) measured all rules together, so it does not show the effect of one rule.
 
-### Which vocabulary gets a term
+## Keep a term
 
-- A term of one project goes in the vocabulary of that project. Examples are a product name or the name of a service.
-- Do not add a term to the Simplify vocabulary in your project. `vale sync` replaces that directory.
-- A term that software text uses in general is a candidate for the Simplify vocabulary. Examples are Git, CI, and HTTP terms. Open an issue or a pull request upstream. Add the term to `data/software-terms.yml` with its `pos`, `forms`, `reason`, and `evidence`.
-
-### The vocabulary and the structural rules
-
-Vale stops an alert when a vocabulary term is anywhere in the match. So the rules that match a structure, not a word, set `vocab: false`. The vocabulary has no effect on these rules: `OneInstructionPerSentence`, `NotesGiveInformation`, `ImperativeInstructions`, `SafetyInstructions`, `VerbForms`, `PassiveVoice`, `AmbiguousThis`, `ConjunctionThat`, and `SentenceLengthProcedural`. `NounClusters` is a `sequence` rule. It cannot set that key, so it uses the vocabulary.
-
-## Keep a technical term
-
-Keep a word when two conditions are true:
-
-- The word is a technical noun or a technical verb of your field.
-- The approved word changes the meaning.
-
-Then add one line to the `accept.txt` of your project vocabulary:
+Keep a word when it is a technical term or a name in your project. Add it to the vocabulary of your project, the file `styles/config/vocabularies/<name>/accept.txt`. Write one regular expression on each line:
 
 ```text
-[Xx]term(?:s|ed|ing)?
+(?i)terminate signals?
+Pivotal
+PDU
 ```
 
-- `[Xx]` matches the first letter as a capital letter or as a small letter.
-- `(?:s|ed|ing)?` matches the forms of the word. Write only the forms that the word has.
-- Example for a noun: `[Ss]hard(?:s)?`.
+- Write the full name when the word is part of a name.
+- Start with `(?i)` to accept capital letters and small letters.
+- For the name of a person or a product, do not write `(?i)`.
+
+Add an abbreviation only if all your readers know it. If not, explain it at its first use. `UndefinedAbbreviations` reads each line as Vale does. The line `PDU` accepts only capital letters, and `(?i)pdu` accepts all forms.
+
+The package has a second vocabulary, `Simplify`, with abbreviations that need no explanation, for example `API`. To use the two, write `Vocab = Base, Simplify` in `.vale.ini`. `Base` is an example of a name. Do not add your terms to `Simplify`, because an update replaces the file.
+
+A vocabulary has an effect on `UndefinedAbbreviations`, `StepOrder` and the rules for words, but not on `Modals`. For all other rules, use the next section.
 
 ## Stop a rule
 
 For a part of a file, put comments around the text:
 
 ```markdown
-<!-- vale Simplify.Dictionary = NO -->
-The dialog shows "Delete all items".
-<!-- vale Simplify.Dictionary = YES -->
+<!-- vale Simplify.NounClusters = NO -->
+
+The user account settings page has three tabs.
+
+<!-- vale Simplify.NounClusters = YES -->
 ```
 
-For all rules, use `<!-- vale off -->` and `<!-- vale on -->`.
-
-For all files of one type, set the rule to `NO` in `.vale.ini`:
+For a file or a file type, add a section to `.vale.ini`:
 
 ```ini
-[*.md]
-Simplify.SentenceLengthDescriptive = NO
+[CHANGELOG.md]
+Simplify.SentenceLengthProcedural = NO
 ```
+
+`<!-- vale off -->` and `<!-- vale on -->` stop and start all rules.
+
+## What the rules read
+
+- The rules for words read paragraphs, headings, lists, tables and block quotes. In a source file, they read the comments.
+- `LongSections`, `LabelsAsHeadings`, `WarningPosition` and `UndefinedAbbreviations` read only `.md`, `.mdx` and `.markdown` files.
+- No rule reads code. The rules for words also skip text in double quotation marks, because it can be a label or a quote.
+- In the length of a sentence, each of these counts as one word:
+  - Code
+  - Text in quotation marks or parentheses
+  - A number with its unit
+  - A name of more than one word with capital letters, for example `Visual Studio Code`
+
+## Measurements
+
+### Labeled sentences
+
+We compared the style with 214 labeled sentences from software documentation. A label names a problem of clarity, for example an instruction with more than 20 words.
+
+- 88% of the errors (23 of 26) agree with the labels. Our target was 90%. The three false errors are `should`, `might` and `might want to`. We added no exception for them, because it would only fit the rule to these sentences.
+- 75% of the suggestions (9 of 12) agree with the labels. The number of alerts is small, so this share is not exact.
+- The style finds 65% of the labeled problems (32 of 49). Thus a person must also read the text.
+
+Two separate calls of a language model made the labels, and we kept only the sentences on which they agreed. This agreement shows that the labels are repeatable, not that they are correct. For some rules, for example `Nominalization`, no sentence has a label.
+
+### Clear pages
+
+On 18 clear pages, the style gives 32 errors and 40 suggestions. 3.0.0 gave 752 errors and 551 suggestions. An agent wrote these pages without a style, and a judge preferred most of them to the pages of 3.0.0. An alert on them is thus probably false.
 
 ## Known limits
 
-- **Quoted text.** `Dictionary` has no quotation guard. The guard is a lookbehind on each key. On about 1,800 keys, it overflows the backtracking stack of the regexp2 engine. So a `Dictionary` word in quotation marks still gets an alert. Use the comments in [Stop a rule](#stop-a-rule) for that text. The other word rules skip text in straight or curly quotation marks in the same paragraph. They use `scope: paragraph` for this guard.
-- **Capital letters.** The word rules do not flag a word in all capital letters, for example `WARNING`, `REST`, or `SHOULD`.
-- **Sentence length.** `SentenceLengthProcedural` marks the first word of the sentence. Its message says "more than 20 words" and gives no count, because it is an existence rule. It treats a sentence as an instruction when the sentence starts with a verb. A noun with the same spelling, as in `Build output is written to dist/`, is not an instruction when a form of `be`, `have`, or a modal verb follows it in the next two words.
-- **Word count.** STE counts some groups of words as one word. Examples are text in parentheses, text in quotation marks, an identifier, and a number with its unit. The two sentence-length rules approximate that count.
-- **Technical terms of Issue 9.** The word rules do not flag the technical nouns and verbs that Issue 9 lists, because the generator skips them.
-- **Meaning.** `Dictionary` sees the spelling of a word, not its meaning (rule 1.3). A word in an incorrect meaning gets no alert.
-- **Part of speech.** The rules match text, not grammar. So `PartOfSpeech` is a `suggestion`.
-- **Structure.** No rule checks the flow of information (rules 6.1, 6.2, 6.4, 6.5, 9.1, and 9.4). A person must check it.
-- **Safety.** `SafetyInstructions` reads one paragraph at a time. It sees a signal word only when the signal word is in the same paragraph as the risk.
-- **Input.** Vale stops when a file is not in UTF-8.
+### Words
+
+- **Meaning.** The rules see the spelling of a word, not its meaning.
+- **Missed sentences.** `Modals` reports `might have` only before a word such as `a`, `the` or `no`. It reports `have to` only after a simple subject, for example `you` or `the administrator`. In other sentences, the words can have a different meaning.
+- **Position before a number.** In `Put the label above 2 buttons`, `above` gives a position, but it gets an error. Write the number as a word.
+- **Names.** A name can be a word that the style reports, for example `Pivotal`. Add it to your vocabulary.
+- **Quotation marks.** Text between single quotation marks or between `« »` gets alerts. After a double quotation mark without a second one, the rules for words skip the remaining text of the paragraph.
+- **Front matter.** Vale also reads the text fields at the start of a file, and `vale fix --apply` can change them.
+
+### Rare wrong advice
+
+These errors stay in 4.0.0, because they are rare. The first two did not occur in 5,039 pages of public documentation:
+
+| Rule | Text | What is wrong |
+|---|---|---|
+| `Modals` | `Few, if any, users have to sign in` | The message gives `must`, which changes the meaning. |
+| `Nominalization` | `The API makes a comparison of two runs easy` | The replacement gives `The API compares two runs easy`. |
+| `WordChoice` | The heading `acquire(node)` without code format | The replacement changes the name of the function to `get`. |
+| `Modals` | `The fix should have shipped in version 2` | The message asks how strict this is, but the text is about the past. |
+
+`vale fix --apply` writes the two incorrect replacements without a question, so review each change that it makes. If the advice is wrong, keep your text and [stop the rule](#stop-a-rule) for that part.
+
+### Sentences and pages
+
+- **Instructions.** `SentenceLengthProcedural` finds an instruction by its first words. In `Upgrade compares the two files`, it reads the noun `Upgrade` as a command.
+- **Two instructions.** `OneInstructionPerSentence` does not find each second instruction, for example after `or`.
+- **Dangers.** `SafetyInstructions` reads one paragraph at a time. A signal word in the paragraph before it does not count.
+- **Terms.** `UndefinedAbbreviations` finds only abbreviations of 2 to 5 capital letters. It cannot see that a product term has no explanation.
+- **Content.** The style cannot see if a statement is true, if a step is missing, or if the information is in the best order.
+
+### Vale
+
+- **Very long sentences.** Vale stops with exit code 2 at an instruction with approximately 13,000 characters or more.
+- **Files that are not in UTF-8.** In a UTF-16 file, Vale misses errors and does not tell you. Write all files in UTF-8.
 
 ## Legal notice
 
