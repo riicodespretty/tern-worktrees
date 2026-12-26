@@ -177,7 +177,7 @@ Every week, Dependabot opens pull requests into `develop` for new versions of th
 
 To update a package manually, change `package.json` and run `bun install --minimum-release-age=259200`. The number is 3 days in seconds.
 
-`trustedDependencies` in `package.json` is empty, so `bun install` blocks the install script of every package. Add a package to the list only when it needs its script.
+`trustedDependencies` in `package.json` names only `@vale-cli/vale`, which does not have an install script, so `bun install` blocks the install script of every other package. An empty list does not work: bun 1.4.2 does not write it to `bun.lock`, and the next install then uses the default list of Bun. Add a package to the list only when it needs its script.
 
 ## Releases
 
