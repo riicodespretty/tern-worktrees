@@ -9,7 +9,7 @@
         "@stryker-mutator/core": "^10.2.0",
         "@stryker-mutator/vitest-runner": "^10.2.0",
         "@types/node": "^26.6.12",
-        "@vale-cli/vale": "3.33.1",
+        "@vale-cli/vale": "3.33.2",
         "@vitest/coverage-v8": "5.1.2",
         "eslint-plugin-github": "6.1.2",
         "eslint-plugin-jsdoc": "^65.9.0",
@@ -448,19 +448,19 @@
 
     "@typescript-eslint/visitor-keys": ["@typescript-eslint/visitor-keys@8.71.1", "", { "dependencies": { "@typescript-eslint/types": "8.71.1", "eslint-visitor-keys": "^5.0.0" } }, "sha512-0GxiUGqMU0qXJt58cBsiG3DP8lUmBaFo2vChtUX+CT7PnR3v/VGLLrzVP4K9r1lNiZXjHYefMBbPunplr09v6w=="],
 
-    "@vale-cli/vale": ["@vale-cli/vale@3.33.1", "", { "optionalDependencies": { "@vale-cli/vale-darwin-arm64": "3.33.1", "@vale-cli/vale-darwin-x64": "3.33.1", "@vale-cli/vale-linux-arm64": "3.33.1", "@vale-cli/vale-linux-x64": "3.33.1", "@vale-cli/vale-win32-arm64": "3.33.1", "@vale-cli/vale-win32-x64": "3.33.1" }, "bin": { "vale": "cli.js" } }, "sha512-opQoW63DBxg0X4pPwUr5GP86IceoTGlDcOJUloingLUvI2yJqB421jjnu6r9VaTSPJXRJZfaxGqwxDZAuOwolg=="],
+    "@vale-cli/vale": ["@vale-cli/vale@3.33.2", "", { "optionalDependencies": { "@vale-cli/vale-darwin-arm64": "3.33.2", "@vale-cli/vale-darwin-x64": "3.33.2", "@vale-cli/vale-linux-arm64": "3.33.2", "@vale-cli/vale-linux-x64": "3.33.2", "@vale-cli/vale-win32-arm64": "3.33.2", "@vale-cli/vale-win32-x64": "3.33.2" }, "bin": { "vale": "cli.js" } }, "sha512-M7/5oTWCTg57xNJQpZzQq0ZBfBK4HxR9kV7VRrtz5ftb8gnT+O1WK4eNJUFyrjWTfq1d5AHM0lktsWcFdJB4Fg=="],
 
-    "@vale-cli/vale-darwin-arm64": ["@vale-cli/vale-darwin-arm64@3.33.1", "", { "os": "darwin", "cpu": "arm64" }, "sha512-YHDdqq4u6UVj3ZdBqFl780x6Q1ZsCnKjanU7eap9IwGfgRRidqXZsZaojVA1B/VGp0tyb260ivnUhRIGuLwCDQ=="],
+    "@vale-cli/vale-darwin-arm64": ["@vale-cli/vale-darwin-arm64@3.33.2", "", { "os": "darwin", "cpu": "arm64" }, "sha512-9zUf1Yf+hTU+8wyctpG5MnmFnL8BaP9UUlObR6SV7bt0cNCK6osd5ELpRQcBRNRKcOBF87KY9sDiLXRKGIGJHw=="],
 
-    "@vale-cli/vale-darwin-x64": ["@vale-cli/vale-darwin-x64@3.33.1", "", { "os": "darwin", "cpu": "x64" }, "sha512-UWS5642KWuGFI3cenGoxGbu7aJdwpw5SJ6u1xkFFAdCXoFI3dhIRDHXvjoxUUNhsYw2xVdFKT+1vzLynSGyjAg=="],
+    "@vale-cli/vale-darwin-x64": ["@vale-cli/vale-darwin-x64@3.33.2", "", { "os": "darwin", "cpu": "x64" }, "sha512-rElW/nEjcLLxW0xI1xRaKdkhBbECQDpyIGRrys7rmP8rV+drFWWVNLG22+Hu2lnpGcE91ebwpi/r6x6IZFYaHQ=="],
 
-    "@vale-cli/vale-linux-arm64": ["@vale-cli/vale-linux-arm64@3.33.1", "", { "os": "linux", "cpu": "arm64" }, "sha512-4ho3TtvCdHccYIwSKAWXzOwoXsis7y0a4Uje9tays3AIb0wPvQc5hntTycCCU9IcwOf/Rl66f7r56c98M6/KVQ=="],
+    "@vale-cli/vale-linux-arm64": ["@vale-cli/vale-linux-arm64@3.33.2", "", { "os": "linux", "cpu": "arm64" }, "sha512-nRIoIU+kHhsdEGsM9fNwoKYIQowrPqgqqvSX7/E+aWmQ7J417ObZMBv7DxtPt4zsUZ/ijsXRvXoRiOPqh6XUVw=="],
 
-    "@vale-cli/vale-linux-x64": ["@vale-cli/vale-linux-x64@3.33.1", "", { "os": "linux", "cpu": "x64" }, "sha512-bWp8dCSr24uNER+RqiPnm9cKjkMvEE31U15sZEqTOAvjdCozwafY+EL3RuqWSL/f4nIRvs1tCYZUEyO7v38g4g=="],
+    "@vale-cli/vale-linux-x64": ["@vale-cli/vale-linux-x64@3.33.2", "", { "os": "linux", "cpu": "x64" }, "sha512-IGYsyLz0/cC2ikPaAO2aM3Rw/yOJIE2/LlCCAPAOkMrOK9agtXt3Q17DQ1adkd9iVt/4tz4HbiYI37W7UUtsWg=="],
 
-    "@vale-cli/vale-win32-arm64": ["@vale-cli/vale-win32-arm64@3.33.1", "", { "os": "win32", "cpu": "arm64" }, "sha512-JQOsFoerfBKFncEq4aFQL8YaNEqCOf4JE8+K3xlim0Zw7mU2o0BxcFk08rT/RstLCF9jHYd2huYw1oTEa4rtPA=="],
+    "@vale-cli/vale-win32-arm64": ["@vale-cli/vale-win32-arm64@3.33.2", "", { "os": "win32", "cpu": "arm64" }, "sha512-CZuI0aPHKQKuoZitj+cfcpcDI0mkHBz2sHpQmSYJaJMwpypVtZcIy4sbLg9GxDHSrLaAG2wLe3Knmjl5nuXM+A=="],
 
-    "@vale-cli/vale-win32-x64": ["@vale-cli/vale-win32-x64@3.33.1", "", { "os": "win32", "cpu": "x64" }, "sha512-Le+pr6rKsRlTVyjWj7MbCqgdSQjjPAzQfh2ANziShUb9Ls/Dkr9QTcC7aUmZ5Cgb+OsUxPP9Jai+q5hSaPuiOw=="],
+    "@vale-cli/vale-win32-x64": ["@vale-cli/vale-win32-x64@3.33.2", "", { "os": "win32", "cpu": "x64" }, "sha512-0/qTIJNm6phCTRJEe+16/5aEDzsg1QPgpsgCQPK4R1URmMH5h/84GIh85QFNsL+ADNbD12tSFrSSGQW7VuIvsw=="],
 
     "@vitest/browser": ["@vitest/browser@5.1.2", "", { "dependencies": { "@blazediff/core": "1.10.0", "@vitest/mocker": "5.1.2", "@vitest/ui": "5.1.2", "@vitest/utils": "5.1.2", "magic-string": "^1.4.5", "pngjs": "^7.0.0", "sirv": "^3.0.2", "tinyrainbow": "^3.2.0", "ws": "^8.23.0" }, "peerDependencies": { "vitest": "5.1.2" } }, "sha512-UvTlIB4osaz0vknd6wLEs8EOC2HVQ2XdzN8FFzXQTHfOpzEjWYMHtSYQpLstJkipMrr+XoqJyys44J9TgFNiXA=="],
 
