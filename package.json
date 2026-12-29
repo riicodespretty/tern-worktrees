@@ -22,7 +22,7 @@
     "@stryker-mutator/core": "^10.2.0",
     "@stryker-mutator/vitest-runner": "^10.2.0",
     "@types/node": "^26.6.12",
-    "@vale-cli/vale": "3.33.1",
+    "@vale-cli/vale": "3.33.2",
     "@vitest/coverage-v8": "5.1.2",
     "eslint-plugin-github": "6.1.2",
     "eslint-plugin-jsdoc": "^65.9.0",
